@@ -37,7 +37,7 @@ bool TipcClient::connect(uint32_t tipc_type, uint32_t tipc_instance,
         }
         struct sockaddr_tipc addr{};
         addr.family   = AF_TIPC;
-        addr.addrtype = TIPC_SERVICE_ADDR;
+        addr.addrtype = TIPC_ADDR_NAME;
         addr.scope    = TIPC_NODE_SCOPE;
         addr.addr.name.name.type     = tipc_type;
         addr.addr.name.name.instance = tipc_instance;

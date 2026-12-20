@@ -28,7 +28,7 @@ bool TipcTopology::connect_() {
     // Connect to the kernel topology server, service {TIPC_TOP_SRV,TIPC_TOP_SRV}.
     struct sockaddr_tipc topsrv{};
     topsrv.family                  = AF_TIPC;
-    topsrv.addrtype                = TIPC_SERVICE_ADDR;
+    topsrv.addrtype                = TIPC_ADDR_NAME;
     topsrv.addr.name.name.type     = TIPC_TOP_SRV;
     topsrv.addr.name.name.instance = TIPC_TOP_SRV;
     if (::connect(fd, reinterpret_cast<sockaddr*>(&topsrv), sizeof(topsrv)) < 0) {

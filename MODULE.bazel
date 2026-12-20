@@ -33,7 +33,24 @@ bazel_dep(name = "rules_python", version = "1.7.0")
 bazel_dep(name = "rules_foreign_cc", version = "0.14.0")
 
 # ── Nanopb (protobuf for embedded C) ──────────────────────────────────────
-bazel_dep(name = "nanopb", version = "0.4.9.1")
+# protoc and the Python protobuf runtime for the runtime's nanopb codec
+# (platform/runtime/nanopb.bzl). 33.4 is
+# already the version the graph selects through rules_cc; declaring it changes
+# no resolution.
+bazel_dep(name = "protobuf", version = "33.4")
+
+# nanopb for the runtime codec: the same 0.4.9.1 release tarball the BCR module
+# uses (identical integrity), built by //third_party/nanopb:nanopb.BUILD because
+# the BCR module's BUILD does not load under Bazel 9.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "nanopb",
+    build_file = "//third_party/nanopb:nanopb.BUILD",
+    integrity = "sha256-iCzYRzrZMrJHh+Z2qAjk+ynBLghtILy/usxmwYMJS1w=",
+    strip_prefix = "nanopb",
+    urls = ["https://jpa.kapsi.fi/nanopb/download/nanopb-0.4.9.1.tar.gz"],
+)
 
 # ── System library handles ─────────────────────────────────────────────────
 # libpcap and libexpat are resolved via the host sysroot (cc_library + linkopts).

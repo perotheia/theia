@@ -1,4 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load(":nanopb.bzl", "nanopb_codec")
 
 """platform/runtime — host-runtime abstraction for applications + services.
 
@@ -30,19 +31,12 @@ package(default_visibility = ["//visibility:public"])
 # committed — regenerate the .proto with:
 #   artheia gen-proto-package system/platform/runtime/package.art \
 #       --out platform/runtime/proto
-genrule(
+# Generated hermetically (nanopb.bzl): protoc from @protobuf, the generator
+# and the codec runtime from the pinned nanopb release (//third_party/nanopb).
+nanopb_codec(
     name = "control_pb",
-    srcs = ["proto/platform_runtime/runtime.proto", "@theia_codegen//:nanopb_generator_src"],
-    outs = [
-        "proto/platform_runtime/runtime.pb.c",
-        "proto/platform_runtime/runtime.pb.h",
-    ],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location proto/platform_runtime/runtime.proto));"
-        + " out_dir=$$(dirname $(location proto/platform_runtime/runtime.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir runtime.proto;",
-    tools = [],
-    local = True,  # host-installed nanopb_generator, same as the FC protos
+    options = "proto/platform_runtime/runtime.options",
+    proto = "proto/platform_runtime/runtime.proto",
 )
 
 # The bundled runtime .proto, exported so a CROSS-PACKAGE importer (e.g.
@@ -66,6 +60,7 @@ cc_library(
     hdrs = ["proto/platform_runtime/runtime.pb.h"],
     includes = ["proto"],  # so callers #include "platform_runtime/runtime.pb.h"
     copts = ["-fPIC"],
+    deps = ["@nanopb"],
 )
 
 cc_library(
@@ -82,11 +77,8 @@ cc_library(
         "-std=c++17",   # gen_server stack uses inline-vars + if-constexpr
         "-fPIC",
     ],
-    deps = [],
-    linkopts = [
-        "-lpthread",
-        "-l:libprotobuf-nanopb.a",
-    ],
+    deps = ["@nanopb"],
+    linkopts = ["-lpthread"],
 )
 
 # Source-tree filegroups for the theia-runtime .deb (the runtime is shipped as
@@ -119,19 +111,9 @@ filegroup(
 #      .pb.{c,h} are BUILT from messages.proto (same genrule pattern as
 #      control_pb above), not committed.
 
-genrule(
+nanopb_codec(
     name = "test_messages_pb",
-    srcs = ["test/proto/platform_runtime_test/messages.proto"],
-    outs = [
-        "test/proto/platform_runtime_test/messages.pb.c",
-        "test/proto/platform_runtime_test/messages.pb.h",
-    ],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location test/proto/platform_runtime_test/messages.proto));"
-        + " out_dir=$$(dirname $(location test/proto/platform_runtime_test/messages.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir messages.proto;",
-    tools = [],
-    local = True,  # host-installed nanopb_generator, same as the FC protos
+    proto = "test/proto/platform_runtime_test/messages.proto",
 )
 
 cc_library(
@@ -140,6 +122,7 @@ cc_library(
     hdrs = ["test/proto/platform_runtime_test/messages.pb.h"],
     includes = ["test/proto"],
     copts = ["-fPIC"],
+    deps = ["@nanopb"],
 )
 
 cc_test(

@@ -67,7 +67,7 @@ int TipcMux::bind_listen_(uint32_t type, uint32_t instance) {
     if (fd < 0) { std::perror("[TipcMux] socket"); return -1; }
     struct sockaddr_tipc addr{};
     addr.family   = AF_TIPC;
-    addr.addrtype = TIPC_SERVICE_ADDR;
+    addr.addrtype = TIPC_ADDR_NAME;
     addr.scope    = tipc_bind_scope();
     addr.addr.name.name.type     = type;
     addr.addr.name.name.instance = instance;

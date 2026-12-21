@@ -3,7 +3,7 @@
 Stage 3 of the [pipeline](artheia-gen-system.md). Once the Python rig is
 loadable, Bazel takes over: a **module extension** materializes a synthetic
 repo per rig at module-resolution time, and from there `bazel build` emits
-per-machine `.ipk` bundles, the supervisor manifests, and the FC daemons
+per-machine `.deb` / `.rpm` bundles, the supervisor manifests, and the FC daemons
 themselves.
 
 All commands assume `PATH="$PWD/.venv/bin:$PATH"` — `.bazelrc` sets
@@ -27,7 +27,8 @@ the rig (e.g. `central_host`, `compute_host`, `demo_host`):
 
 | target | what it is |
 | --- | --- |
-| `@rig_apps//<machine>:image` | the `pkg_opkg` `.ipk` for that machine |
+| `@rig_apps//<machine>:image` | the `pkg_deb` `.deb` for that machine |
+| `@rig_apps//<machine>:image_rpm` | the same payload as a `pkg_rpm` `.rpm` (AGL / Yocto hosts) |
 | `@rig_apps//<machine>:executor` | per-machine `executor.yaml` (supervisor input) |
 | `@rig_apps//<machine>:components` | filegroup of every binary on that machine |
 | `@rig_apps//:executor_yaml` | combined whole-rig `executor.yaml` |
@@ -66,7 +67,7 @@ bazel build //system:art_sources    # the artheia parser's source-of-truth
 
 `//:install` (`pkg_install` in the root `BUILD.bazel`) lays the host
 artifacts into the runtime filesystem shape — `theia/bin/`, `theia/lib/`,
-`etc/theia/` — which is what `pkg_opkg` then wraps into `.ipk`. To see
+`etc/theia/` — which is what `pkg_deb` / `pkg_rpm` then wrap into a package. To see
 what would ship without producing a bundle:
 
 ```sh
@@ -91,6 +92,6 @@ to edit the generated files.
 | symptom | look at |
 | --- | --- |
 | `rig-deps` fails at module-load time | `artheia rig-deps apps.manifest.rig` in isolation; it's a normal Python import error |
-| Target `@rig_apps//<m>:image` missing | machine `bazel_buildable=False` in the rig — `pkg_opkg` is skipped on purpose |
+| Target `@rig_apps//<m>:image` missing | machine `bazel_buildable=False` in the rig — the package is skipped on purpose |
 | Stale FC scaffold won't compile | re-run `artheia gen-fc <fc>`; `impl/<Node>_handlers.cc` is yours, everything else is regen |
 | `.proto` change not picked up | the `.pb.*` are genrule-derived; `bazel clean --expunge` if the genrule cache lies |

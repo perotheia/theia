@@ -2,7 +2,8 @@
 SOFTWARE PACKAGE theia builds).
 
 - tools/no_keys_gate.py: every archive type (dir, tar, tgz, zip, .deb (ar, gz and
-  zstd members), .mender (tar of tars)) FAILS with a planted key and PASSES clean;
+  zstd members), .rpm (cpio payload, built by rules/rpmpack.py), .mender (tar of
+  tars)) FAILS with a planted key and PASSES clean;
   the dev-CA certificate fails in release mode; --allow-dev-certs tolerates only
   the dev cert set under certs/; secrets (tskey-, AWS key id, MinIO password).
 - theia.py wiring: `release-swp` on the services rig refuses a payload with a
@@ -126,6 +127,17 @@ def _dpkg_deb_zstd(tmp: Path, files: dict) -> Path:
     return out
 
 
+def _rpm(tmp: Path, files: dict) -> Path:
+    """An .rpm exactly as pkg_rpm builds it (rules/rpmpack.py → rpmbuild)."""
+    if not shutil.which("rpmbuild"):
+        pytest.skip("needs rpmbuild (apt-get install rpm)")
+    sys.path.insert(0, str(TOOLS.parent / "rules"))
+    import rpmpack
+    root = _tree(tmp / "root", {"opt/theia/" + k: v for k, v in files.items()})
+    return Path(rpmpack.pack(str(root), str(tmp / "a-1-1.x86_64.rpm"), "a", "1",
+                             "x86_64", "t"))
+
+
 BUILDERS = {
     "dir": lambda tmp, files: _tree(tmp / "tree", files),
     "tar": lambda tmp, files: _tar(tmp / "a.tar", files),
@@ -133,6 +145,7 @@ BUILDERS = {
     "txz": lambda tmp, files: _tar(tmp / "a.tar.xz", files, "w:xz"),
     "zip": lambda tmp, files: _zip(tmp / "a.zip", files),
     "deb": lambda tmp, files: _deb(tmp / "a_1_amd64.deb", files),
+    "rpm": _rpm,
     "mender": lambda tmp, files: _mender(tmp / "a.mender", files),
 }
 

@@ -16,7 +16,8 @@ reads the resulting per-machine JSON, and materializes a synthetic repository
 (one per rig) exposing per-machine targets:
 
     @rig_single//central:components   # filegroup of all process binaries
-    @rig_single//central:image        # opkg .ipk / .deb for central
+    @rig_single//central:image        # .deb for central
+    @rig_single//central:image_rpm    # .rpm for central (AGL / Yocto hosts)
     @rig_single//central:executor     # executor.json only
     @rig_single//:machines_json       # the machine NAME LIST
 
@@ -54,7 +55,7 @@ Implementation notes:
   [framework_root/artheia, consuming_ws, framework_root]. BOTH the consuming ws
   (manifest.apps + the rig module) and the framework root (manifest.services)
   must be visible for the namespace package + rig import to resolve.
-- The DIST (no-python) path is a SEPARATE rule — see rules/dist_ipk.bzl's
+- The DIST (no-python) path is a SEPARATE rule — see rules/dist_pkg.bzl's
   dist_pkg, driven by `theia dist` from a committed serialized dir. This file is
   only the DEV (serialize-at-eval) path.
 """
@@ -69,7 +70,8 @@ _BUILD_HEADER = '''\
 #
 # Machines: {machine_names}
 
-load("@pero_theia//rules:opkg.bzl", "pkg_opkg")
+load("@pero_theia//rules:deb.bzl", "pkg_deb")
+load("@pero_theia//rules:rpm.bzl", "pkg_rpm")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -110,11 +112,13 @@ def _machine_targets(machine_name, arch, processes):
     e.g. "//apps/Demo3WayP1/main:apps"). All targets land in:
 
       :components   a filegroup of every process binary (via _abs_label).
-      :image        a pkg_opkg packaging each binary at /opt/theia/bin/<name>
+      :image        a pkg_deb packaging each binary at /opt/theia/bin/<name>
                     (matches the executor start_cmd `bin/<name>` resolved
                     against THEIA_ROOT_DIR=/opt/theia) + the executor.json,
                     with Architecture from machine.json (x86_64→amd64,
-                    aarch64→arm64 — done inside pkg_opkg's arch table).
+                    aarch64→arm64 — done inside pkg_deb's arch table).
+      :image_rpm    the same payload as a pkg_rpm (x86_64 / aarch64), for a
+                    machine running an AGL / Yocto image.
       :executor     the per-machine executor.json (supervisor tree).
 
     `bin/<name>` uses the PROCESS name as the dest basename, not the bazel
@@ -161,12 +165,12 @@ filegroup(
 )
 '''.format(targets = targets_str))
 
-    # pkg_opkg packaging every process binary into /opt/theia/bin/<name> (the
-    # process name, not the target name). The supervisor's child lookup uses the
-    # executor.json start_cmd `bin/<name>` resolved against THEIA_ROOT_DIR. The
-    # executor.json itself is staged at /opt/theia/executor.json. pkg_opkg's
-    # `files` map is {label: dest_path}; the arch token comes straight from
-    # machine.json (pkg_opkg's _DEB_ARCH maps x86_64→amd64, aarch64→arm64).
+    # pkg_deb / pkg_rpm packaging every process binary into /opt/theia/bin/<name>
+    # (the process name, not the target name). The supervisor's child lookup uses
+    # the executor.json start_cmd `bin/<name>` resolved against THEIA_ROOT_DIR.
+    # The executor.json itself is staged at /opt/theia/executor.json. The `files`
+    # map is {label: dest_path}; the arch token comes straight from machine.json
+    # (pkg_deb maps x86_64→amd64, aarch64→arm64; pkg_rpm keeps x86_64/aarch64).
     files_entries = []
     for p in processes:
         files_entries.append(
@@ -186,17 +190,28 @@ alias(
     actual = ":executor.json",
 )
 
-pkg_opkg(
+pkg_deb(
     name = "image",
     package = "theia-{machine}",
     version = "1.0.0",
     # Architecture from machine.json (the target machine's declared CPU arch —
-    # what `dpkg -i` expects on the box). pkg_opkg maps x86_64→amd64,
+    # what `dpkg -i` expects on the box). pkg_deb maps x86_64→amd64,
     # aarch64→arm64. Use --platforms=//rules/config:rpi4 to drive the underlying
     # cc_toolchain when the rig cross-builds aarch64 cc_binary components.
     arch = "{arch}",
     description = "Deploy bundle for {machine}",
     section = "apps",
+    files = {{
+{files}
+    }},
+)
+
+pkg_rpm(
+    name = "image_rpm",
+    package = "theia-{machine}",
+    version = "1.0.0",
+    arch = "{arch}",
+    description = "Deploy bundle for {machine}",
     files = {{
 {files}
     }},

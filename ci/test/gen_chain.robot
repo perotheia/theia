@@ -1,5 +1,5 @@
 *** Settings ***
-Documentation    End-to-end test of the .art→.ipk generation
+Documentation    End-to-end test of the .art→package generation
 ...              pipeline. One test case per stage so a regression
 ...              points at the first broken hop instead of a generic
 ...              "the build broke" failure mode.
@@ -25,9 +25,9 @@ Documentation    End-to-end test of the .art→.ipk generation
 ...                              dist/manifest/<machine>/*.json
 ...                               │
 ...                               │  bazel build @rig_apps//<m>:image
-...                               │  (rules/rig.bzl pkg_opkg)
+...                               │  (rules/rig.bzl pkg_deb)
 ...                               ↓
-...                              theia-<machine>_1.0.0_<arch>.ipk
+...                              theia-<machine>_1.0.0_<arch>.deb (:image_rpm → .rpm)
 ...
 ...              Stages 1–7 run on a fresh /tmp workdir — no commit
 ...              footprint, no order dependence between cases past
@@ -203,20 +203,20 @@ Stage 7 — per-machine supervisor tree (executor.json slice)
     Executor Worker Has Nodes    ${y}    p1    counter    driver    ticker
 
 
-Stage 8 — bazel build .ipk image (arch tag matches rig.py)
+Stage 8 — bazel build the .deb and .rpm images (arch tag matches rig.py)
     [Documentation]    The terminal stage — bazel build produces
-    ...                an .ipk whose arch tag matches what rig.py
-    ...                declared for the machine (#371). Arch tags are
-    ...                format-specific (rules/pack_ipk.py): .deb wants
-    ...                amd64/arm64, .ipk (opkg) wants x86_64/aarch64 —
+    ...                the machine's .deb (:image) and .rpm (:image_rpm)
+    ...                whose arch tags match what rig.py declared for the
+    ...                machine (#371). Arch tags are format-specific:
+    ...                .deb wants amd64/arm64, .rpm wants x86_64/aarch64 —
     ...                so the bootstrap rig's x86_64 machine yields
-    ...                _x86_64.ipk. (The retired demo/ copy of this
-    ...                suite still asserted the pre-split _amd64 tag —
-    ...                its stage 8 never ran in CI, so it rotted.)
+    ...                _amd64.deb and .x86_64.rpm.
     ...
     ...                Tagged 'live-bazel' — skip in CI environments
     ...                where Bazel isn't installed.
     [Tags]    gen-chain    live-bazel    selftest    stage-8
 
-    ${ipk}=    Stage 8 Bazel Build Image    central
-    Ipk Name Carries Arch    ${ipk}    x86_64
+    ${deb}=    Stage 8 Bazel Build Image    central    image
+    Package Name Ends With    ${deb}    _amd64.deb
+    ${rpm}=    Stage 8 Bazel Build Image    central    image_rpm
+    Package Name Ends With    ${rpm}    .x86_64.rpm

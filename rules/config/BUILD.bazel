@@ -19,8 +19,8 @@
 # Why no toolchain() registration here:
 # - The C++ binaries (supervisor, services-com) build via CMake, not
 #   Bazel — see cmake/toolchain-rpi4.cmake. Bazel's role for those
-#   is to package the *already-built* binaries into per-machine .ipk
-#   bundles via rules/rig.bzl + rules/opkg.bzl.
+#   is to package the *already-built* binaries into per-machine .deb /
+#   .rpm bundles via rules/rig.bzl + rules/deb.bzl / rules/rpm.bzl.
 # - For pure-Bazel Linux targets, register toolchains via MODULE.bazel
 #   bazel_dep(...) instead.
 
@@ -64,7 +64,7 @@ platform(
 # instead of writing constraint expressions verbatim. The platform
 # constraint approach (`bazel build --platforms=//rules/config:rpi4`) sets
 # @platforms//cpu values, which the selects below convert into the
-# arch token the .ipk packager wants.
+# arch token the packagers want.
 # -----------------------------------------------------------------------------
 
 config_setting(

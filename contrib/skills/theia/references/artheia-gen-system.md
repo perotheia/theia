@@ -26,7 +26,7 @@ All artheia commands assume `PATH="$PWD/.venv/bin:$PATH"`.
  serialized JSON ── executor.json, machines.yaml, dist/manifest/<machine>/*.json
    │  rig_ext (//rules:rig.bzl)                          → build-system.md
    ▼
- bazel build @rig_apps//… ── .ipk bundles; //:install runtime layout
+ bazel build @rig_apps//… ── .deb/.rpm bundles; //:install runtime layout
    │  puppet / deploy_rpi4.sh                            → provision-orchestrate.md
    ▼
  provisioned machines

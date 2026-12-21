@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""pack_ipk.py — build a per-host .ipk/.deb from a serialized execution.json.
+"""pack_pkg.py — build a per-host .deb or .rpm from a serialized execution.json.
 
 The DIST (no-python, no-rig-eval) half of the manifest engine: the `dist_pkg`
 bazel rule hands this script a host's execution.json + machine.json (from a
 COMMITTED serialized dir — `dist/manifest/<host>/`) and the FULL set of buildable
 binaries (a fixed filegroup — bazel deps must be known at analysis time, but the
 targets live INSIDE the JSON read at exec time). This script parses the JSON,
-picks the binaries this host actually wants, and packs them into an opkg/dpkg
-.ipk.
+picks the binaries this host actually wants, and packs them into a .deb (dpkg
+hosts) or an .rpm (AGL / Yocto hosts, via rpmpack.py and rpmbuild).
 
 It reads the SAME JSON shapes `artheia serialize-manifest` emits — but from
 committed files, so dist is reproducible WITHOUT running the Python rig:
@@ -16,9 +16,10 @@ committed files, so dist is reproducible WITHOUT running the Python rig:
     execution.json  {"processes":[{"name","executable","start_cmd",...}]}
                     → name = the deploy basename; executable = the bazel target.
 
-An .ipk is an ar(1) archive: debian-binary + control.tar.gz + data.tar.gz —
-byte-compatible with what rules/opkg.bzl (pkg_opkg) emits, so the JSON-driven
-`theia dist` and the dev `bazel build @rig//:image` produce the same package.
+A .deb is an ar(1) archive: debian-binary + control.tar.gz + data.tar.gz, the
+same layout rules/deb.bzl (pkg_deb) emits, so the JSON-driven `theia dist` and
+the dev `bazel build @rig//:image` produce the same package. The .rpm holds the
+same data tree.
 
 Binaries land at /opt/theia/bin/<name> (the process name, matching the executor
 start_cmd `bin/<name>` under THEIA_ROOT_DIR=/opt/theia). The bin's bazel target
@@ -27,8 +28,8 @@ suffix of the bazel-out path) — NOT basename — because the demo p1/p2/p3/p4
 binaries are ALL the cc_binary `:apps`, distinguished only by package.
 
 Usage (invoked by the dist_pkg rule, not by hand):
-    pack_ipk.py --exec execution.json --machine machine.json \\
-                --out <host>.ipk --bin <path> [--bin <path> ...]
+    pack_pkg.py --exec execution.json --machine machine.json [--format rpm] \\
+                --out <host>.deb --bin <path> [--bin <path> ...]
 """
 from __future__ import annotations
 
@@ -40,21 +41,27 @@ import sys
 import tarfile
 import tempfile
 
+# rpmpack.py sits next to this file (both are srcs of //rules:pack_pkg).
+for _d in {os.path.dirname(os.path.abspath(__file__)),
+           os.path.dirname(os.path.realpath(__file__))}:
+    if _d not in sys.path:
+        sys.path.insert(0, _d)
+import rpmpack  # noqa: E402
+
 
 # CPU arch (machine.json["arch"], e.g. x86_64/aarch64) → package Architecture
-# tag. .deb wants amd64/arm64; .ipk (opkg) wants x86_64/aarch64.
+# tag. .deb wants amd64/arm64; .rpm wants x86_64/aarch64 (rpmpack.RPM_ARCH).
 _DEB_ARCH = {"x86_64": "amd64", "k8": "amd64", "aarch64": "arm64", "arm64": "arm64"}
-_IPK_ARCH = {"amd64": "x86_64", "arm64": "aarch64", "x86_64": "x86_64",
-             "aarch64": "aarch64", "k8": "x86_64"}
 
 
 def _arch(machine_json: str, fmt: str = "deb") -> str:
     """The per-host Architecture tag, from machine.json's flat `arch` field
-    (the serialize-manifest shape). .deb → amd64/arm64; .ipk → x86_64/aarch64."""
+    (the serialize-manifest shape). .deb → amd64/arm64; .rpm → x86_64/aarch64."""
     with open(machine_json) as f:
         cpu = json.load(f)["arch"]
-    table = _IPK_ARCH if fmt == "ipk" else _DEB_ARCH
-    return table.get(cpu, cpu)
+    if fmt == "rpm":
+        return rpmpack.rpm_arch(cpu)
+    return _DEB_ARCH.get(cpu, cpu)
 
 
 def _du_kb(path: str) -> int:
@@ -115,9 +122,9 @@ def main(argv: list[str]) -> int:
                     help="path to a candidate binary (the fixed filegroup)")
     ap.add_argument("--lib", action="append", default=[],
                     help="shared lib to bundle at /opt/theia/lib/<basename>")
-    ap.add_argument("--format", choices=["deb", "ipk"], default="deb",
-                    help="archive format (same ar layout; deb adds Installed-Size "
-                         "+ amd64 arch, ipk is opkg-lean + x86_64 arch).")
+    ap.add_argument("--format", choices=["deb", "rpm"], default="deb",
+                    help="package format: deb (dpkg hosts, amd64/arm64) or rpm "
+                         "(AGL / Yocto hosts, x86_64/aarch64; needs rpmbuild).")
     ap.add_argument("--allow-prefix-binaries", action="store_true",
                     help="DEB MODE: tolerate wanted processes with no filegroup "
                          "binary — they are PREBUILT by the theia-runtime/services "
@@ -148,7 +155,7 @@ def main(argv: list[str]) -> int:
                and not args.allow_prefix_binaries]
     if missing:
         sys.stderr.write(
-            f"pack_ipk: {args.package}: processes in execution.json have no "
+            f"pack_pkg: {args.package}: processes in execution.json have no "
             f"matching binary in the filegroup: {missing}\n")
         return 1
 
@@ -180,9 +187,18 @@ def main(argv: list[str]) -> int:
                 w.write(r.read())
             os.chmod(dst, 0o755)
 
-        # control file. The archive is .deb-format either way (dpkg installs it);
-        # the .deb default adds Installed-Size (a dpkg/apt nicety), the --ipk
-        # hatch keeps the leaner opkg control.
+        if args.format == "rpm":
+            try:
+                rpmpack.pack(data, args.out, args.package, args.version, arch,
+                             f"Deploy bundle for {args.package}")
+            except (ValueError, RuntimeError) as e:
+                sys.stderr.write(f"pack_pkg: {args.package}: {e}\n")
+                return 1
+            sys.stderr.write(f"Built: {os.path.basename(args.out)} "
+                             f"({arch}, {len(resolved)} binaries)\n")
+            return 0
+
+        # .deb control file (Installed-Size: the dpkg convention).
         control = (
             f"Package: {args.package}\n"
             f"Version: {args.version}\n"
@@ -191,9 +207,8 @@ def main(argv: list[str]) -> int:
             "Priority: optional\n"
             "Maintainer: Theia <theia@example.com>\n"
         )
-        if args.format == "deb":
-            installed_kb = _du_kb(data)
-            control += f"Installed-Size: {installed_kb}\n"
+        installed_kb = _du_kb(data)
+        control += f"Installed-Size: {installed_kb}\n"
         control += f"Description: Deploy bundle for {args.package}\n"
         with open(os.path.join(ctrl, "control"), "w") as f:
             f.write(control)
@@ -221,7 +236,7 @@ def main(argv: list[str]) -> int:
         with open(debbin, "w") as f:
             f.write("2.0\n")
 
-        # ar the three members into the .ipk.
+        # ar the three members into the .deb.
         out_abs = os.path.abspath(args.out)
         if os.path.exists(out_abs):
             os.remove(out_abs)

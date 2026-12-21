@@ -16,7 +16,7 @@ theia manifest <rig>
 
 # 2. DIST — cross-build the per-machine .deb from those manifests.
 theia dist
-#    builds //dist/manifest:<machine>_pkg (rules/dist_ipk.bzl), cross-compiled
+#    builds //dist/manifest:<machine>_pkg (rules/dist_pkg.bzl), cross-compiled
 #    for the machine.json arch, packed from execution.json. → dist/manifest/
 #    <machine>/<machine>.deb
 

@@ -49,8 +49,8 @@ composition Demo3WayP4 {
 }
 
 // `cluster Applications` is the distribution unit (AUTOSAR Application
-// Manifest section). The instance ident on each member is the .ipk
-// basename (p1.ipk / p2.ipk / p3.ipk); the cluster name prefixes the
+// Manifest section). The instance ident on each member is the package
+// basename (p1 / p2 / p3); the cluster name prefixes the
 // multi-machine tar (Applications_<machine>.tar).
 cluster Applications {
     composition Demo3WayP1 p1

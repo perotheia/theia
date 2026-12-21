@@ -95,8 +95,8 @@ theia-framework  (artheia + rf wheels + bazel rules + setup.sh; Architecture: al
 
 The **4-step build** (framework → runtime → services → package) is driven by
 one verb: **`theia build-debs`**. `.deb` is the default and primary output
-(Theia is always deployed on Debian-derived platforms — no QNX); `--ipk` is an
-opt-in hatch that ALSO emits the embedded/opkg `.ipk`.
+(Debian-derived hosts); `--rpm` ALSO emits the machine `.rpm`'s for AGL and
+other Yocto images (RPM replaced the old opkg `.ipk`; needs `rpmbuild`).
 
 > Naming: `theia build-debs` builds the LOCAL dev .deb set (no S3). `theia
 > release <target>` is a DIFFERENT verb — it pushes the runtime plane to S3 and
@@ -105,7 +105,7 @@ opt-in hatch that ALSO emits the embedded/opkg `.ipk`.
 
 ```sh
 PATH="$PWD/.venv/bin:$PATH" theia build-debs         # → dist/debian/*.deb
-theia build-debs --ipk                               # + dist/ipkg/*.ipk (embedded hatch)
+theia build-debs --rpm                               # + dist/rpm/*.rpm (AGL / Yocto images)
 theia build-debs --arch host,rpi4                    # cross-arch (amd64 + arm64)
 theia build-debs --distro ubuntu24                   # 24.04 grpc/protobuf soname deps
 theia build-debs --runtime                           # only theia-runtime + theia-services
@@ -120,21 +120,21 @@ What it does (`cmd_build_debs` / `_RELEASE_BAZEL_PKGS` in `theia.py`):
 2. **rf** — `pip wheel testing/` (the harness, sans `_selftest`).
 3. **runtime + services + system** — `bazel build //packaging/theia:theia-runtime_deb
    theia-runtime-dev_deb theia-services_deb theia-services-dev_deb
-   theia-system-dev_deb` per `--platforms` (`_RELEASE_BAZEL_PKGS`). With `--ipk`,
-   also builds the `*_ipk` machine targets (the `-dev`/`system-dev` packages have
-   **no** `.ipk` — `.ipk` is machine-only, the embedded hatch).
+   theia-system-dev_deb` per `--platforms` (`_RELEASE_BAZEL_PKGS`). With `--rpm`,
+   also builds the `*_rpm` machine targets (the `-dev`/`system-dev` packages have
+   **no** `.rpm` — it is machine-only).
 4. **collect** — copies `bazel-bin/packaging/theia/*.deb` into
-   `dist/debian/<pkg>/` (+ `*.ipk` → `dist/ipkg/`).
+   `dist/debian/<pkg>/` (+ `*.rpm` → `dist/rpm/<pkg>/`).
 
 Bazel filegroups in `packaging/theia/BUILD.bazel`: `:debs` (all four C++
-packages), `:machine_debs` (run-only: runtime + services), `:ipks`.
+packages), `:machine_debs` (run-only: runtime + services), `:rpms`.
 
 > If a prior run sudo-staged files into `dist/`, `sudo rm -rf dist/debian
-> dist/ipkg` before a fresh release (root-owned leftovers break the copy).
+> dist/rpm` before a fresh release (root-owned leftovers break the copy).
 
 ## Installing on a target
 
-`dpkg --install` handles both `.deb` and `.ipk` (same `ar` format). Order
+`dpkg --install` for a `.deb`, `rpm -i` (or dnf) for an `.rpm`. Order
 follows the DAG.
 
 ```sh
@@ -225,8 +225,9 @@ So Theia doesn't hardcode `apps`/`demo`:
   `setup.sh` to use it; nothing is location-bound.
 - **machine package = binaries; `-dev` package = build files.** A deploy
   target never carries sources/protos.
-- **`.deb` is primary, `.ipk` is the embedded hatch** (`--ipk`). Same `ar`
-  archive; `dpkg` installs either.
+- **`.deb` is primary, `.rpm` is for AGL / Yocto images** (`--rpm`). Both
+  stage the same payload (rules/pkg_stage.bzl); `pkg_rpm`'s `requires` names
+  the target image's packages, not Debian's.
 - **The workspace consumes Theia, never vendors it** — gen-fc emits
   `@pero_theia//…` labels directly (no alias shims), resolving against the
   sibling framework module via `local_path_override`.

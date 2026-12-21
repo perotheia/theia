@@ -1,4 +1,4 @@
-"""Hermetic Robot library for the .art→.ipk generation-chain test.
+"""Hermetic Robot library for the .art→package generation-chain test.
 
 Drives each stage of the generation pipeline against a fresh scratch
 workdir so the assertions don't depend on any committed output state.
@@ -35,7 +35,7 @@ Pipeline stages (mirrors the architecture map):
                                   into this one validate-then-write command;
                                   the per-machine supervisor tree is now the
                                   <machine>/executor.json slice.)
-  8. bazel build ...:image      — .ipk with arch tag matching rig.py
+  8. bazel build ...:image(_rpm) — .deb / .rpm with arch tag matching rig.py
 
 The rig is a dotted module path to a DeploymentLayer (manifest.apps.rig,
 attr RIG) — NOT an .art file. `manifest.services` (framework) + `manifest.apps`
@@ -467,15 +467,16 @@ class GenChainLib:
     # ------------------------------------------------------------------
 
     @keyword("Stage 8 Bazel Build Image")
-    def stage8_bazel_build(self, machine: str) -> str:
-        """`bazel build @<rig_repo>//<machine>:image` and return the
-        produced .ipk path via `bazel cquery --output=files`."""
+    def stage8_bazel_build(self, machine: str, target_name: str = "image") -> str:
+        """`bazel build @<rig_repo>//<machine>:<target_name>` (image = the
+        .deb, image_rpm = the .rpm) and return the produced package path via
+        `bazel cquery --output=files`."""
         assert self._workspace is not None
         env = os.environ.copy()
         vb = self._venv_bin()
         if vb:
             env["PATH"] = f"{vb}:{env.get('PATH', '')}"
-        target = f"@{self._rig_repo}//{machine}:image"
+        target = f"@{self._rig_repo}//{machine}:{target_name}"
         b = subprocess.run(
             ["bazel", "build", target],
             cwd=str(self._workspace), env=env,
@@ -500,20 +501,20 @@ class GenChainLib:
             )
         # cquery returns a workspace-relative bazel-out/... path; resolve
         # from the workspace root, not the lib's cwd.
-        ipk = self._workspace / rel
-        if not ipk.exists():
+        pkg = self._workspace / rel
+        if not pkg.exists():
             raise AssertionError(
-                f"stage 8: .ipk path from cquery doesn't exist: {ipk}"
+                f"stage 8: package path from cquery doesn't exist: {pkg}"
             )
-        return str(ipk)
+        return str(pkg)
 
-    @keyword("Ipk Name Carries Arch")
-    def ipk_carries_arch(self, ipk_path: str, expected_arch: str) -> None:
-        """Sanity: arm64 rig-declared machine produces _arm64.ipk, etc."""
-        name = Path(ipk_path).name
-        token = f"_{expected_arch}.ipk"
-        if not name.endswith(token):
+    @keyword("Package Name Ends With")
+    def package_name_ends_with(self, pkg_path: str, suffix: str) -> None:
+        """Sanity: an x86_64 rig machine produces _amd64.deb / .x86_64.rpm,
+        an aarch64 one _arm64.deb / .aarch64.rpm."""
+        name = Path(pkg_path).name
+        if not name.endswith(suffix):
             raise AssertionError(
-                f"{name} doesn't end with {token!r} — rig.py arch "
+                f"{name} doesn't end with {suffix!r} — rig.py arch "
                 f"plumbing (#371) regressed?"
             )

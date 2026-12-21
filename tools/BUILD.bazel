@@ -14,7 +14,7 @@ exports_files(
     [
         "artheia_wrapper.sh",
         # The no-keys gate (hardening H): rules/deb.bzl runs it over every
-        # staged .deb/.ipk tree; theia.py imports it for every packaging verb.
+        # staged .deb/.rpm tree; theia.py imports it for every packaging verb.
         "no_keys_gate.py",
     ],
 )

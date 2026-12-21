@@ -2,7 +2,7 @@
 //
 // One cluster lives here:
 //
-//   - cluster Services — the platform FCs (one .ipk per composition)
+//   - cluster Services — the platform FCs (one package per composition)
 //
 // Vendor / customer applications are NOT declared here — they're
 // contributed by upper layers (vendor rigs, demo) in their own
@@ -18,7 +18,7 @@
 //
 // Each `composition <FQN> <ident>` line inside a cluster becomes one
 // installable package; the ident is the package name (e.g. `services` →
-// services.ipk). The cluster name is the distribution tar prefix
+// services.deb). The cluster name is the distribution tar prefix
 // (e.g. `Services` → Services_central.tar, Services_compute.tar).
 //
 // Per-FC compositions live in their own component.art:

@@ -90,7 +90,7 @@ Standalone `theia` git repo (+ `artheia`/`etcd` submodules). Major dirs:
 - **`testing/`** — `rf-theia`: Robot Framework harness; self-tests under
   `testing/rf_theia/scenarios/_selftest/`.
 - **`rules/`** — Bazel rules (`rig.bzl` module extension, `config/`
-  platforms, `deb.bzl` (the `.deb`/`.ipk` packager), `psp.bzl`).
+  platforms, `deb.bzl` / `rpm.bzl` (the `.deb` and `.rpm` packagers), `psp.bzl`).
 - **`packaging/theia/`** — the ROS2-style `.deb` package set (framework/
   runtime/-dev/services/-dev); see deployment.md.
 - **`docs/`** — theia docs (incl. this skill).

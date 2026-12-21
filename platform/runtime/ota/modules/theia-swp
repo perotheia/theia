@@ -152,9 +152,14 @@ _swp_machine_dir() {   # $1 = untarred SWP staging dir; echoes manifest/<machine
 }
 
 # ---- runtime-dependency gate (preserved from the merge model) ----------------
-# The installed theia-runtime deb version (M.m.p), or "" if not provisioned.
+# The installed theia-runtime package version (M.m.p), or "" if not provisioned:
+# dpkg on a Debian/Ubuntu rig, rpm on an AGL/Yocto one.
 _installed_runtime() {
-    dpkg-query -W -f='${Version}' theia-runtime 2>/dev/null || true
+    if command -v dpkg-query >/dev/null 2>&1; then
+        dpkg-query -W -f='${Version}' theia-runtime 2>/dev/null || true
+    elif command -v rpm >/dev/null 2>&1; then
+        rpm -q theia-runtime >/dev/null 2>&1 && rpm -q --qf '%{VERSION}-%{RELEASE}' theia-runtime 2>/dev/null || true
+    fi
 }
 # Does the installed runtime satisfy the SWP's requires_runtime? major.minor must
 # match; patch is tolerated. Empty pin = unpinned → always satisfied.

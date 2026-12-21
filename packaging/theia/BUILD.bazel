@@ -48,10 +48,10 @@ _RUNTIME_POSTINST = """#!/bin/sh
 set -e
 
 # 1. The unprivileged service account (system user, no login, no home).
-if ! getent group theia >/dev/null 2>&1; then
+if ! grep -q "^theia:" /etc/group; then
     groupadd --system theia
 fi
-if ! getent passwd theia >/dev/null 2>&1; then
+if ! id -u theia >/dev/null 2>&1; then
     useradd --system --gid theia --no-create-home \\
             --home-dir /opt/theia --shell /usr/sbin/nologin theia
     echo "theia-runtime: created system user theia:theia"
@@ -85,8 +85,8 @@ exit 0
 # anyway so a manual services-only install still works. Idempotent.
 _SERVICES_POSTINST = """#!/bin/sh
 set -e
-if ! getent passwd theia >/dev/null 2>&1; then
-    getent group theia >/dev/null 2>&1 || groupadd --system theia
+if ! id -u theia >/dev/null 2>&1; then
+    grep -q "^theia:" /etc/group || groupadd --system theia
     useradd --system --gid theia --no-create-home \\
             --home-dir /opt/theia --shell /usr/sbin/nologin theia
 fi

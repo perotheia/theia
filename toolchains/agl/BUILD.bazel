@@ -1,0 +1,42 @@
+"""x86_64-agl-linux cc_toolchain for //rules/config:agl_x86_64 (the AGL SDK).
+
+    THEIA_AGL_SDK=<sdk install dir> bazel build --config=agl //packaging/theia:machine_rpms
+"""
+load("@rules_cc//cc:defs.bzl", "cc_toolchain")
+load("@agl_sdk//:path.bzl", "AGL_NATIVE", "AGL_SYSROOT")
+load(":cc_toolchain_config.bzl", "cc_toolchain_config")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_toolchain_config(
+    name = "agl_config",
+    sysroot = AGL_SYSROOT,
+    native = AGL_NATIVE,
+)
+
+filegroup(name = "empty", srcs = [])
+
+cc_toolchain(
+    name = "agl_toolchain",
+    toolchain_identifier = "x86_64-agl-linux",
+    toolchain_config = ":agl_config",
+    all_files = ":empty",
+    ar_files = ":empty",
+    compiler_files = ":empty",
+    dwp_files = ":empty",
+    linker_files = ":empty",
+    objcopy_files = ":empty",
+    strip_files = ":empty",
+)
+
+toolchain(
+    name = "cc_suite",
+    exec_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+        "//rules/config:distro_agl",
+    ],
+    toolchain = ":agl_toolchain",
+    toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+)

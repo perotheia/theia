@@ -17,6 +17,7 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//third_party:absl_static.bzl", "ABSL_STATIC_GROUP_TRIXIE")
+load("@agl_sdk//:path.bzl", "AGL_GRPC_LIBS", "AGL_NATIVE")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -55,6 +56,11 @@ _PROTOC_SETUP = select({
         " protoc=$(location @theia_codegen//:protoc);" +
         " grpc_plugin=$(location @theia_codegen//:grpc_cpp_plugin);" +
         " export LD_LIBRARY_PATH=\"$$(dirname $$(dirname $$protoc))/lib:$${LD_LIBRARY_PATH:-}\";"
+    ),
+    # AGL: the SDK's protoc 33 + grpc_cpp_plugin 1.80, matching the image's libraries.
+    "//rules/config:target_agl": (
+        " protoc=" + AGL_NATIVE + "/usr/bin/protoc;" +
+        " grpc_plugin=" + AGL_NATIVE + "/usr/bin/grpc_cpp_plugin;"
     ),
     "//conditions:default": (
         " protoc=protoc; grpc_plugin=$$(which grpc_cpp_plugin);"
@@ -240,6 +246,11 @@ cc_library(
             # System libs (dynamic, AFTER the static group). ssl/crypto satisfy
             # grpc's TLS refs; com_tls.hpp also uses the OpenSSL ENGINE API.
             "-lssl", "-lcrypto", "-latomic", "-lrt", "-ldl", "-lpthread", "-lm",
+        ],
+        # AGL: grpc/protobuf/abseil are the image's SHARED base-OS libraries; the
+        # closure comes from the SDK's pkg-config (@agl_sdk AGL_GRPC_LIBS).
+        "@pero_theia//rules/config:target_agl": AGL_GRPC_LIBS + [
+            "-lssl", "-lcrypto", "-lpthread",
         ],
         "//conditions:default": [   # host x86 dev — grpc is shared-only here
             "-lgrpc++", "-lgrpc", "-lgpr", "-labsl_synchronization",

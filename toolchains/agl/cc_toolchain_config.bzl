@@ -41,10 +41,6 @@ def _impl(ctx):
             "-no-canonical-prefixes", "-fPIC", "-Wall",
         ])])],
     )
-    opt_flags = feature(
-        name = "opt",
-        flag_sets = [flag_set(actions = _ALL_COMPILE, flag_groups = [flag_group(flags = ["-O2", "-g"])])],
-    )
     link_flags = feature(
         name = "default_link_flags",
         enabled = True,
@@ -54,6 +50,17 @@ def _impl(ctx):
             "-Wl,-O1", "-Wl,--hash-style=gnu", "-Wl,--as-needed", "-Wl,-z,relro,-z,now",
             "-lstdc++", "-lpthread",
         ])])],
+    )
+    # An image binary carries no debug info (the SDK has the sources; a debug
+    # build is a fastbuild without this feature).
+    opt_link = feature(
+        name = "opt_link",
+        flag_sets = [flag_set(actions = _ALL_LINK, flag_groups = [flag_group(flags = ["-s"])])],
+    )
+    opt_flags = feature(
+        name = "opt",
+        implies = ["opt_link"],
+        flag_sets = [flag_set(actions = _ALL_COMPILE, flag_groups = [flag_group(flags = ["-O2", "-DNDEBUG"])])],
     )
     return create_cc_toolchain_config_info(
         ctx = ctx,
@@ -66,7 +73,7 @@ def _impl(ctx):
         abi_version = "agl",
         abi_libc_version = "glibc_2.43",
         tool_paths = tool_paths,
-        features = [compile_flags, opt_flags, link_flags],
+        features = [compile_flags, link_flags, opt_link, opt_flags],
         cxx_builtin_include_directories = [
             sysroot + "/usr/include",
             sysroot + "/usr/local/include",

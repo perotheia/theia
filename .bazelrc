@@ -81,4 +81,5 @@ build:ai64 --strategy=CppCompile=local --strategy=CppLink=local
 # Point THEIA_AGL_SDK at the SDK install (or link third_party/sysroot/agl-x86_64).
 build:agl --platforms=//rules/config:agl_x86_64 --define=theia_target=agl
 build:agl --strategy=CppCompile=local --strategy=CppLink=local
+build:agl --compilation_mode=opt
 build:agl --repo_env=THEIA_AGL_SDK

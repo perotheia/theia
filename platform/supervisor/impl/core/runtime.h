@@ -295,6 +295,9 @@ struct ExecCommand {
 // The outbound emit surface. The FC shell installs these (each forwards to
 // SupervisorCtl's matching `events` broadcast sender); the engine calls them
 // from the loop thread. Any unset callback is a quiet no-op (best-effort).
+// State Management's front node: where its lifecycle events go.
+inline constexpr const char* kSmGateNode = "sm_gate";
+
 struct EmitSink {
     std::function<void(const EventData&)>     on_event;
     std::function<void(const HealthData&)>    on_health;
@@ -314,6 +317,10 @@ struct EmitSink {
                        bool /*enabled*/)>            set_trace;
     std::function<void(const std::string& /*child*/, uint32_t /*level*/)>
                                                      set_log_level;
+    // Execution Management tells State Management where the boot stands:
+    // false = the machine is booting (SystemBoot), true = every boot component is
+    // alive (StartupComplete). Control casts it to sm's gate.
+    std::function<void(bool /*complete*/)>           sm_boot;
     // OTP pg:monitor — push a group's current membership to ONE watcher. The
     // engine owns the group registry but does NOT encode/socket; SupervisorCtl
     // builds a system_supervisor_PgMembership and casts it to {watcher_type,
@@ -805,6 +812,19 @@ private:
     // on the first heartbeat after a gap (re-push). No-op when the
     // child has no stored level.
     void push_log_level_to_child(const std::string& child_name);
+
+    // The supervisor is the machine's Execution Management: it starts sm and tells
+    // it that the machine boots, then that the startup is complete. Runs on the 1 Hz
+    // tick, once per sm PROCESS: a restarted sm begins in OFF and is told again. No
+    // effect on supervision, and none at all when the tree has no sm.
+    void announce_boot_to_sm();
+    // The first boot component that is not alive yet, "" when all are.
+    std::string first_not_alive();
+    pid_t sm_gate_beat_pid_{-1};       // the sm process whose gate last sent a beat
+    pid_t sm_booted_pid_{-1};          // the sm process that was sent SystemBoot
+    bool  sm_startup_complete_{false}; // ... and StartupComplete
+    bool  sm_startup_late_{false};     // ... the wait was logged
+    std::chrono::steady_clock::time_point sm_booted_at_{};
 };
 
 }  // namespace supervisor

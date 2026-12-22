@@ -599,6 +599,7 @@ void Supervisor::ctl_on_heartbeat(const std::string& node_name, pid_t pid,
     bool fire_push = (it == last_heartbeat_by_child_.end()) ||
                      (now - it->second > std::chrono::seconds(5));
     last_heartbeat_by_child_[node_name] = now;
+    if (node_name == kSmGateNode) sm_gate_beat_pid_ = pid;
     if (fire_push) {
         push_trace_config_to_child(node_name);
         push_log_level_to_child(node_name);
@@ -1619,6 +1620,7 @@ int Supervisor::run() {
                 check_heartbeats();
             }
             last_heartbeat_ = now;
+            announce_boot_to_sm();
         }
         // 1 Hz snapshot — gives htop-like refresh rate on the GUI side.
         // sample_procs() inside emit_snapshot normalises cpu% by actual
@@ -2835,8 +2837,49 @@ void Supervisor::push_log_level_to_child(const std::string& child_name) {
               log_level_name(it->second) + "' on '" + child_name + "'");
 }
 
-// (send_sm_ready removed — the SM startup handshake is not part of this e2e
-// and is being re-homed. The supervisor no longer casts SystemBoot/
-// StartupComplete to the sm gate; whoever owns boot sequencing drives it.)
+std::string Supervisor::first_not_alive() {
+    for (const WorkerNode* w : all_workers(*root_)) {
+        if (!w->run_on_start || w->held) continue;
+        if (w->pid <= 0) {
+            // A task that ran and ended well is done, not missing.
+            if (w->restart != RestartType::Permanent && w->last_exit_code == 0 &&
+                w->last_start != std::chrono::steady_clock::time_point{}) continue;
+            return w->name;
+        }
+        // A process with reporting nodes is alive when it beats, not when it forked.
+        const bool reports = std::any_of(w->nodes.begin(), w->nodes.end(),
+                                         [](const NodeInfo& n) { return n.reporting; });
+        if (reports && heartbeats_.count(w->pid) == 0) return w->name;
+    }
+    return "";
+}
+
+void Supervisor::announce_boot_to_sm() {
+    if (!emit_.sm_boot || sm_gate_beat_pid_ <= 0) return;
+    // The gate's beat proves it listens; its process must still be the live one.
+    bool live = false;
+    for (const auto* w : all_workers(*root_)) live |= w->pid == sm_gate_beat_pid_;
+    if (!live) return;
+
+    const auto now = std::chrono::steady_clock::now();
+    if (sm_booted_pid_ != sm_gate_beat_pid_) {
+        emit_.sm_boot(false);
+        sm_booted_pid_       = sm_gate_beat_pid_;
+        sm_booted_at_        = now;
+        sm_startup_complete_ = false;
+        sm_startup_late_     = false;
+        log_info("sm: SystemBoot sent");
+    }
+    if (sm_startup_complete_) return;
+    const std::string missing = first_not_alive();
+    if (missing.empty()) {
+        emit_.sm_boot(true);
+        sm_startup_complete_ = true;
+        log_info("sm: StartupComplete sent, every boot component is alive");
+    } else if (!sm_startup_late_ && now - sm_booted_at_ > std::chrono::seconds(30)) {
+        sm_startup_late_ = true;
+        log_warn("sm: startup not complete after 30 s, still waiting for " + missing);
+    }
+}
 
 }  // namespace supervisor

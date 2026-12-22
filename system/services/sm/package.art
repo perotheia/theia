@@ -73,12 +73,12 @@ message SmEmpty    { }
 // rather than a single tagged message gives the GenStateM template
 // per-event overload dispatch — Erlang's "one clause per event"
 // shape, expressed in C++.
-message SystemBoot       { }   // posted by exec on boot completion
-message StartupComplete  { }   // posted by phm when every component is alive
+message SystemBoot       { }   // posted by exec (the supervisor) when sm is up
+message StartupComplete  { }   // posted by exec when every boot component is alive
 message ShutdownRequest  { }   // posted by ctl on RequestMode(SHUTDOWN)
 message UpdateRequest    { }   // posted by ctl on RequestMode(UPDATE)
 message UpdateComplete   { }   // posted by ucm when update flashing finished
-message RetryStartup     { }   // posted by phm in DEGRADED for retry
+message RetryStartup     { }   // posted by exec or phm in DEGRADED for retry
 message PowerOff         { }   // posted by exec to finalise the SM lifecycle
 
 // The vehicle source (an adapter over the car's signals) casts VehicleObserved to

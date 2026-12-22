@@ -112,6 +112,9 @@ std::unique_ptr<::supervisor::Supervisor> g_engine;
     s.set_log_level = [](const std::string& child, uint32_t level) {
         if (auto fn = emit_forwarder().set_log_level) fn(child.c_str(), level);
     };
+    s.sm_boot = [](bool complete) {
+        if (auto fn = emit_forwarder().sm_boot) fn(complete);
+    };
     // OTP pg:monitor membership push — DEFER to the forwarder (same reason as
     // set_trace: the worker is a bare thread, only SupervisorCtl may cast). Flatten
     // the member pairs into [t0,i0,t1,i1,…] for the capture-free function pointer.

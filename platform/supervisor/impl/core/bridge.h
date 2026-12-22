@@ -48,6 +48,8 @@ struct EmitForwarder {
     void (*set_trace)(const char* /*child*/, uint32_t /*kind*/,
                       bool /*enabled*/) = nullptr;
     void (*set_log_level)(const char* /*child*/, uint32_t /*level*/) = nullptr;
+    // Execution Management → State Management (EmitSink::sm_boot).
+    void (*sm_boot)(bool /*complete*/) = nullptr;
     // OTP pg:monitor — push a group's current membership to ONE watcher. The
     // engine (on join/leave/reap, or the PgWatch CALL) asks control to cast a
     // system_supervisor_PgMembership to {watcher_type, watcher_instance}.

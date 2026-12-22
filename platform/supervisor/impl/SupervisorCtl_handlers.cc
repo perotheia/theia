@@ -25,6 +25,7 @@
 #include "NodeRef.hh"          // theia::runtime::cast(self, msg, TipcAddr)
 #include "TheiaMsgHeader.hh"   // PgMembership RDM-push frame header
 #include "platform_runtime/runtime.pb.h"  // TraceControlPush / LogLevelPush
+#include "system/services/sm/sm.pb.h"     // SystemBoot / StartupComplete / RetryStartup
 
 #include <cstdio>
 #include <cstring>
@@ -37,6 +38,11 @@
 #include <unistd.h>
 #include <algorithm>          // std::min (GetTree pagination clamp)
 #include <pb_encode.h>
+
+// sm's lifecycle events, cast by the Execution Management part below.
+THEIA_DECLARE_REMOTE_CODEC(system_services_sm_SystemBoot)
+THEIA_DECLARE_REMOTE_CODEC(system_services_sm_StartupComplete)
+THEIA_DECLARE_REMOTE_CODEC(system_services_sm_RetryStartup)
 
 namespace ara::exec {
 
@@ -278,6 +284,18 @@ void ctl_set_log_level(const std::string& child, uint32_t level) {
     resolve_and_cast(child, m);
 }
 
+// Execution Management → State Management, on sm's gate like any lifecycle event.
+// The FSM ignores an event its state has no rule for, so RetryStartup acts only
+// when the startup came after sm's 30 s and sm is in DEGRADED.
+void ctl_sm_boot(bool complete) {
+    if (!complete) {
+        resolve_and_cast(::supervisor::kSmGateNode, system_services_sm_SystemBoot{});
+        return;
+    }
+    resolve_and_cast(::supervisor::kSmGateNode, system_services_sm_RetryStartup{});
+    resolve_and_cast(::supervisor::kSmGateNode, system_services_sm_StartupComplete{});
+}
+
 // OTP pg:monitor — cast a PgMembership to ONE watcher's EXPLICIT address (not a
 // node name; the watcher gave its bound addr in PgWatch). Builds the nanopb
 // PgMembership from the flat member array the engine handed us. Same 250ms
@@ -347,6 +365,7 @@ void SupervisorCtl::init(SupervisorCtlState& /*s*/) {
     fwd.set_log_level     = [](const char* c, uint32_t l) {
         ctl_set_log_level(c, l);
     };
+    fwd.sm_boot           = &ctl_sm_boot;
     fwd.push_pg_membership = &ctl_push_pg_membership;   // OTP pg:monitor push
     ::supervisor::set_emit_forwarder(fwd);
 }

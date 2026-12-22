@@ -73,6 +73,11 @@ int main(int argc, char** argv) {
     int rc = wait_exit(start(argv[1], dir, worker("crasher", R"(["/bin/sh","-c","sleep 0.2; exit 1"])")), 15);
     check(rc == 1, "escalation: the supervisor process exits 1 (got " + std::to_string(rc) + ", -1 = still running)");
 
+    // The same with exits so fast that the restarted child is dead before the
+    // supervisor has finished reaping the one before it.
+    rc = wait_exit(start(argv[1], dir, worker("missing", R"(["/nonexistent"])")), 15);
+    check(rc == 1, "escalation: also when the program cannot be executed (got " + std::to_string(rc) + ")");
+
     // One crash stays inside the budget: the supervisor restarts the child and
     // keeps running; SIGTERM is an ordinary stop and exits 0.
     const std::string once = "[ -e " + dir + "/crashed ] && exec sleep 1000; touch " + dir + "/crashed; exit 1";

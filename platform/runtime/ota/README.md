@@ -156,9 +156,10 @@ nested, zstd included). The message names the file inside the artifact.
 On the rig: the `theia-swp` module no longer lays `config/certs` (it warns if a
 payload still carries `certs/`), and `theia-run.sh` reads certificates ONLY from
 the fleet PKI (`/etc/theia/pki/{device.crt,device.key,ca.crt}`); the legacy
-`current/config/certs` branch is gone. A rig without a fleet certificate now
-refuses to start com (`THEIA_COM_TLS_REQUIRED=1`) instead of falling back to the
-dev certs: run the provision / `pki-enroll` first (debug only: `THEIA_COM_INSECURE=1`).
+`current/config/certs` branch is gone. On a rig without a
+fleet certificate com runs but serves nothing (`THEIA_COM_TLS_REQUIRED=1`), instead of
+falling back to the dev certs: install the certificate, then restart com (debug only:
+`THEIA_COM_INSECURE=1`).
 
 **Migration for rigs that have the old certs.** Rigs installed from an SWP built
 before this change hold the dev cert set, PRIVATE keys included, in

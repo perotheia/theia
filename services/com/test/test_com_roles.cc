@@ -375,6 +375,14 @@ int main() {
     }
 
     // ── 4. developer run: no REQUIRED → open (mutual TLS still, no role check) ──
+    // no certificate yet: no credentials, so no port; and no abort
+    {
+        const std::string cert = std::getenv("THEIA_COM_TLS_CERT");
+        ::setenv("THEIA_COM_TLS_CERT", (cert + ".missing").c_str(), 1);
+        CHECK(services_com::make_server_creds("test") == nullptr, "deployed rig, no certificate: nothing to serve with");
+        ::setenv("THEIA_COM_TLS_CERT", cert.c_str(), 1);
+        CHECK(services_com::make_server_creds("test") != nullptr, "... the certificate is there again: credentials");
+    }
     ::unsetenv("THEIA_COM_TLS_REQUIRED");
     {
         Services svcs;

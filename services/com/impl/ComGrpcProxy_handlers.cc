@@ -1324,6 +1324,7 @@ std::unique_ptr<VucmViewImpl>               g_vucm_svc;
 std::unique_ptr<ProvisioningImpl>           g_prov_svc;
 std::unique_ptr<grpc::Server>               g_server;
 std::atomic<bool>                           g_up{false};
+std::atomic<bool> g_no_cert{false};   // TLS required, no certificate: not serving
 
 }  // namespace
 
@@ -1499,8 +1500,14 @@ void ComGrpcProxy::do_start() {
     constexpr int kBindAttempts = 10;
     constexpr int kBindBackoffMs = 500;
     for (int attempt = 1; attempt <= kBindAttempts && !g_server; ++attempt) {
+        auto creds = services_com::make_server_creds(kNodeName);
+        if (!creds) {             // no certificate yet: run, serve nothing
+            g_no_cert.store(true);
+            g_up.store(true);
+            return;
+        }
         grpc::ServerBuilder b;
-        b.AddListeningPort(listen, services_com::make_server_creds(kNodeName));
+        b.AddListeningPort(listen, creds);
         b.RegisterService(g_sup_svc.get());
         b.RegisterService(g_per_svc.get());
         b.RegisterService(g_nm_svc.get());
@@ -1582,7 +1589,9 @@ void ComGrpcProxy::do_loop() {
         } else {
             hr.level = system_services_phm_HealthLevel_HealthLevel_DEGRADED;
             hr.code  = 1;
-            std::snprintf(hr.detail, sizeof(hr.detail), "supervisor uplink unreachable");
+            std::snprintf(hr.detail, sizeof(hr.detail), "%s",
+                          g_no_cert.load() ? "no TLS certificate: not serving"
+                                           : "supervisor uplink unreachable");
         }
         uint8_t buf[256];
         pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
@@ -1593,7 +1602,7 @@ void ComGrpcProxy::do_loop() {
     };
 
     while (!stop_requested()) {
-        const int up = services_com::SupLink::instance().connected() ? 1 : 0;
+        const int up = services_com::SupLink::instance().connected() && !g_no_cert.load() ? 1 : 0;
         if (up != last_up) {             // edge only — never per-tick keep-alive
             report_health(up == 1);
             last_up = up;

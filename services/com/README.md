@@ -8,7 +8,8 @@ LogStream). The RPCs are defined in `proto/supervisor_bridge.proto`; the handler
 
 All three servers take their credentials from one helper, `impl/com_tls.hpp` (`make_server_creds`).
 On a deployed rig the launcher (`theia-run.sh`) exports `THEIA_COM_TLS_REQUIRED=1`: com serves mutual
-TLS against the fleet CA or does not start. A developer's `theia start` (no REQUIRED) keeps the opt-in
+TLS against the fleet CA or nothing: without a certificate it stays in the supervision tree, opens no
+port and reports itself degraded to PHM; once the certificate is installed, restart com. A developer's `theia start` (no REQUIRED) keeps the opt-in
 behaviour. See `review/hardening/SPEC-COM-MTLS.md` for the full contract.
 
 ## Per-RPC roles

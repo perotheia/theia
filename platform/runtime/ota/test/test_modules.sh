@@ -134,6 +134,17 @@ check "swp: ... message names the running release" said "currently running relea
 check "swp: ... the live tree was not deleted" test -f "$R/releases/demo-1.0.0-jammy/LIVE"
 check "swp: ... current unchanged" cur_is "$R" "releases/demo-1.0.0-jammy"
 
+# requires_runtime.txt is INSIDE the tarball (`theia release-swp`); no theia-runtime 9.9 is installed here
+cp -r "$W/swp" "$W/pin"; echo 9.9.0 > "$W/pin/requires_runtime.txt"
+( cd "$W/pin" && tar -czf "$W/swp-pin.tar.gz" . )
+mktree "$TMP/swp-pin/tree" "demo-1.2.0-jammy" "$W/swp-pin.tar.gz"
+THEIA_SWP_RUNTIME_WAIT_S=0; export THEIA_SWP_RUNTIME_WAIT_S
+run "$R" "$SWP" ArtifactInstall "$TMP/swp-pin/tree"
+unset THEIA_SWP_RUNTIME_WAIT_S
+check "swp: a runtime pin the rig does not meet is not installed" rc_fail
+check "swp: ... the pin was read from the tarball" said "requires '9.9.0'"
+check "swp: ... current unchanged" cur_is "$R" "releases/demo-1.0.0-jammy"
+
 # hostile version.txt values — nothing outside the temp root is touched
 # shellcheck disable=SC2016  # the literal text '$(id)' IS the hostile input
 for bad in '../..' '..' '.' 'a/b' '/etc' '-rf' 'a b' 'a;b' 'x$(id)' \
@@ -331,7 +342,7 @@ PATH="$OLDPATH"; export PATH
 check "G1.root-without-getent: commit PASSES (rc 0)" rc_is 0
 check "G1.root-without-getent: ... the health hook ran as theia" said "running health hook .*(as theia"
 check "G1.root-without-getent: install handed the release to theia" \
-      grep -q -- "-R theia:theia .*demo-1.1" "$NOGETENT/chown.log"
+      grep -q -- "-h theia:theia .*demo-1.1" "$NOGETENT/chown.log"
 g1_done
 
 g1_setup no-processes-supervisor-only "$W/app-noprocs.tar.gz"

@@ -171,7 +171,7 @@ void TraceForwarder::do_loop() {
         return;
     }
     while (!stop_requested()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        wait_stop(std::chrono::milliseconds(200));
     }
     std::fprintf(stderr, "[%s] runnable loop exiting\n", kNodeName);
 }

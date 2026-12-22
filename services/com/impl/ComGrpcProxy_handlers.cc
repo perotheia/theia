@@ -1598,7 +1598,7 @@ void ComGrpcProxy::do_loop() {
             report_health(up == 1);
             last_up = up;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        wait_stop(std::chrono::milliseconds(200));
     }
     std::fprintf(stderr, "[%s] runnable loop exiting\n", kNodeName);
 }

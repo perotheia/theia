@@ -3,6 +3,7 @@
 #include "Logger.hh"   // process_logger() — gate the bind/accept chatter at DEBUG
 
 #include <sys/epoll.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <linux/tipc.h>
 #include <unistd.h>
@@ -28,6 +29,8 @@ static constexpr int kRecvBuf   = 48 * 1024;
 TipcMux::TipcMux() {
     epoll_fd_ = ::epoll_create1(0);
     if (epoll_fd_ < 0) std::perror("[TipcMux] epoll_create1");
+    wake_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (wake_fd_ >= 0) add_to_epoll_(wake_fd_, EPOLLIN);
 }
 
 TipcMux::~TipcMux() {
@@ -41,6 +44,7 @@ TipcMux::~TipcMux() {
     if (process_mux() == this) set_process_mux(nullptr);
     stop();
     if (epoll_fd_ >= 0) ::close(epoll_fd_);
+    if (wake_fd_ >= 0) ::close(wake_fd_);
     for (auto& b : bindings_) {
         if (b->listen_fd >= 0) ::close(b->listen_fd);
     }
@@ -160,8 +164,11 @@ void TipcMux::start() {
 
 void TipcMux::stop() {
     if (!running_.exchange(false)) return;
-    // The loop wakes up on epoll timeout (we use a 100ms poll cap).
+    // Wake the loop now; without the eventfd it ends at its 100 ms epoll cap.
+    if (wake_fd_ >= 0) ::eventfd_write(wake_fd_, 1);
     if (thread_.joinable()) thread_.join();
+    eventfd_t n;
+    if (wake_fd_ >= 0) ::eventfd_read(wake_fd_, &n);   // so a later start() runs normally
 }
 
 void TipcMux::loop_() {

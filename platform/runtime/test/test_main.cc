@@ -715,6 +715,56 @@ public:
 };
 }  // namespace
 
+// Two stacks on one host: this process belongs to the one shifted by 5. A declared
+// address must reach that stack; an explicit one is used as it is.
+static std::string case_tipc_isolated_stack() {
+    if (::access("/proc/sys/net/tipc", F_OK) != 0) return {};
+
+    namespace rt = theia::runtime;
+    using Ref = rt::RemoteRef<TipcCounter, 0xe0010009u, 0u>;
+
+    TipcCounter other, own;
+    other.start();
+    own.start();
+    rt::TipcMux mux;
+    auto* b0 = mux.bind_node(other, 0xe0010009u, 0u);
+    auto* b5 = mux.bind_node(own, 0xe0010009u, 5u);
+    EXPECT(b0 && b5, "isolated: bind both stacks");
+    for (auto* n : {&other, &own}) {
+        auto* b = n == &other ? b0 : b5;
+        mux.register_call<platform_runtime_test_Get, platform_runtime_test_GetReply>(b, *n);
+        mux.register_cast<platform_runtime_test_Inc>(b, *n);
+    }
+    mux.start();
+
+    ::setenv("THEIA_PG_SUPERVISOR_INSTANCE", "5", 1);
+    platform_runtime_test_Inc inc{};
+    inc.n = 100;
+    rt::cast(own, inc, rt::TipcAddr{0xe0010009u, 0u, "declared"});
+    inc.n = 7;
+    rt::cast(own, inc, rt::TipcAddr{0xe0010009u, 0u});
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    Ref declared, exact;
+    const bool up = declared.connect(1000) && exact.connect_instance(0, 1000);
+    ::unsetenv("THEIA_PG_SUPERVISOR_INSTANCE");
+    EXPECT(up, "isolated: connect");
+
+    auto get = [](Ref& r) {
+        auto f = r.template send_request_<platform_runtime_test_GetReply,
+                                          platform_runtime_test_Get>(platform_runtime_test_Get{});
+        return f.wait_for(std::chrono::seconds(1)) == std::future_status::ready ? f.get().value : -1;
+    };
+    mux.watch_remote_ref(declared);
+    mux.watch_remote_ref(exact);
+    const int in_own = get(declared), in_other = get(exact);
+    mux.stop();
+    own.stop();
+    other.stop();
+    EXPECT(in_own == 101, "isolated: declared address, own stack: got " + std::to_string(in_own));
+    EXPECT(in_other == 8, "isolated: explicit instance 0: got " + std::to_string(in_other));
+    return {};
+}
+
 static std::string case_tipc_concurrent_calls() {
     if (::access("/proc/sys/net/tipc", F_OK) != 0) return {};
 
@@ -1523,6 +1573,7 @@ int main() {
     CASE(stat, stop_after_pending_cast) { return case_stop_after_pending_cast(); });
     CASE(stat, tipc_3process)           { return case_tipc_3process(); });
     CASE(stat, tipc_3process_generated) { return case_tipc_3process_generated(); });
+    CASE(stat, tipc_isolated_stack)     { return case_tipc_isolated_stack(); });
     CASE(stat, tipc_concurrent_calls)   { return case_tipc_concurrent_calls(); });
     CASE(stat, tipc_remoteref_churn)    { return case_tipc_remoteref_churn(); });
     CASE(stat, nested_remoteref_call)   { return case_nested_remoteref_call(); });

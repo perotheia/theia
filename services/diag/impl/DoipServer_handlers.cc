@@ -161,7 +161,7 @@ void serve_connection(int cfd) {
 void DoipServer::do_start() {
     std::fprintf(stderr, "[%s] DoIP server starting\n", kNodeName);
 
-    if (S().ref.connect_instance(0, /*timeout_ms=*/1500)) {
+    if (S().ref.connect(/*timeout_ms=*/1500)) {
         S().mux.watch_remote_ref(S().ref);
         S().mux.start();
         S().ref_up = true;

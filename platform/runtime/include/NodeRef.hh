@@ -29,6 +29,7 @@
 #pragma once
 
 #include "GenServer.hh"
+#include "MachineInstance.hh"    // stack_instance_offset
 #include "RemoteCodec.hh"        // RemoteCodec<T>, msg_type_name<T>,
                                   // encode_for_trace<T> — all live here
                                   // so GenServer.hh's trace hooks can
@@ -159,10 +160,11 @@ public:
     // the one per-app epoll loop (no-op if no process mux is published —
     // e.g. a cast-only caller, or a test without a mux).
     bool connect(int timeout_ms = 3000) {
-        return connect_instance(TipcInstance, timeout_ms);
+        // The declared instance, in this process's own stack.
+        return connect_instance(TipcInstance + stack_instance_offset(), timeout_ms);
     }
 
-    // Connect at a RUNTIME instance, overriding the compile-time TipcInstance
+    // Connect at exactly this RUNTIME instance (no stack offset), overriding the compile-time TipcInstance
     // template arg. The destination TYPE is fixed by the template (TipcType),
     // but the instance is a per-machine selector (central=0, compute=1, …) that
     // a fan-out caller (com aggregating both machines' supervisors) only learns
@@ -341,6 +343,9 @@ struct TipcAddr {
     // netgraph headers emit {type, instance} only, leaving this nullptr, in
     // which case the Send's dst is "". The generator now fills it with the
     // peer's prototype name so addressed casts carry their destination.
+    //
+    // An address WITH a name is a declared one (netgraph): cast() shifts its instance
+    // in an isolated stack, see stack_instance_offset(). One without is used as it is.
     const char* name = nullptr;
 };
 
@@ -374,7 +379,8 @@ void cast(Daemon& /*self*/, const Msg& msg, TipcAddr addr,
     // instead of stalling the caller for the 3s default. Default preserves the
     // original behaviour for all other callers.
     TipcClient client;
-    if (!client.connect(addr.type, addr.instance, connect_timeout_ms)) return;
+    const uint32_t instance = addr.instance + (addr.name ? stack_instance_offset() : 0u);
+    if (!client.connect(addr.type, instance, connect_timeout_ms)) return;
 
     uint8_t buf[kMaxCastPayload];
     pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));

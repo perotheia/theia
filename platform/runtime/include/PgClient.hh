@@ -47,6 +47,7 @@
 #include <vector>
 
 #include <pb_encode.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <linux/tipc.h>
 #include <unistd.h>
@@ -259,7 +260,9 @@ public:
 
     void shutdown() {
         running_ = false;
+        if (wake_fd_ >= 0) ::eventfd_write(wake_fd_, 1);   // end the poll now
         if (recv_thread_.joinable()) recv_thread_.join();
+        if (wake_fd_ >= 0) { ::close(wake_fd_); wake_fd_ = -1; }
         std::lock_guard<std::mutex> lk(mu_);
         for (auto& b : bound_) if (b.fd >= 0) ::close(b.fd);
         bound_.clear();
@@ -452,6 +455,7 @@ private:
     void start_recv_() {
         bool expected = false;
         if (!running_.compare_exchange_strong(expected, true)) return;  // already up
+        wake_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
         recv_thread_ = std::thread([this] { recv_loop_(); });
     }
     void recv_loop_() {
@@ -461,11 +465,12 @@ private:
                 std::lock_guard<std::mutex> lk(mu_);
                 for (auto& b : bound_) if (b.fd >= 0) fds.push_back(b.fd);
             }
-            if (fds.empty()) { struct pollfd t{-1, 0, 0}; ::poll(&t, 0, 200); continue; }
             std::vector<struct pollfd> pfds;
-            pfds.reserve(fds.size());
+            pfds.reserve(fds.size() + 1);
             for (int fd : fds) pfds.push_back({fd, POLLIN, 0});
+            pfds.push_back({wake_fd_, POLLIN, 0});   // shutdown(); poll ignores a -1
             int r = ::poll(pfds.data(), pfds.size(), 200);
+            pfds.pop_back();
             if (r <= 0) continue;
             // A group datagram can be as large as TIPC allows (66000 B: SprLaneSet's
             // limit is 35.9 KB, TrafficControlSet's 8.7 KB). The buffer was 8 KB on the
@@ -697,6 +702,7 @@ private:
     std::set<std::string> warned_groups_;    // one no-supervisor warning per group
     std::atomic<bool>  running_{false};
     std::thread        recv_thread_;
+    int                wake_fd_{-1};             // shutdown() ends the recv poll with it
 
     std::mutex                       wmu_;   // guards watched_
     std::map<uint16_t, Watched>      watched_;   // service_id(T) → watch cache

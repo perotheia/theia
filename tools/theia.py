@@ -3629,7 +3629,15 @@ def cmd_release_swp(args: list[str]) -> int:
                     break
             if app_procs:
                 break
-    if not app_procs:
+    if is_null and not machine:
+        # A null SWP has no application to find its machine by: the only one, or --machine.
+        machines = sorted(p.parent.name for p in mdir.glob("*/executor.json"))
+        if len(machines) != 1:
+            print(f"theia release-swp --null: --machine is needed, one of: "
+                  f"{', '.join(machines) or 'none (run `theia manifest` first)'}", file=sys.stderr)
+            return 1
+        machine = machines[0]
+    if not app_procs and not is_null:
         print(f"theia release-swp: no application '{app}' in any "
               f"{mdir}/*/application.json — run `theia manifest` on the app rig "
               "first.", file=sys.stderr)

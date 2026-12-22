@@ -1106,10 +1106,13 @@ void Supervisor::reap_worker(WorkerNode& w,
         while (waitpid(w.pid, &status, 0) < 0 && errno == EINTR) {}
     } else {
         bool reaped = false;
-        while (std::chrono::steady_clock::now() < deadline) {
+        // Look before checking the clock: in a group stop one slow child uses up
+        // the shared deadline, and the others have long exited by then.
+        for (;;) {
             pid_t r = waitpid(w.pid, &status, WNOHANG);
             if (r == w.pid) { reaped = true; break; }
             if (r < 0 && errno != ECHILD && errno != EINTR) break;
+            if (std::chrono::steady_clock::now() >= deadline) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         if (!reaped) {
@@ -2252,9 +2255,15 @@ SupervisorNode* Supervisor::find_supervisor_by_name(const std::string& name) {
 pid_t Supervisor::do_start_child(const std::string& parent_sup,
                                   const std::string& name,
                                   const std::vector<std::string>& start_cmd,
-                                  int restart, int /*shutdown*/, int type,
+                                  int restart, int shutdown, int type,
                                   const std::vector<std::string>& modules,
                                   uint32_t& status) {
+    // The contract (system/supervisor/package.art): StartChild clears the hold
+    // of a child that TerminateChild(no_restart) stopped.
+    if (WorkerNode* held = find_worker_by_name(name); held && held->held) {
+        status = do_resume_child(name);
+        return held->pid;
+    }
     if (name.empty() || start_cmd.empty()) {
         status = 4;     // invalid_request
         return -1;
@@ -2286,6 +2295,10 @@ pid_t Supervisor::do_start_child(const std::string& parent_sup,
         case 2:  w.restart = RestartType::Temporary; break;
         default: w.restart = RestartType::Permanent; break;
     }
+    // ms, or a sentinel; 0 = not given, keeps the default.
+    if (shutdown > 0)        w.shutdown = Shutdown::timeout(shutdown);
+    else if (shutdown == -1) w.shutdown = Shutdown::brutal_kill();
+    else if (shutdown == -2) w.shutdown = Shutdown::infinity();
 
     auto node = Node::make_worker(std::move(w));
     Node* node_ptr = node.get();
@@ -2361,6 +2374,7 @@ uint32_t Supervisor::do_restart_child(const std::string& name) {
         }
         return 1;     // not_found (neither worker nor supervisor)
     }
+    w->held = false;   // started again on request: its restart policy applies again
     if (w->pid > 0) {
         stop_worker(*w);
     }

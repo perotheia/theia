@@ -342,6 +342,7 @@ private:
     std::atomic<bool>               running_{false};
     std::thread                     thread_;
     int                             epoll_fd_ = -1;
+    int                             wake_fd_  = -1;   // stop() ends the epoll wait with it
     std::mutex                      mu_;
     std::vector<std::unique_ptr<NodeBinding>>  bindings_;
     std::unordered_map<int, NodeBinding*>      listen_fd_to_binding_;

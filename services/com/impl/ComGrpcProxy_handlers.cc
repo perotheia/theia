@@ -119,6 +119,8 @@ std::string listen_addr() {
 // subscription" at the com edge). Each connected Subscribe loop emits the latest
 // stored sample on its poll tick, so the GUI's GPU/host panels fill live.
 std::atomic<int>        g_accel_subscribers{0};
+// do_stop() ends the open Subscribe streams with this, before the server waits for them.
+std::atomic<bool> g_stopping{false};
 std::mutex              g_accel_mtx;
 // PER-MACHINE latest sample, keyed by machine_index. Both machines' shwa push to
 // the SAME egress name (0x8001001A) on the shared host TIPC namespace, so com's
@@ -503,7 +505,7 @@ public:
         // thread only stores samples while this is > 0.
         g_accel_subscribers.fetch_add(1, std::memory_order_relaxed);
         uint64_t last_accel_seq = 0;
-        while (!ctx->IsCancelled()) {
+        while (!ctx->IsCancelled() && !g_stopping.load()) {
             // Stage 3: ONE merged snapshot across every present machine's
             // supervisor (central=inst 0 + compute=inst 1 + …). On a single-
             // machine stack this is exactly the instance-0 tree as before.
@@ -565,7 +567,7 @@ public:
                 }
             }
             // Sleep in short slices so cancellation is responsive.
-            for (int slept = 0; slept < poll_ms && !ctx->IsCancelled();
+            for (int slept = 0; slept < poll_ms && !ctx->IsCancelled() && !g_stopping.load();
                  slept += 100) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(
                     std::min(100, poll_ms - slept)));
@@ -1596,7 +1598,7 @@ void ComGrpcProxy::do_loop() {
             report_health(up == 1);
             last_up = up;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        wait_stop(std::chrono::milliseconds(200));
     }
     std::fprintf(stderr, "[%s] runnable loop exiting\n", kNodeName);
 }
@@ -1605,6 +1607,7 @@ void ComGrpcProxy::do_loop() {
 // deadline so in-flight RPCs finish), then close the supervisor uplink.
 void ComGrpcProxy::do_stop() {
     std::fprintf(stderr, "[%s] runnable stopping\n", kNodeName);
+    g_stopping.store(true);
     if (g_server) {
         g_server->Shutdown(std::chrono::system_clock::now() +
                            std::chrono::milliseconds(500));

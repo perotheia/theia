@@ -37,6 +37,9 @@
 #include <string>
 #include <vector>
 
+#include <linux/capability.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <nftables/libnftables.h>   // in-process nft counter read (no exec)
 
 #include "ids_backend.hpp"     // DetectionEv
@@ -141,7 +144,24 @@ inline std::string nft_counters_json_() {
     return out;
 }
 
+// Reading nftables needs CAP_NET_ADMIN. Without it libnftables writes its refusal
+// straight to stderr (past the buffers above) on every poll, so do not ask.
+inline bool may_read_nft_() {
+    static const bool ok = [] {
+        struct __user_cap_header_struct h{_LINUX_CAPABILITY_VERSION_3, 0};
+        struct __user_cap_data_struct d[2]{};
+        const bool have = ::syscall(SYS_capget, &h, d) == 0 &&
+            (d[CAP_TO_INDEX(CAP_NET_ADMIN)].effective & CAP_TO_MASK(CAP_NET_ADMIN));
+        if (!have)
+            std::fprintf(stderr, "[idsm] no CAP_NET_ADMIN: denied-egress detection "
+                         "(fw's drop counters) is off\n");
+        return have;
+    }();
+    return ok;
+}
+
 inline std::vector<std::pair<std::string, uint64_t>> nft_egress_drops() {
+    if (!may_read_nft_()) return {};
     return parse_nft_counters_(nft_counters_json_());
 }
 

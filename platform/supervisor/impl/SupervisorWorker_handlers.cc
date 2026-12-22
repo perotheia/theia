@@ -182,6 +182,17 @@ void SupervisorWorker::do_loop() {
     }
     int rc = g_engine->run();
     this->log().info("engine loop exited (rc=" + std::to_string(rc) + ")");
+    // rc != 0 = the restart budget was exceeded (escalation): run() has already
+    // brought every child down and nothing is supervised any more. This loop is
+    // one thread of the process, and main() waits for a signal, so returning
+    // would leave a live process with no children, which systemd takes for a
+    // healthy service. End the process with the engine's code instead: the unit's
+    // Restart=on-failure restarts the supervisor. _Exit, because the sibling
+    // node threads still run and must not race static destructors.
+    if (rc != 0) {
+        std::fflush(nullptr);
+        std::_Exit(rc);
+    }
 }
 
 // Release + signal do_loop() to return. stop_requested() is already set by the

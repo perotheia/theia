@@ -1,0 +1,13 @@
+# HAND-OWNED. Supervisor tests that need no installed stack (the *.py here are
+# live smokes, run by hand).
+
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+cc_test(
+    name = "test_escalation_exit",
+    size = "small",
+    srcs = ["test_escalation_exit.cc"],
+    args = ["$(rootpath //platform/supervisor/main:supervisor)"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = ["//platform/supervisor/main:supervisor"],
+)

@@ -312,6 +312,28 @@ check "G1.hook-sees-swp-lib: hook ran with LD_LIBRARY_PATH = the release lib, cw
 check "G1.hook-sees-swp-lib: only the LAST stdout line is logged" sh -c "! grep -q 'said: starting' '$OUT'"
 g1_done
 
+# A Yocto rig: the module runs as root, the user theia exists, and there is NO
+# getent (AGL does not install glibc's utilities). Stubs stand in for the parts
+# that need real root.
+NOGETENT="$TMP/nogetent"; mkdir -p "$NOGETENT"
+cat > "$NOGETENT/id" <<'STUB'
+#!/bin/sh
+case "$*" in "-u") echo 0 ;; "-u theia") echo 990 ;; "-un") echo root ;; *) exit 1 ;; esac
+STUB
+printf '#!/bin/sh\nexit 127\n' > "$NOGETENT/getent"
+printf '#!/bin/sh\n[ "$1 $2 $3" = "-u theia --" ] || exit 9\nshift 3; exec "$@"\n' > "$NOGETENT/runuser"
+printf '#!/bin/sh\necho "$*" >> "%s/chown.log"\n' "$NOGETENT" > "$NOGETENT/chown"
+chmod 755 "$NOGETENT"/*
+OLDPATH="$PATH"; PATH="$NOGETENT:$PATH"; export PATH
+g1_setup root-without-getent "$W/app-hookok.tar.gz"; g1_app
+g1_commit
+PATH="$OLDPATH"; export PATH
+check "G1.root-without-getent: commit PASSES (rc 0)" rc_is 0
+check "G1.root-without-getent: ... the health hook ran as theia" said "running health hook .*(as theia"
+check "G1.root-without-getent: install handed the release to theia" \
+      grep -q -- "-R theia:theia .*demo-1.1" "$NOGETENT/chown.log"
+g1_done
+
 g1_setup no-processes-supervisor-only "$W/app-noprocs.tar.gz"
 g1_commit
 check "G1.no-processes-supervisor-only: commit PASSES on the supervisor alone" rc_is 0

@@ -442,7 +442,7 @@ _run_health_hook() {
         return 1; }
     set --
     if [ "$(id -u)" = 0 ]; then
-        if ! getent passwd theia >/dev/null 2>&1; then
+        if ! id -u theia >/dev/null 2>&1; then   # not getent: AGL has none
             echo "theia-swp: COMMIT FAILED — health hook present but no user 'theia' to run it as — Mender will roll back" >&2
             return 1
         fi
@@ -621,7 +621,7 @@ _stage_and_flip() {
     # model (deb postinst created the user + chowned /opt/theia), hand this new
     # release to theia too — else the non-root supervisor can't read the flipped
     # bin/config it's about to run. No-op on a root-run rig (no theia user).
-    if getent passwd theia >/dev/null 2>&1; then
+    if id -u theia >/dev/null 2>&1; then
         chown -R theia:theia "$stage" 2>/dev/null || true
     fi
 

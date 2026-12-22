@@ -181,8 +181,8 @@ func openSink(spec, tag string) sink {
 // isolatedPath keeps the log files of a second supervisor on one host apart
 // (Logger.cc isolated_log_path).
 func isolatedPath(path string) string {
-	n, err := strconv.ParseUint(os.Getenv("THEIA_PG_SUPERVISOR_INSTANCE"), 10, 32)
-	if err != nil || n == 0 {
+	n := stackInstance()
+	if n == 0 {
 		return path
 	}
 	return filepath.Join(filepath.Dir(path), fmt.Sprintf("i%d", n), filepath.Base(path))

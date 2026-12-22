@@ -37,11 +37,6 @@ func TestMain(m *testing.M) {
 	if os.Getenv("INTEROP_CHILD") != "" {
 		os.Exit(child())
 	}
-	theia.SetLimits(map[string]theia.Limit{ // peer/interop.options, less a string's NUL
-		"theia_interop.Part.label": {Size: 15}, "theia_interop.All.text": {Size: 31},
-		"theia_interop.All.raw": {Size: 64}, "theia_interop.All.nums": {Count: 8},
-		"theia_interop.All.parts": {Count: 4}, "theia_interop.All.words": {Size: 15, Count: 3},
-	})
 	os.Exit(tipctest.Main(m))
 }
 

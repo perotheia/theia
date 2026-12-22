@@ -109,6 +109,47 @@ jobs:
             out/
             out-fc/
 
+  # The Go runtime: unit and live TIPC tests, and the committed generated code
+  # (go/msgs) against a fresh run of the generator.
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out artheia from the GitHub mirror
+        run: |
+          git config submodule.artheia.url https://github.com/perotheia/artheia.git
+          git submodule update --init artheia
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - run: pip install -e "artheia/[probe]" pytest
+      - name: TIPC, and namespaces for the tests
+        run: |
+          sudo modprobe tipc || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe tipc
+          }
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Test
+        working-directory: go
+        env:
+          THEIA_REQUIRE_TIPC: "1"
+        run: |
+          go vet ./...
+          GOARCH=arm64 go vet ./...
+          go test -race $(go list ./... | grep -v /interop)
+      - run: python -m pytest -q -rs tools/test_init_go.py artheia/tests/test_go_app.py
+      - name: Committed messages are what the generator writes
+        run: |
+          go/gen.sh
+          git diff --exit-code -- go
+          test -z "$(git status --porcelain -- go)"
+
   # The gen-pipeline consuming-workspace coverage moved into the user-flow
   # harness: ci/run.sh s2 scaffolds a FRESH workspace per run and drives
   # ci/test/gen_chain.robot (parse → rig-deps → gen-netgraph/routing/app →

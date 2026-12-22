@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -38,7 +39,22 @@ type result struct {
 	err     error
 }
 
-// NewRef names a peer; it does not connect yet.
+// Peer is NewRef for an address as the .art declares it. In an isolated stack
+// (`theia start --instance N`, a second stack on one host) every node is bound at its
+// declared instance + N, and so is the peer. On machine N of a rig nothing is added: the
+// peer may be on another machine.
+func Peer(name string, a Addr) *Ref {
+	a.Instance += stackInstance()
+	return NewRef(name, a)
+}
+
+// stackInstance is N in an isolated stack, else 0.
+func stackInstance() uint32 {
+	n, _ := strconv.ParseUint(os.Getenv("THEIA_PG_SUPERVISOR_INSTANCE"), 10, 32)
+	return uint32(n)
+}
+
+// NewRef names a peer at exactly this address; it does not connect yet.
 func NewRef(name string, a Addr) *Ref {
 	return &Ref{name: name, addr: a, turn: make(chan struct{}, 1), pending: map[uint32]chan result{}}
 }

@@ -19,6 +19,10 @@ import (
 //
 // Register the handlers before Process.Run.
 type Node struct {
+	// Silent: no beat (`reporting = false` in the .art). The supervisor then watches
+	// the process only.
+	Silent bool
+
 	name string
 	addr Addr
 	log  *slog.Logger

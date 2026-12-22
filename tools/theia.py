@@ -2572,6 +2572,7 @@ def _build_framework_deb(out_dir: Path, version: str = "0.3.0") -> int:
     for d in ("rules", "toolchains"):
         if (WORKSPACE / d).is_dir():
             shutil.copytree(WORKSPACE / d, opt / d, dirs_exist_ok=True)
+    _stage_go(WORKSPACE / "go", opt / "go")
     # Make /opt/theia the `pero_theia` BAZEL MODULE root (same name+version as the
     # repo). A consuming ws does bazel_dep(pero_theia)+local_path_override(/opt/
     # theia), and @pero_theia//platform/runtime|supervisor/tombstone resolve
@@ -5008,6 +5009,7 @@ def cmd_init(args: list[str]) -> int:
         source ../theia/env.sh             # exports THEIA_ROOT (source checkout)
         theia init [--name <ws>]           # bare workspace (supervisor + your apps)
         theia init --with-services         # + the ARA services (com/log/per/sm/ucm/shwa)
+        theia init --with-go               # + apps in Go (artheia gen-go)
         theia init --kind package --name <X>   # a reusable PACKAGE repo (node +
                                                # protocol + impl → src/{lib,impl}),
                                                # NOT a workspace — see _init_package
@@ -5235,6 +5237,8 @@ def cmd_init(args: list[str]) -> int:
         _theia_rel = str(theia_root)
     _write("MODULE.bazel", _INIT_MODULE_BAZEL.replace("@MODNAME@", _mod_name)
                                              .replace("@THEIA_REL@", _theia_rel))
+    if "--with-go" in args:
+        _init_go(ws, theia_root, _mod_name, _theia_rel, _write)
     _write(".bazelrc", _INIT_BAZELRC)
     # .bazelversion MUST match the framework's — an incompatible bazel can't load
     # @pero_theia's toolchain configs. Re-sync (not keep-existing) so a re-init
@@ -5271,6 +5275,36 @@ def cmd_init(args: list[str]) -> int:
           f"apps/{Cls}/impl/{Cls}Node_handlers.cc (your handler bodies).",
           file=sys.stderr)
     return 0
+
+
+def _stage_go(src: Path, dst: Path) -> None:
+    """The Go runtime as a consumer needs it: no tests, no interoperability peer."""
+    shutil.copytree(src, dst, dirs_exist_ok=True,
+                    ignore=lambda d, names: [n for n in names if n.endswith("_test.go")
+                                             or (Path(d) == src and n == "interop")])
+
+
+def _init_go(ws: Path, theia_root: Path, module: str, theia_rel: str, write) -> None:
+    """--with-go: the workspace's Go module on the framework's Go runtime, and its
+    Bazel side. `write` keeps an existing file; MODULE.bazel gets the block once."""
+    versions = (theia_root / "go" / "go.mod").read_text()
+    go = re.search(r"^go (\S+)", versions, re.M).group(1)
+    need = {m: re.search(rf"^\s*(?:require )?{re.escape(m)} (\S+)", versions, re.M).group(1)
+            for m in ("google.golang.org/protobuf", "golang.org/x/sys")}
+    rel = theia_rel if os.path.isabs(theia_rel) or theia_rel.startswith(".") else f"./{theia_rel}"
+    write("go.mod",
+          f"module {module}\n\ngo {go}\n\nrequire (\n"
+          f"\tgithub.com/perotheia/theia/go v0.0.0\n"
+          f"\tgoogle.golang.org/protobuf {need['google.golang.org/protobuf']}\n)\n\n"
+          f"require golang.org/x/sys {need['golang.org/x/sys']} // indirect\n\n"
+          f"// The runtime comes with the framework, not from the network.\n"
+          f"replace github.com/perotheia/theia/go => {rel}/go\n")
+    write("go.sum", (theia_root / "go" / "go.sum").read_text())
+    write("BUILD.bazel", 'exports_files(["go.mod"])\n')
+    mod = ws / "MODULE.bazel"
+    if "gazelle" not in mod.read_text():
+        with mod.open("a") as f:
+            f.write(_INIT_GO_MODULE_BAZEL)
 
 
 def _init_package(ws: Path, theia_root: Path, name: str,
@@ -5645,6 +5679,17 @@ try:
     from manifest.@NAME@.manifest import PROCESS_CONFIG_DEFAULTS
 except Exception:
     PROCESS_CONFIG_DEFAULTS = {}
+'''
+
+_INIT_GO_MODULE_BAZEL = '''
+# Go apps (artheia gen-go). The Go SDK is downloaded when a Go target is built; the
+# versions of the Go modules come from go.mod.
+bazel_dep(name = "rules_go", version = "0.66.0")
+bazel_dep(name = "gazelle", version = "0.55.0")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.from_file(go_mod = "//:go.mod")
+use_repo(go_deps, "org_golang_google_protobuf")
 '''
 
 # --- --with-services variants ---------------------------------------------

@@ -2,9 +2,13 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "interop",
-    srcs = ["interop.pb.go"],
+    srcs = [
+        "interop.pb.go",
+        "limits.go",
+    ],
     importpath = "github.com/perotheia/theia/go/interop",
     deps = [
+        "//go/limits",
         "@org_golang_google_protobuf//reflect/protoreflect",
         "@org_golang_google_protobuf//runtime/protoimpl",
     ],

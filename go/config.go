@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type params = json.RawMessage
@@ -36,6 +37,20 @@ func loadConfig(process string) (map[string]params, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return f.Nodes, nil
+}
+
+// param is one value of the node's section as text, "" without it. The files of the C++
+// runtime may hold numbers and booleans as strings.
+func (n *Node) param(key string) string {
+	var m map[string]json.RawMessage
+	json.Unmarshal(n.proc.config[n.name], &m)
+	return strings.Trim(string(m[key]), `"`)
+}
+
+// enabled is the boot gate every node has: with `"enabled": false` it does not start.
+func (n *Node) enabled() bool {
+	v := n.param("enabled")
+	return v == "" || v == "true" || v == "1"
 }
 
 // Params fills into, a pointer to a struct, from the node's section of the config

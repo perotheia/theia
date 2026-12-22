@@ -8,6 +8,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/perotheia/theia/go/limits"
 )
 
 // The wire frame of platform/runtime/include/TheiaMsgHeader.hh: a packed 24-byte
@@ -67,7 +69,7 @@ func newOf[T proto.Message]() T {
 
 func encodeFrame(kind byte, corr uint32, m proto.Message, limit int) ([]byte, error) {
 	name := typeName(m.ProtoReflect().Descriptor())
-	if err := checkLimits(m.ProtoReflect()); err != nil {
+	if err := limits.Check(m); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	b, err := proto.MarshalOptions{}.MarshalAppend(make([]byte, headerSize, 256), m)

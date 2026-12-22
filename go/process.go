@@ -71,8 +71,7 @@ func NewProcess(name string) *Process {
 		p.log.Error("config not used", "err", err)
 	}
 	p.config = cfg
-	inst, _ := strconv.ParseUint(os.Getenv("THEIA_PG_SUPERVISOR_INSTANCE"), 10, 32)
-	p.sup = NewRef("supervisor", Addr{supervisorType, uint32(inst)})
+	p.sup = Peer("supervisor", Addr{supervisorType, 0})
 	return p
 }
 
@@ -95,7 +94,8 @@ func (p *Process) Node(name string, a Addr) *Node {
 }
 
 // Go runs fn beside the nodes (`node runnable` in the .art). Its context ends on
-// SIGTERM. An error ends the process.
+// SIGTERM. An error ends the process. With a node's name it is that node's: it does not
+// run when the config disables the node.
 func (p *Process) Go(name string, fn func(context.Context) error) {
 	p.tasks = append(p.tasks, task{name, fn})
 }
@@ -124,13 +124,22 @@ func (p *Process) Run() int {
 	ctx, stopTasks := context.WithCancel(context.Background())
 	defer stopTasks()
 	var running, tasks sync.WaitGroup
+	off := map[string]bool{}
 	for _, n := range p.nodes {
+		if !n.enabled() {
+			n.log.Info("disabled (enabled=false in the config): not started, its address is free")
+			off[n.name] = true
+			continue
+		}
 		if err := p.start(ctx, n, &running); err != nil {
 			p.Fail(fmt.Errorf("node %s: %w", n.name, err))
 			break
 		}
 	}
 	for _, t := range p.tasks {
+		if off[t.name] {
+			continue
+		}
 		tasks.Go(func() {
 			if err := t.fn(ctx); err != nil && ctx.Err() == nil {
 				p.Fail(fmt.Errorf("%s: %w", t.name, err))
@@ -180,6 +189,9 @@ func (p *Process) Run() int {
 }
 
 func (p *Process) start(ctx context.Context, n *Node, running *sync.WaitGroup) error {
+	if ms, _ := strconv.Atoi(n.param("start_delay_ms")); ms > 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
 	l, err := listen(n.addr)
 	if err != nil {
 		return err
@@ -203,7 +215,9 @@ func (p *Process) start(ctx context.Context, n *Node, running *sync.WaitGroup) e
 		n.pg.close()
 	})
 	go n.serve()
-	go p.beat(ctx, n)
+	if !n.Silent {
+		go p.beat(ctx, n)
+	}
 	n.log.Info("up", "tipc", n.addr.String())
 	return nil
 }

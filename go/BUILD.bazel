@@ -7,7 +7,6 @@ go_library(
         "config.go",
         "frame.go",
         "groups.go",
-        "limits.go",
         "log.go",
         "mailbox.go",
         "node.go",
@@ -18,6 +17,7 @@ go_library(
     importpath = "github.com/perotheia/theia/go",
     visibility = ["//visibility:public"],
     deps = [
+        "//go/limits",
         "//go/msgs/platform_runtime",
         "//go/msgs/system/supervisor",
         "@org_golang_google_protobuf//proto",
@@ -34,6 +34,7 @@ go_test(
     pure = "on",
     deps = [
         "//go/internal/tipctest",
+        "//go/limits",
         "//go/msgs/system/services/sm",
         "//go/msgs/system/supervisor",
     ],

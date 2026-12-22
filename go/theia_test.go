@@ -8,11 +8,16 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/perotheia/theia/go/internal/tipctest"
+	"github.com/perotheia/theia/go/limits"
+	runtimepb "github.com/perotheia/theia/go/msgs/platform_runtime"
 	smpb "github.com/perotheia/theia/go/msgs/system/services/sm"
 	suppb "github.com/perotheia/theia/go/msgs/system/supervisor"
 )
@@ -41,20 +46,40 @@ func TestFrame(t *testing.T) {
 }
 
 func TestLimits(t *testing.T) {
-	SetLimits(map[string]Limit{"system_supervisor.PgMembership.group_name": {Size: 4},
-		"system_supervisor.PgMembership.members": {Count: 1}})
-	defer limits.Clear()
-	try := func(m *suppb.PgMembership) error {
+	try := func(m proto.Message) error {
 		_, err := encodeFrame(kindCast, 0, m, maxPayload)
 		return err
 	}
-	if err := try(&suppb.PgMembership{GroupName: "1234", Members: make([]*suppb.PgMember, 1)}); err != nil {
-		t.Error("at the limit:", err)
-	}
-	for _, m := range []*suppb.PgMembership{{GroupName: "12345"}, {Members: make([]*suppb.PgMember, 2)}} {
-		if err := try(m); !errors.Is(err, ErrLimit) {
-			t.Errorf("%v: %v, want ErrLimit", m, err)
+	x := func(n int) string { return strings.Repeat("x", n) } // group_name max_size:64, with the NUL
+	for _, m := range []proto.Message{
+		&suppb.PgMembership{GroupName: x(63), Members: make([]*suppb.PgMember, 64)},
+	} {
+		if err := try(m); err != nil {
+			t.Error("at the limit:", err)
 		}
+	}
+	for _, m := range []proto.Message{
+		&suppb.PgMembership{GroupName: x(64)},
+		&suppb.PgMembership{Members: make([]*suppb.PgMember, 65)},
+		&suppb.ChildState{Sockets: make([]*suppb.SocketInfo, 1)}, // max_count:0
+	} {
+		if err := try(m); !errors.Is(err, limits.Err) {
+			t.Errorf("%T: %v, want limits.Err", m, err)
+		}
+	}
+}
+
+func TestPeerInAnIsolatedStack(t *testing.T) {
+	a := Addr{Type: 1, Instance: 2}
+	if got := Peer("p", a).Addr(); got != a {
+		t.Error("no isolated stack:", got)
+	}
+	t.Setenv("THEIA_PG_SUPERVISOR_INSTANCE", "5")
+	if got := Peer("p", a).Addr().Instance; got != 7 {
+		t.Error("declared address: instance", got)
+	}
+	if got := NewRef("p", a).Addr(); got != a {
+		t.Error("exact address:", got)
 	}
 }
 
@@ -110,6 +135,26 @@ func TestParams(t *testing.T) {
 	}{1, "default"}
 	if err := p.Node("gate", Addr{}).Params(&v); err != nil || v.Rate != 5 || v.Name != "default" {
 		t.Errorf("%+v, %v", v, err)
+	}
+}
+
+func TestEnabled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.json")
+	os.WriteFile(path, []byte(`{"nodes":{"no":{"enabled":false},"no2":{"enabled":"false"},"yes":{"enabled":"true"},"one":{"enabled":1},"other":{"rate":1}}}`), 0o600)
+	t.Setenv("THEIA_CONFIG", path)
+	p := NewProcess("x")
+	for name, want := range map[string]bool{"no": false, "no2": false, "yes": true, "one": true, "other": true, "absent": true} {
+		if got := p.Node(name, Addr{}).enabled(); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	// The process runs on without them: no node is started, and no task of theirs.
+	p = NewProcess("x")
+	p.Node("no", Addr{Type: 1}).OnInit(func() error { t.Error("started"); return nil })
+	p.Go("no", func(context.Context) error { t.Error("task ran"); return nil })
+	p.Go("other", func(context.Context) error { p.Stop(); return nil })
+	if rc := p.Run(); rc != 0 {
+		t.Error("exit", rc)
 	}
 }
 
@@ -273,7 +318,7 @@ func TestHungReceiver(t *testing.T) {
 	}()
 	r := NewRef("hung", at)
 	defer r.Close()
-	m := &suppb.PgMembership{GroupName: string(bytes.Repeat([]byte("x"), 4000))}
+	m := &runtimepb.ConfigUpdated{Config: make([]byte, 200)}
 	start := time.Now()
 	for i := range 100000 {
 		if err = r.Cast(soon(t, 200*time.Millisecond), m); err != nil {

@@ -1,0 +1,40 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+# The Go runtime. In a Go project outside Bazel: go get github.com/perotheia/theia/go
+go_library(
+    name = "go",
+    srcs = [
+        "config.go",
+        "frame.go",
+        "groups.go",
+        "limits.go",
+        "log.go",
+        "mailbox.go",
+        "node.go",
+        "process.go",
+        "ref.go",
+        "tipc.go",
+    ],
+    importpath = "github.com/perotheia/theia/go",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/msgs/platform_runtime",
+        "//go/msgs/system/supervisor",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+        "@org_golang_x_sys//unix",
+    ],
+)
+
+go_test(
+    name = "go_test",
+    size = "small",
+    srcs = ["theia_test.go"],
+    embed = [":go"],
+    pure = "on",
+    deps = [
+        "//go/internal/tipctest",
+        "//go/msgs/system/services/sm",
+        "//go/msgs/system/supervisor",
+    ],
+)

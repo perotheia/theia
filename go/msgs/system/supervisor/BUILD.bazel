@@ -1,0 +1,13 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "supervisor",
+    srcs = ["supervisor.pb.go"],
+    importpath = "github.com/perotheia/theia/go/msgs/system/supervisor",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/msgs/platform_runtime",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+        "@org_golang_google_protobuf//runtime/protoimpl",
+    ],
+)

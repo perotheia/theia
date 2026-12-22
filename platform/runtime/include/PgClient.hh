@@ -404,7 +404,7 @@ private:
         if (::poll(&p, 1, 2000) <= 0) return false;             // 2s budget
         uint8_t buf[512];
         ssize_t n = ::recv(call_fd_, buf, sizeof(buf), 0);
-        if (n <= static_cast<ssize_t>(sizeof(TheiaMsgHeader))) return false;
+        if (n < static_cast<ssize_t>(sizeof(TheiaMsgHeader))) return false;
         TheiaMsgHeader hdr{};
         std::memcpy(&hdr, buf, sizeof(hdr));
         out.assign(reinterpret_cast<char*>(buf + sizeof(hdr)),
@@ -476,7 +476,7 @@ private:
                 if (!(pf.revents & POLLIN)) continue;
                 // MSG_TRUNC: the datagram's REAL length, so a truncated one is seen.
                 ssize_t n = ::recv(pf.fd, buf.data(), buf.size(), MSG_TRUNC);
-                if (n <= static_cast<ssize_t>(sizeof(TheiaMsgHeader))) continue;
+                if (n < static_cast<ssize_t>(sizeof(TheiaMsgHeader))) continue;
                 if (static_cast<size_t>(n) > buf.size()) {
                     note_pg_drop("pg frame", "truncated on receive", static_cast<size_t>(n));
                     continue;

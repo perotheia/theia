@@ -79,6 +79,23 @@ void SmGate::handle_cast(const PowerOff& msg, SmGateState& /*s*/) {
     forward_to_statem(kNodeName, "PowerOff", msg);
 }
 
+// One observation → the FSM event for its state. An unknown value is UNKNOWN: it
+// must never read as standing.
+void SmGate::handle_cast(const VehicleObserved& msg, SmGateState& /*s*/) {
+    auto& ref = sm_statem_ref();
+    if (!ref.valid()) return;      // statem not wired yet; the next one is <= 1 s away
+    switch (msg.state) {
+    case system_services_sm_VehicleState_VehicleState_VEHICLE_PARKED:
+        theia::runtime::post_event(ref.target(), VehicleParked{});  break;
+    case system_services_sm_VehicleState_VehicleState_VEHICLE_READY:
+        theia::runtime::post_event(ref.target(), VehicleReady{});   break;
+    case system_services_sm_VehicleState_VehicleState_VEHICLE_DRIVING:
+        theia::runtime::post_event(ref.target(), VehicleDriving{}); break;
+    default:
+        theia::runtime::post_event(ref.target(), VehicleUnknown{}); break;
+    }
+}
+
 // OTP init/1 + local string handle_info — empty (the gate does no startup
 // work and no self-tick; it only forwards inbound lifecycle casts into the
 // FSM). Present to satisfy the lib decls gen-fc emits for every node.

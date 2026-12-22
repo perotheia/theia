@@ -258,6 +258,21 @@ public:
 
 
 
+    // State-timeout dispatch — fires when a state's `after <ms>`
+    // arms a TimerService timeout and the timer matures.
+    ::theia::runtime::EventResult<FunctionGroupSmState> handle_event(
+            FunctionGroupSmState s,
+            const ::theia::runtime::StateTimeoutMsg<FunctionGroupSmState>& /*e*/,
+            FunctionGroupSmData& /*d*/) {
+        switch (s) {
+        case FunctionGroupSmState::FG_STARTUP:
+            return ::theia::runtime::transition_to<FunctionGroupSmState>(
+                FunctionGroupSmState::FG_RESTART);
+        default:
+            return ::theia::runtime::keep_state<FunctionGroupSmState>();
+        }
+    }
+
 
     // ---- on_enter — defined in impl/ (user owns side effects)
     void on_enter(FunctionGroupSmState new_s, FunctionGroupSmState old_s,

@@ -618,7 +618,8 @@ DecisionReply VucmGate::handle_call(const RollbackRequest& req, VucmGateState& s
 
 // ── Update admission (AUTHORIZING) ──────────────────────────────────────────
 // The conjunction the vehicle must satisfy BEFORE a campaign fans out:
-//   SM  — machine RUNNING (a moving/updating/shutting-down vehicle blocks);
+//   SM  — RUNNING or PARKED (a ready/moving/updating/shutting-down vehicle blocks);
+//         RUNNING = no vehicle source on this rig, or a stale one;
 //   NM  — network ≥ min_net_state (no SW update mid-tunnel / degraded link);
 //   PHM — health < DEGRADED;
 //   garage window — minutes-of-day UTC, start>end spans midnight; 0/0 = open.
@@ -630,8 +631,8 @@ namespace { constexpr uint32_t kAuthPollMs = 5000; }  // namespace
 
 // "" when admitted; else the (log-ready) denial reason.
 static std::string admission_denied(const VucmGateState& s) {
-    if (s.enforce_sm && s.last_sm != 2u /*RUNNING*/)
-        return "SM state " + std::to_string(s.last_sm) + " != RUNNING";
+    if (s.enforce_sm && s.last_sm != 2u /*RUNNING*/ && s.last_sm != 6u /*PARKED*/)
+        return "SM state " + std::to_string(s.last_sm) + " is not RUNNING or PARKED";
     if (s.enforce_nm && (s.last_nm == 0xFFFFFFFFu || s.last_nm < s.min_net_state
                          || s.last_nm == 3u /*DEGRADED*/))
         return "NM state " + std::to_string(s.last_nm) + " < required "

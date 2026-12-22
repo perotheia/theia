@@ -107,6 +107,10 @@ THEIA_DECLARE_REMOTE_CODEC(system_services_sm_RetryStartup)
 #define THEIA_CODEC_system_services_sm_PowerOff
 THEIA_DECLARE_REMOTE_CODEC(system_services_sm_PowerOff)
 #endif
+#ifndef THEIA_CODEC_system_services_sm_VehicleObserved
+#define THEIA_CODEC_system_services_sm_VehicleObserved
+THEIA_DECLARE_REMOTE_CODEC(system_services_sm_VehicleObserved)
+#endif
 
 // FC-wide enum aliases — the enum TYPE and each VALUE inside the FC namespace, so
 // impl code writes the readable `SmState` / `OFF`
@@ -122,6 +126,14 @@ inline constexpr SmState RUNNING = system_services_sm_SmState_SmState_RUNNING;
 inline constexpr SmState DEGRADED = system_services_sm_SmState_SmState_DEGRADED;
 inline constexpr SmState UPDATE = system_services_sm_SmState_SmState_UPDATE;
 inline constexpr SmState SHUTDOWN = system_services_sm_SmState_SmState_SHUTDOWN;
+inline constexpr SmState PARKED = system_services_sm_SmState_SmState_PARKED;
+inline constexpr SmState READY = system_services_sm_SmState_SmState_READY;
+inline constexpr SmState DRIVING = system_services_sm_SmState_SmState_DRIVING;
+using VehicleState = system_services_sm_VehicleState;
+inline constexpr VehicleState VEHICLE_UNKNOWN = system_services_sm_VehicleState_VehicleState_VEHICLE_UNKNOWN;
+inline constexpr VehicleState VEHICLE_PARKED = system_services_sm_VehicleState_VehicleState_VEHICLE_PARKED;
+inline constexpr VehicleState VEHICLE_READY = system_services_sm_VehicleState_VehicleState_VEHICLE_READY;
+inline constexpr VehicleState VEHICLE_DRIVING = system_services_sm_VehicleState_VehicleState_VEHICLE_DRIVING;
 using FgState = system_services_sm_FgState;
 inline constexpr FgState FG_OFF = system_services_sm_FgState_FgState_FG_OFF;
 inline constexpr FgState FG_STARTUP = system_services_sm_FgState_FgState_FG_STARTUP;

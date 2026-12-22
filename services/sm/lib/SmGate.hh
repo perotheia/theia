@@ -49,6 +49,7 @@ using UpdateRequest = system_services_sm_UpdateRequest;
 using UpdateComplete = system_services_sm_UpdateComplete;
 using RetryStartup = system_services_sm_RetryStartup;
 using PowerOff = system_services_sm_PowerOff;
+using VehicleObserved = system_services_sm_VehicleObserved;
 
 // statem block declared in .art — see the corresponding StateMBase
 // header produced by `artheia gen-cpp-stubs`. The daemon below
@@ -196,6 +197,8 @@ public:
     void handle_cast(const RetryStartup& msg, SmGateState& s);
 
     void handle_cast(const PowerOff& msg, SmGateState& s);
+
+    void handle_cast(const VehicleObserved& msg, SmGateState& s);
 
 
 

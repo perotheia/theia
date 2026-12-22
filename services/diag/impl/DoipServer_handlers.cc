@@ -15,6 +15,7 @@
 #include "NodeRef.hh"            // RemoteRef + theia::runtime::call
 
 #include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -39,7 +40,9 @@ constexpr uint16_t kEcuAddress = 0x0001;  // our DoIP logical address
 
 // Server runtime state (the runnable owns one instance via the static below).
 struct ServerState {
+    std::mutex              fd_mu;            // guards the two below
     int                     listen_fd = -1;
+    int                     conn_fd   = -1;   // the tester being served
     std::atomic<bool>       up{false};
     theia::runtime::TipcMux mux;     // reply pump for the UdsRouter RemoteRef
     UdsRef                  ref;     // the call handle into UdsRouter
@@ -100,7 +103,7 @@ inline bool send_all(int fd, const doip::Bytes& b) {
 }
 
 // Serve ONE accepted tester connection: routing activation, then a loop of
-// diagnostic messages (each → UdsRouter → UDS response). Closes on EOF/error.
+// diagnostic messages (each → UdsRouter → UDS response). Returns on EOF/error.
 void serve_connection(int cfd) {
     std::vector<uint8_t> buf;
     uint16_t tester_addr = 0;
@@ -149,7 +152,6 @@ void serve_connection(int cfd) {
             break;
         }
     }
-    ::close(cfd);
 }
 
 }  // namespace
@@ -190,8 +192,8 @@ void DoipServer::do_start() {
 }
 
 // do_loop — accept tester connections (one at a time; a diagnostic session is
-// inherently serial) until stop. accept() is interrupted by do_stop closing the
-// listen fd.
+// inherently serial) until stop. do_stop shuts the sockets down, which ends a
+// blocked accept() or recv(); this thread closes them.
 void DoipServer::do_loop() {
     if (!S().up.load()) return;   // startup failed → supervisor restarts us
     while (!stop_requested()) {
@@ -205,16 +207,25 @@ void DoipServer::do_loop() {
         char ip[INET_ADDRSTRLEN] = {0};
         ::inet_ntop(AF_INET, &peer.sin_addr, ip, sizeof(ip));
         std::fprintf(stderr, "[%s] tester connected from %s\n", kNodeName, ip);
-        serve_connection(cfd);
+        { std::lock_guard<std::mutex> lk(S().fd_mu); S().conn_fd = cfd; }
+        if (!stop_requested()) serve_connection(cfd);
+        { std::lock_guard<std::mutex> lk(S().fd_mu); S().conn_fd = -1; }
+        ::close(cfd);
     }
+    { std::lock_guard<std::mutex> lk(S().fd_mu); ::close(S().listen_fd); S().listen_fd = -1; }
     std::fprintf(stderr, "[%s] loop exiting\n", kNodeName);
 }
 
-// do_stop — close the listener (wakes accept) + the RemoteRef pump.
+// do_stop — wake do_loop + stop the RemoteRef pump. shutdown(), not close(): on
+// Linux closing a socket does not wake a thread blocked in accept()/recv() on it.
 void DoipServer::do_stop() {
     std::fprintf(stderr, "[%s] stopping\n", kNodeName);
     S().up.store(false);
-    if (S().listen_fd >= 0) { ::close(S().listen_fd); S().listen_fd = -1; }
+    {
+        std::lock_guard<std::mutex> lk(S().fd_mu);
+        if (S().listen_fd >= 0) ::shutdown(S().listen_fd, SHUT_RDWR);
+        if (S().conn_fd >= 0)   ::shutdown(S().conn_fd, SHUT_RDWR);
+    }
     if (S().ref_up) { S().mux.stop(); S().ref_up = false; }
 }
 

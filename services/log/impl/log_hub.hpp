@@ -37,6 +37,7 @@
 #include <thread>
 #include <vector>
 
+#include <functional>
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -97,7 +98,8 @@ public:
     // Called by LogStreamPump::do_loop on its own thread. Blocks tailing files
     // while the LogRecord group has members; returns when the last one leaves (so
     // the runnable's loop idles). Re-entrant across start/stop cycles.
-    void tail_loop() {
+    // `stop` ends the loop too: a subscriber (com) may outlive this process.
+    void tail_loop(const std::function<bool()>& stop) {
         // Fetch the per-node sinks once per tailer activation. Populates `files`
         // (file: sinks) and journal_tags_ (syslog sinks).
         std::vector<TailFile> files = fetch_and_open_();
@@ -112,7 +114,7 @@ public:
             std::fprintf(stderr,
                 "[log_hub] tailer: no file:/syslog sinks to follow — idle\n");
         }
-        while (have_subs_()) {
+        while (have_subs_() && !stop()) {
             bool any = false;
             for (TailFile& f : files) any |= drain_file_(f);
             if (jfd >= 0) any |= drain_journal_(jfd, jbuf);

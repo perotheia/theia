@@ -1105,10 +1105,13 @@ void Supervisor::reap_worker(WorkerNode& w,
         while (waitpid(w.pid, &status, 0) < 0 && errno == EINTR) {}
     } else {
         bool reaped = false;
-        while (std::chrono::steady_clock::now() < deadline) {
+        // Look before checking the clock: in a group stop one slow child uses up
+        // the shared deadline, and the others have long exited by then.
+        for (;;) {
             pid_t r = waitpid(w.pid, &status, WNOHANG);
             if (r == w.pid) { reaped = true; break; }
             if (r < 0 && errno != ECHILD && errno != EINTR) break;
+            if (std::chrono::steady_clock::now() >= deadline) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         if (!reaped) {

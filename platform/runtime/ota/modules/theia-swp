@@ -622,7 +622,9 @@ _stage_and_flip() {
     # release to theia too — else the non-root supervisor can't read the flipped
     # bin/config it's about to run. No-op on a root-run rig (no theia user).
     if id -u theia >/dev/null 2>&1; then
-        chown -R theia:theia "$stage" 2>/dev/null || true
+        # Only what is not theia's yet: chown drops the file capabilities that
+        # `cp -a` carried over from the runtime release.
+        find "$stage" \( ! -user theia -o ! -group theia \) -exec chown -h theia:theia {} + 2>/dev/null || true
     fi
 
     # Atomic re-aim: temp symlink + rename(2) over current.

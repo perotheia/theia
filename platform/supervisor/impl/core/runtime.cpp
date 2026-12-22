@@ -1642,12 +1642,7 @@ int Supervisor::run() {
 }
 
 void Supervisor::reap() {
-    // Snapshot pid → worker map.
-    auto workers = all_workers(*root_);
-    std::map<pid_t, WorkerNode*> by_pid;
-    for (auto* w : workers) {
-        if (w->pid > 0) by_pid[w->pid] = w;
-    }
+    const auto workers = all_workers(*root_);
 
     while (true) {
         int status = 0;
@@ -1659,15 +1654,20 @@ void Supervisor::reap() {
             log_err("waitpid: " + std::string(std::strerror(errno)));
             return;
         }
-        auto it = by_pid.find(pid);
-        if (it == by_pid.end()) continue;  // not one of ours
+        // Looked up per exit, not from a pid table made before the loop: a child
+        // restarted by on_child_exit() below may be dead already (exec failure,
+        // crash at startup) and is then reaped by this same loop. Its exit must
+        // count, or it stays "running" for ever, neither restarted nor escalated.
+        const auto it = std::find_if(workers.begin(), workers.end(),
+                                     [&](const WorkerNode* w) { return w->pid == pid; });
+        if (it == workers.end()) continue;  // not one of ours
 
         int rc;
         if (WIFEXITED(status))       rc = WEXITSTATUS(status);
         else if (WIFSIGNALED(status)) rc = -WTERMSIG(status);
         else                          rc = -1;
 
-        WorkerNode& w = *it->second;
+        WorkerNode& w = **it;
         const bool was_terminating = w.terminating;
         const pid_t old_pid = w.pid;
         w.pid = -1;  // mark dead before potential re-fork

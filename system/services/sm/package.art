@@ -37,6 +37,12 @@ import system.services.nm.*
 // Forward decls of foreign interfaces.
 interface clientServer   PersistencyIf { }  // from system.services.per
 
+// The machine's lifecycle AND, while the machine runs, the state of the vehicle.
+// AUTOSAR leaves the running machine states to the project and gives "Driving" as
+// its example (SWS_StateManagement R23-11, 7.1.1); PARKED / READY / DRIVING are
+// Theia's. RUNNING = the machine runs and the vehicle's state is NOT KNOWN: no
+// source on this machine, or its last observation is too old. A consumer that
+// cares whether the car moves treats RUNNING as moving.
 enum SmState {
     OFF       = 0
     STARTING  = 1
@@ -44,6 +50,17 @@ enum SmState {
     DEGRADED  = 3
     UPDATE    = 4
     SHUTDOWN  = 5
+    PARKED    = 6   // standing and secured
+    READY     = 7   // started: ready to drive, standing
+    DRIVING   = 8   // moving, or able to move at once
+}
+
+// What the vehicle source reports (see VehicleObserved).
+enum VehicleState {
+    VEHICLE_UNKNOWN = 0
+    VEHICLE_PARKED  = 1
+    VEHICLE_READY   = 2
+    VEHICLE_DRIVING = 3
 }
 
 message SmStateMsg { SmState state    uint64 ts_ns }
@@ -64,12 +81,26 @@ message UpdateComplete   { }   // posted by ucm when update flashing finished
 message RetryStartup     { }   // posted by phm in DEGRADED for retry
 message PowerOff         { }   // posted by exec to finalise the SM lifecycle
 
+// The vehicle source (an adapter over the car's signals) casts VehicleObserved to
+// SmGate on every change AND at least once a second: 3 s without one and SM falls
+// back to RUNNING. ONE message with the state inside, not one message per state,
+// because the order between different types on a port is not guaranteed. The gate
+// turns it into the FSM events below, which never come off the wire.
+message VehicleObserved  { VehicleState state }
+message VehicleUnknown   { }
+message VehicleParked    { }
+message VehicleReady     { }
+message VehicleDriving   { }
+
 interface senderReceiver SmStateStream {
     data SmStateMsg state
 }
 
 interface clientServer StateMgmtCtl {
     operation RequestMode(in r:SmRequest) returns SmEmpty
+    // The current state. The broadcast has no initial value: a consumer that
+    // joins late asks here.
+    operation GetState(in e:SmEmpty) returns SmStateMsg
 }
 
 // Lifecycle event ingress for the SM gate (see SmGate below). These are
@@ -87,6 +118,7 @@ interface senderReceiver LifecycleIn {
     data UpdateComplete   update_complete
     data RetryStartup     retry_startup
     data PowerOff         power_off
+    data VehicleObserved  vehicle_observed
 }
 
 // ─── Function Group state machine (AUTOSAR FunctionGroupState) ───────────────
@@ -186,7 +218,8 @@ node atomic SmDaemon {
     // AND the FSM's persistent data — on_enter mutates the data's
     // `state`+`ts_ns` and then `cast`s it on `broadcast`.
     statem {
-        states  [OFF, STARTING, RUNNING, DEGRADED, UPDATE, SHUTDOWN]
+        states  [OFF, STARTING, RUNNING, DEGRADED, UPDATE, SHUTDOWN,
+                 PARKED, READY, DRIVING]
         initial OFF
         data    SmStateMsg
 
@@ -200,6 +233,37 @@ node atomic SmDaemon {
         on RUNNING:
             event ShutdownRequest  → SHUTDOWN
             event UpdateRequest    → UPDATE
+            event VehicleParked    → PARKED  after 3s
+            event VehicleReady     → READY   after 3s
+            event VehicleDriving   → DRIVING after 3s
+
+        // The vehicle states. Every observation re-enters and re-arms the 3 s
+        // freshness timeout. An update starts only from PARKED (or RUNNING, a
+        // machine with no vehicle source).
+        on PARKED:
+            event VehicleParked    → PARKED  after 3s
+            event VehicleReady     → READY   after 3s
+            event VehicleDriving   → DRIVING after 3s
+            event VehicleUnknown   → RUNNING
+            timeout                → RUNNING
+            event UpdateRequest    → UPDATE
+            event ShutdownRequest  → SHUTDOWN
+
+        on READY:
+            event VehicleParked    → PARKED  after 3s
+            event VehicleReady     → READY   after 3s
+            event VehicleDriving   → DRIVING after 3s
+            event VehicleUnknown   → RUNNING
+            timeout                → RUNNING
+            event ShutdownRequest  → SHUTDOWN
+
+        on DRIVING:
+            event VehicleParked    → PARKED  after 3s
+            event VehicleReady     → READY   after 3s
+            event VehicleDriving   → DRIVING after 3s
+            event VehicleUnknown   → RUNNING
+            timeout                → RUNNING
+            event ShutdownRequest  → SHUTDOWN
 
         on UPDATE:
             event UpdateComplete   → RUNNING

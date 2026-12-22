@@ -46,7 +46,10 @@ enum class SmDaemonState : uint8_t {
     RUNNING = 2,
     DEGRADED = 3,
     UPDATE = 4,
-    SHUTDOWN = 5
+    SHUTDOWN = 5,
+    PARKED = 6,
+    READY = 7,
+    DRIVING = 8
 };
 
 // Local-namespace aliases over the nanopb C structs. The nanopb
@@ -59,6 +62,10 @@ using SystemBoot = system_services_sm_SystemBoot;
 using StartupComplete = system_services_sm_StartupComplete;
 using ShutdownRequest = system_services_sm_ShutdownRequest;
 using UpdateRequest = system_services_sm_UpdateRequest;
+using VehicleParked = system_services_sm_VehicleParked;
+using VehicleReady = system_services_sm_VehicleReady;
+using VehicleDriving = system_services_sm_VehicleDriving;
+using VehicleUnknown = system_services_sm_VehicleUnknown;
 using UpdateComplete = system_services_sm_UpdateComplete;
 using RetryStartup = system_services_sm_RetryStartup;
 using PowerOff = system_services_sm_PowerOff;
@@ -82,7 +89,7 @@ class SmDaemon;
 //   - init(SmDaemonData&) returns the initial state
 //     (SmDaemonState::OFF)
 //   - one handle_event overload per declared event type
-//     (SystemBoot, StartupComplete, , ShutdownRequest, UpdateRequest, UpdateComplete, RetryStartup, PowerOff)
+//     (SystemBoot, StartupComplete, , ShutdownRequest, UpdateRequest, VehicleParked, VehicleReady, VehicleDriving, VehicleParked, VehicleReady, VehicleDriving, VehicleUnknown, UpdateRequest, ShutdownRequest, VehicleParked, VehicleReady, VehicleDriving, VehicleUnknown, ShutdownRequest, VehicleParked, VehicleReady, VehicleDriving, VehicleUnknown, ShutdownRequest, UpdateComplete, RetryStartup, PowerOff)
 //   - handle_event for ::theia::runtime::StateTimeoutMsg<SmDaemonState>
 //     covering states with `timeout → ...` rules
 //   - subscribe/unsubscribe/broadcast helpers for sender ports
@@ -109,6 +116,9 @@ public:
         case SmDaemonState::DEGRADED: return "DEGRADED";
         case SmDaemonState::UPDATE: return "UPDATE";
         case SmDaemonState::SHUTDOWN: return "SHUTDOWN";
+        case SmDaemonState::PARKED: return "PARKED";
+        case SmDaemonState::READY: return "READY";
+        case SmDaemonState::DRIVING: return "DRIVING";
         }
         return "?";
     }
@@ -216,7 +226,7 @@ public:
         return ::theia::runtime::keep_state<SmDaemonState>();
     }
 
-    // ShutdownRequest — handled from: RUNNING → SHUTDOWN
+    // ShutdownRequest — handled from: RUNNING → SHUTDOWN | PARKED → SHUTDOWN | READY → SHUTDOWN | DRIVING → SHUTDOWN
     ::theia::runtime::EventResult<SmDaemonState> handle_event(
             SmDaemonState s, const ShutdownRequest& /*e*/,
             SmDaemonData& /*d*/) {
@@ -224,16 +234,120 @@ public:
             return ::theia::runtime::transition_to<SmDaemonState>(
                 SmDaemonState::SHUTDOWN);
         }
+        if (s == SmDaemonState::PARKED) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::SHUTDOWN);
+        }
+        if (s == SmDaemonState::READY) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::SHUTDOWN);
+        }
+        if (s == SmDaemonState::DRIVING) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::SHUTDOWN);
+        }
         return ::theia::runtime::keep_state<SmDaemonState>();
     }
 
-    // UpdateRequest — handled from: RUNNING → UPDATE
+    // UpdateRequest — handled from: RUNNING → UPDATE | PARKED → UPDATE
     ::theia::runtime::EventResult<SmDaemonState> handle_event(
             SmDaemonState s, const UpdateRequest& /*e*/,
             SmDaemonData& /*d*/) {
         if (s == SmDaemonState::RUNNING) {
             return ::theia::runtime::transition_to<SmDaemonState>(
                 SmDaemonState::UPDATE);
+        }
+        if (s == SmDaemonState::PARKED) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::UPDATE);
+        }
+        return ::theia::runtime::keep_state<SmDaemonState>();
+    }
+
+    // VehicleParked — handled from: RUNNING → PARKED after 3000ms | PARKED → PARKED after 3000ms | READY → PARKED after 3000ms | DRIVING → PARKED after 3000ms
+    ::theia::runtime::EventResult<SmDaemonState> handle_event(
+            SmDaemonState s, const VehicleParked& /*e*/,
+            SmDaemonData& /*d*/) {
+        if (s == SmDaemonState::RUNNING) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::PARKED, 3000);
+        }
+        if (s == SmDaemonState::PARKED) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::PARKED, 3000);
+        }
+        if (s == SmDaemonState::READY) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::PARKED, 3000);
+        }
+        if (s == SmDaemonState::DRIVING) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::PARKED, 3000);
+        }
+        return ::theia::runtime::keep_state<SmDaemonState>();
+    }
+
+    // VehicleReady — handled from: RUNNING → READY after 3000ms | PARKED → READY after 3000ms | READY → READY after 3000ms | DRIVING → READY after 3000ms
+    ::theia::runtime::EventResult<SmDaemonState> handle_event(
+            SmDaemonState s, const VehicleReady& /*e*/,
+            SmDaemonData& /*d*/) {
+        if (s == SmDaemonState::RUNNING) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::READY, 3000);
+        }
+        if (s == SmDaemonState::PARKED) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::READY, 3000);
+        }
+        if (s == SmDaemonState::READY) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::READY, 3000);
+        }
+        if (s == SmDaemonState::DRIVING) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::READY, 3000);
+        }
+        return ::theia::runtime::keep_state<SmDaemonState>();
+    }
+
+    // VehicleDriving — handled from: RUNNING → DRIVING after 3000ms | PARKED → DRIVING after 3000ms | READY → DRIVING after 3000ms | DRIVING → DRIVING after 3000ms
+    ::theia::runtime::EventResult<SmDaemonState> handle_event(
+            SmDaemonState s, const VehicleDriving& /*e*/,
+            SmDaemonData& /*d*/) {
+        if (s == SmDaemonState::RUNNING) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::DRIVING, 3000);
+        }
+        if (s == SmDaemonState::PARKED) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::DRIVING, 3000);
+        }
+        if (s == SmDaemonState::READY) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::DRIVING, 3000);
+        }
+        if (s == SmDaemonState::DRIVING) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::DRIVING, 3000);
+        }
+        return ::theia::runtime::keep_state<SmDaemonState>();
+    }
+
+    // VehicleUnknown — handled from: PARKED → RUNNING | READY → RUNNING | DRIVING → RUNNING
+    ::theia::runtime::EventResult<SmDaemonState> handle_event(
+            SmDaemonState s, const VehicleUnknown& /*e*/,
+            SmDaemonData& /*d*/) {
+        if (s == SmDaemonState::PARKED) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::RUNNING);
+        }
+        if (s == SmDaemonState::READY) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::RUNNING);
+        }
+        if (s == SmDaemonState::DRIVING) {
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::RUNNING);
         }
         return ::theia::runtime::keep_state<SmDaemonState>();
     }
@@ -273,6 +387,30 @@ public:
 
 
 
+    // State-timeout dispatch — fires when a state's `after <ms>`
+    // arms a TimerService timeout and the timer matures.
+    ::theia::runtime::EventResult<SmDaemonState> handle_event(
+            SmDaemonState s,
+            const ::theia::runtime::StateTimeoutMsg<SmDaemonState>& /*e*/,
+            SmDaemonData& /*d*/) {
+        switch (s) {
+        case SmDaemonState::STARTING:
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::DEGRADED);
+        case SmDaemonState::PARKED:
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::RUNNING);
+        case SmDaemonState::READY:
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::RUNNING);
+        case SmDaemonState::DRIVING:
+            return ::theia::runtime::transition_to<SmDaemonState>(
+                SmDaemonState::RUNNING);
+        default:
+            return ::theia::runtime::keep_state<SmDaemonState>();
+        }
+    }
+
 
     // ---- on_enter — defined in impl/ (user owns side effects)
     void on_enter(SmDaemonState new_s, SmDaemonState old_s,
@@ -290,6 +428,8 @@ public:
     // TraceControl), the handler signature is identical and only
     // gets emitted once. Dispatch is by request type, not by port.
 SmEmpty handle_call(const SmRequest& req,
+                                            ::theia::runtime::GenStateMHolder<SmDaemonState, SmDaemonData>& h);
+SmStateMsg handle_call(const SmEmpty& req,
                                             ::theia::runtime::GenStateMHolder<SmDaemonState, SmDaemonData>& h);
 
 

@@ -91,6 +91,21 @@ _SPOOL = 32 << 20         # archive members up to 32 MiB stay in memory
 _MAX_DEPTH = 6            # nested archives deeper than this are a finding
 
 
+class _Spool(tempfile.SpooledTemporaryFile):
+    """SpooledTemporaryFile has no seekable()/readable()/writable() before Python
+    3.11, and zipfile asks for seekable(): on 3.10 (Ubuntu 22.04) a zip inside any
+    archive ended the gate with an AttributeError."""
+
+    def readable(self) -> bool:
+        return True
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+
 @dataclass(frozen=True)
 class Finding:
     artifact: str          # the top-level path (or --label) that was scanned
@@ -239,8 +254,8 @@ class _Scanner:
             return
         getattr(self, f"_{kind}")(member, f, depth + 1)
 
-    def _spool_from(self, src: IO[bytes]) -> "tempfile.SpooledTemporaryFile[bytes]":
-        sp = tempfile.SpooledTemporaryFile(max_size=_SPOOL)
+    def _spool_from(self, src: IO[bytes]) -> "_Spool":
+        sp = _Spool(max_size=_SPOOL)
         shutil.copyfileobj(src, sp)
         sp.seek(0)
         return sp
@@ -263,7 +278,7 @@ class _Scanner:
         self._decompressed(member, f, depth, lambda x: bz2.BZ2File(x, mode="rb"))
 
     def _zstd(self, member, f, depth):
-        with tempfile.SpooledTemporaryFile(max_size=_SPOOL) as sp:
+        with _Spool(max_size=_SPOOL) as sp:
             if not _decompress_zstd(f, sp):
                 self._add(member, "zstd-compressed member and no zstd decompressor "
                           "(install zstd) — cannot prove it holds no keys",

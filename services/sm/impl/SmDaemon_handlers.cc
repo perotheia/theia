@@ -33,7 +33,7 @@ static uint64_t now_ns_() {
 }
 
 void SmDaemon::on_enter(SmDaemonState new_s,
-                          SmDaemonState /*old_s*/,
+                          SmDaemonState old_s,
                           SmDaemonData& d) {
     // SmDaemonData IS SmStateMsg (alias produced by the lib template
     // because the .art's statem block declared `data SmStateMsg`). So
@@ -48,15 +48,20 @@ void SmDaemon::on_enter(SmDaemonState new_s,
     }
 
     d.state = static_cast<system_services_sm_SmState>(new_s);
-    d.ts_ns = now_ns_();
+    // A repeated vehicle observation re-enters the same state (it re-arms the
+    // freshness timeout): not a change, so no new change time and no log line. It
+    // is broadcast again, which gives a late joiner the state within a second.
+    const bool changed = new_s != old_s || d.ts_ns == 0;
+    if (changed) d.ts_ns = now_ns_();
 
     // Diagnostic — the supervisor's per-child log capture surfaces
     // this in the GUI's Trace panel.
     static const char* names[] = {
         "OFF", "STARTING", "RUNNING", "DEGRADED", "UPDATE", "SHUTDOWN",
+        "PARKED", "READY", "DRIVING",
     };
     const auto idx = static_cast<std::size_t>(new_s);
-    this->log().info(std::string("→ ") +
+    if (changed) this->log().info(std::string("→ ") +
         (idx < sizeof(names)/sizeof(names[0]) ? names[idx] : "?") + " @ " +
         std::to_string(d.ts_ns));
 
@@ -96,6 +101,13 @@ SmEmpty SmDaemon::handle_call(
         break;
     }
     return SmEmpty{};
+}
+
+// The current state, for a consumer that joined after the last broadcast.
+SmStateMsg SmDaemon::handle_call(
+        const SmEmpty& /*req*/,
+        theia::runtime::GenStateMHolder<SmDaemonState, SmDaemonData>& h) {
+    return h.data;
 }
 
 }  // namespace ara::sm

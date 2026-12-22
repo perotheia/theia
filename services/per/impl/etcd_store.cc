@@ -5,6 +5,14 @@
 
 #include <etcd/SyncClient.hpp>
 #include <etcd/Watcher.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <exception>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
 #include <etcd/Response.hpp>
 #include <etcd/Value.hpp>
 
@@ -78,22 +86,53 @@ public:
         return resp.index();
     }
 
-    void watch_prefix(std::function<void(const WatchEvent&)> cb) override {
-        cb_ = std::move(cb);
-        // Recursive watch over the whole config prefix. The lib delivers
-        // prev_kv on each event, so we can hand prev+cur to the consumer.
-        watcher_ = std::make_unique<etcd::Watcher>(
-            client_, config_prefix(),
-            [this](etcd::Response resp) { on_watch(resp); },
-            /*recursive=*/true);
+    ~EtcdStore() override {
+        {
+            std::lock_guard<std::mutex> lk(sync_->mu);
+            sync_->stop = true;
+        }
+        sync_->cv.notify_all();
+        if (watch_thread_.joinable()) watch_thread_.join();
+        watcher_.reset();
     }
 
-    bool is_watched() const override { return watcher_ != nullptr; }
+    void watch_prefix(std::function<void(const WatchEvent&)> cb,
+                      std::function<void(bool)> on_state) override {
+        cb_ = std::move(cb);
+        on_state_ = std::move(on_state);
+        watching_ = true;
+        // First attempt here, so that with etcd up the watch is open when this
+        // returns. Its keys are only recorded: nothing changed under anyone yet.
+        const bool up = open_watch() && catch_up(/*emit=*/false);
+        on_state_(up);
+        watch_thread_ = std::thread([this, up] { watch_loop(up); });
+    }
+
+    bool is_watched() const override { return watching_; }
 
     std::vector<std::pair<std::string, StoreValue>> scan() override {
         std::vector<std::pair<std::string, StoreValue>> out;
-        auto resp = client_.ls(config_prefix());   // directory listing under the prefix
-        if (!resp.is_ok()) return out;
+        (void)list(out);
+        return out;
+    }
+
+private:
+    static constexpr std::chrono::seconds kRetry{1};
+
+    // Shared with the library's wait callback, which runs on a detached thread
+    // and can outlive the store.
+    struct WatchSync {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool stop = false;
+        uint64_t opened = 0;   // number of the current watch
+        uint64_t ended = 0;    // number of the last watch that ended
+    };
+
+    // The directory under the prefix. False when etcd did not answer.
+    bool list(std::vector<std::pair<std::string, StoreValue>>& out) {
+        auto resp = client_.ls(config_prefix());
+        if (!resp.is_ok()) return resp.error_code() == etcdv3::ERROR_KEY_NOT_FOUND;
         const auto& keys = resp.keys();
         const auto& vals = resp.values();
         for (std::size_t i = 0; i < keys.size() && i < vals.size(); ++i) {
@@ -105,16 +144,98 @@ public:
             v.mod_rev = vals[i].modified_index();
             out.emplace_back(std::move(node), std::move(v));
         }
-        return out;
+        return true;
     }
 
-private:
+    // Open the recursive watch over the config prefix. The library reports an
+    // etcd that is away differently by version: 0.2.x throws from the
+    // constructor, 0.15.x returns a watch that has already ended. So ask etcd
+    // first, take the exception for "away", and let the wait callback report a
+    // watch that ends, at once or later.
+    bool open_watch() {
+        std::vector<std::pair<std::string, StoreValue>> ignored;
+        if (!list(ignored)) return false;
+        uint64_t n;
+        {
+            std::lock_guard<std::mutex> lk(sync_->mu);
+            n = ++sync_->opened;
+        }
+        auto sync = sync_;
+        try {
+            watcher_ = std::make_unique<etcd::Watcher>(
+                client_, config_prefix(),
+                [this](etcd::Response resp) { on_watch(resp); },
+                [sync, n](bool /*cancelled*/) {
+                    std::lock_guard<std::mutex> lk(sync->mu);
+                    sync->ended = std::max(sync->ended, n);
+                    sync->cv.notify_all();
+                },
+                /*recursive=*/true);
+        } catch (const std::exception&) {
+            watcher_.reset();
+            return false;
+        }
+        return true;
+    }
+
+    // Compare what etcd holds with the revisions last seen; emit the differences
+    // (a revision may also be LOWER: etcd restored from a backup). Called after
+    // the watch is open, so a change in between is seen at least once.
+    bool catch_up(bool emit) {
+        std::vector<std::pair<std::string, StoreValue>> now;
+        if (!list(now)) return false;
+        for (auto& [node, v] : now) {
+            {
+                std::lock_guard<std::mutex> lk(seen_mu_);
+                int64_t& rev = seen_[node];
+                if (rev == v.mod_rev) continue;
+                rev = v.mod_rev;
+            }
+            if (!emit) continue;
+            WatchEvent we;
+            we.target_node = node;
+            we.cur = v;
+            cb_(we);
+        }
+        return true;
+    }
+
+    // Keeps the watch open for the life of the store.
+    void watch_loop(bool up) {
+        for (;;) {
+            {
+                std::unique_lock<std::mutex> lk(sync_->mu);
+                if (up) {
+                    sync_->cv.wait(lk, [this] {
+                        return sync_->stop || sync_->ended >= sync_->opened; });
+                } else {
+                    sync_->cv.wait_for(lk, kRetry, [this] { return sync_->stop; });
+                }
+                if (sync_->stop) return;
+            }
+            if (up) {
+                up = false;
+                on_state_(false);
+                continue;          // wait kRetry before the next attempt
+            }
+            watcher_.reset();      // joins the ended watch
+            if (open_watch() && catch_up(/*emit=*/true)) {
+                up = true;
+                on_state_(true);
+            }
+        }
+    }
+
     void on_watch(const etcd::Response& resp) {
         if (!cb_) return;
         for (const auto& ev : resp.events()) {
             WatchEvent we;
             we.target_node = node_from_key(ev.kv().key());
             if (we.target_node.empty()) continue;
+            {
+                std::lock_guard<std::mutex> lk(seen_mu_);
+                seen_[we.target_node] = ev.kv().modified_index();
+            }
             // current value
             we.cur.found = true;
             unpack(ev.kv().as_string(), we.cur.digest, we.cur.config);
@@ -132,6 +253,12 @@ private:
     etcd::SyncClient client_;
     std::unique_ptr<etcd::Watcher> watcher_;
     std::function<void(const WatchEvent&)> cb_;
+    std::function<void(bool)> on_state_;
+    bool watching_ = false;
+    std::mutex seen_mu_;
+    std::unordered_map<std::string, int64_t> seen_;   // node -> last mod revision
+    std::shared_ptr<WatchSync> sync_ = std::make_shared<WatchSync>();
+    std::thread watch_thread_;
 };
 
 }  // namespace

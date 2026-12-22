@@ -144,6 +144,8 @@ int main(int argc, char** argv) {
         // ops → register_call; senderReceiver `in` data → register_cast.
         config_mux.register_call<SmRequest, SmEmpty>(
             sm_daemon_cfg, sm_daemon);
+        config_mux.register_call<SmEmpty, SmStateMsg>(
+            sm_daemon_cfg, sm_daemon);
         // PG (manual pub/sub, OTP shape): attach this statem node's PgClient to
         // its demux binding (joined-group frames + PgMembership pushes route into
         // handle_cast) + pass its bound addr as the watcher address (where the
@@ -391,6 +393,7 @@ int main(int argc, char** argv) {
         config_mux.register_cast<UpdateComplete>(sm_gate_cfg, sm_gate);
         config_mux.register_cast<RetryStartup>(sm_gate_cfg, sm_gate);
         config_mux.register_cast<PowerOff>(sm_gate_cfg, sm_gate);
+        config_mux.register_cast<VehicleObserved>(sm_gate_cfg, sm_gate);
         // PG (manual pub/sub, OTP shape): attach this statem node's PgClient to
         // its demux binding (joined-group frames + PgMembership pushes route into
         // handle_cast) + pass its bound addr as the watcher address (where the

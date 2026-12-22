@@ -264,6 +264,16 @@ def test_allow_dev_certs_tolerates_only_the_dev_set_in_certs(tmp_path, pki, caps
         assert nk.gate([art2], allow_dev_certs=True) is False
 
 
+def test_zip_nested_in_an_archive_is_scanned(tmp_path, pki):
+    """Python 3.10's SpooledTemporaryFile has no seekable(): the gate crashed on
+    any zip inside another archive (a wheel or jar in a .deb)."""
+    good = _zip(tmp_path / "good.zip", {"readme.txt": "nothing here\n"}).read_bytes()
+    assert nk.scan(_tar(tmp_path / "clean.tar", {"lib/x.zip": good})) == []
+    bad = _zip(tmp_path / "bad.zip", {"opt/node.key": "x"}).read_bytes()
+    found = nk.scan(_tar(tmp_path / "planted.tar", {"lib/x.zip": bad}))
+    assert any("node.key" in f.member for f in found), found
+
+
 def test_uninspectable_member_fails_closed(tmp_path):
     art = _tar(tmp_path / "a.tar", {"data.tar.gz": b"\x1f\x8b\x08\x00garbage"})
     found = nk.scan(art)

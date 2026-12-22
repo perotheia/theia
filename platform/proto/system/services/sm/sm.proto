@@ -11,6 +11,16 @@ enum SmState {
     SmState_DEGRADED = 3;
     SmState_UPDATE = 4;
     SmState_SHUTDOWN = 5;
+    SmState_PARKED = 6;
+    SmState_READY = 7;
+    SmState_DRIVING = 8;
+}
+
+enum VehicleState {
+    VehicleState_VEHICLE_UNKNOWN = 0;
+    VehicleState_VEHICLE_PARKED = 1;
+    VehicleState_VEHICLE_READY = 2;
+    VehicleState_VEHICLE_DRIVING = 3;
 }
 
 enum FgState {
@@ -59,6 +69,26 @@ message RetryStartup {
 }
 
 message PowerOff {
+    // empty body
+}
+
+message VehicleObserved {
+    VehicleState state = 1;
+}
+
+message VehicleUnknown {
+    // empty body
+}
+
+message VehicleParked {
+    // empty body
+}
+
+message VehicleReady {
+    // empty body
+}
+
+message VehicleDriving {
     // empty body
 }
 

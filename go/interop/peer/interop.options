@@ -1,0 +1,8 @@
+theia_interop.Part.label  max_size:16
+theia_interop.All.text    max_size:32
+theia_interop.All.raw     max_size:64
+theia_interop.All.nums    max_count:8
+theia_interop.All.parts   max_count:4
+theia_interop.All.words   max_count:3
+theia_interop.All.words   max_size:16
+theia_interop.Big.data    max_size:40000

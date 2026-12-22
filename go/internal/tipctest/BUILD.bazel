@@ -1,0 +1,10 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "tipctest",
+    testonly = True,
+    srcs = ["tipctest.go"],
+    importpath = "github.com/perotheia/theia/go/internal/tipctest",
+    visibility = ["//go:__subpackages__"],
+    deps = ["@org_golang_x_sys//unix"],
+)

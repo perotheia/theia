@@ -25,6 +25,7 @@ Read this page to orient. For a specific task, load the matching reference:
 | Writing or editing `.art` files | [references/art-lang-grammar.md](references/art-lang-grammar.md) |
 | Writing or editing a deploy rig (`manifest/<rig>/rig.py`): the DeploymentLayer / Append-Remove monoid algebra | [references/manifest-py-syntax.md](references/manifest-py-syntax.md) |
 | Generating / regenerating an application C++ (lib/main/impl) | [references/artheia-gen-fc.md](references/artheia-gen-fc.md) |
+| Writing a process in **Go** (`artheia gen-go`, `theia init --with-go`): the runtime, its rules, what is not supported | [references/go.md](references/go.md) |
 | Regenerating the system: .art → manifests (stages 1–2) | [references/artheia-gen-system.md](references/artheia-gen-system.md) |
 | Bazel build: rig extension, FC daemons, bundles | [references/build-system.md](references/build-system.md) |
 | Provisioning & orchestration: the `theia manifest → dist → orchestrate` handoff flow (Ansible, per-machine `.deb`), **and the fleet path — the colony web API** (S3-exclusive, GS-driven provision/orchestrate/cleanup; role-keyed master/zonal) | [references/provision-orchestrate.md](references/provision-orchestrate.md) |

@@ -76,6 +76,19 @@ register_toolchains("//toolchains/aarch64_linux_gnu:cc_suite")
 theia_codegen_ext = use_extension("//toolchains/codegen:extension.bzl", "theia_codegen_ext")
 use_repo(theia_codegen_ext, "theia_codegen")
 
+# ── Go runtime (//go) ─────────────────────────────────────────────────────
+# Pure Go, static, no cgo: the Go SDK is downloaded when a Go target is built, and
+# the versions of the Go modules are read from go/go.mod.
+bazel_dep(name = "rules_go", version = "0.66.0")
+bazel_dep(name = "gazelle", version = "0.55.0")
+
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+go_sdk.download(version = "1.26.0")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.from_file(go_mod = "//go:go.mod")
+use_repo(go_deps, "org_golang_google_protobuf", "org_golang_x_sys")
+
 # ── Rig module extension ──────────────────────────────────────────────────
 # The per-rig synthetic deploy repos (@rig_apps / @rig_test / @rig_zonal) are NO
 # LONGER declared here. They are owned by the CONSUMING workspaces, whose

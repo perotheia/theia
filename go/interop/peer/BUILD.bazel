@@ -1,0 +1,28 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//platform/runtime:nanopb.bzl", "nanopb_codec")
+
+nanopb_codec(
+    name = "interop_pb",
+    options = "interop.options",
+    proto = "interop.proto",
+)
+
+cc_library(
+    name = "interop_proto",
+    srcs = ["interop.pb.c"],
+    hdrs = ["interop.pb.h"],
+    includes = ["."],
+    deps = ["@nanopb"],
+)
+
+cc_binary(
+    name = "peer",
+    testonly = True,
+    srcs = ["peer.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    visibility = ["//go/interop:__pkg__"],
+    deps = [
+        ":interop_proto",
+        "//platform/runtime:runtime",
+    ],
+)

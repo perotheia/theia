@@ -78,7 +78,14 @@ public:
                         int64_t expect_rev) = 0;
     // Register a watch over the whole config prefix (config_prefix()); cb fires on each
     // change with prev+cur. One watch covers all targets (the cb filters).
-    virtual void watch_prefix(std::function<void(const WatchEvent&)> cb) = 0;
+    // An unreachable backend is NOT an error here: the store keeps trying and
+    // re-opens the watch when the backend answers, also after a later loss. Then
+    // cb fires for every key whose revision changed while it was away (keys
+    // DELETED meanwhile are not reported). on_state(up) fires once with the first
+    // outcome and on every change after it. Both callbacks may run on a store
+    // thread.
+    virtual void watch_prefix(std::function<void(const WatchEvent&)> cb,
+                              std::function<void(bool up)> on_state) = 0;
     // True if this store delivers changes via watch_prefix (etcd). When true,
     // a Put's fan-out comes back through the watch cb, so the handler must NOT
     // also fan out inline (avoids a double push). False for in-memory.
@@ -90,7 +97,8 @@ public:
 };
 
 // Build the etcd-backed store (connects to `endpoint`, e.g. "127.0.0.1:2379").
-// Returns nullptr if the client can't be constructed. Defined in etcd_store.cc
+// Returns nullptr if the client can't be constructed; an etcd that does not
+// answer (yet) is not that case, see watch_prefix. Defined in etcd_store.cc
 // (the only TU that pulls in etcd-cpp-apiv3).
 std::unique_ptr<Store> make_etcd_store(const std::string& endpoint);
 

@@ -36,7 +36,8 @@ namespace {
 // PHM health edge (escalation model): report per's etcd-backend availability to
 // PHM. Called once from init() at the store choice — etcd reachable → OK; the
 // in-memory fallback → DEGRADED (config no longer durable/shared, a real platform
-// fault PHM aggregates). One-shot at boot, not keep-alive. fg=FG_PLATFORM.
+// fault PHM aggregates); so is an etcd that does not answer. Sent at boot and on
+// every change, not keep-alive. fg=FG_PLATFORM.
 void report_backend_health(PerClient& self, bool ok, const std::string& detail) {
     system_services_phm_FcHealthReport hr =
         system_services_phm_FcHealthReport_init_zero;
@@ -221,35 +222,37 @@ void PerClient::init(PerClientState& s) {
         s.store = make_etcd_store(endpoint);
         if (s.store) {
             this->log().info("store: etcd @ " + endpoint);
-            report_backend_health(*this, /*ok=*/true, "etcd @ " + endpoint);
             // Watch the whole config prefix. On an etcd change, per casts
-            // ConfigUpdated to every subscriber of that target. The watch cb
-            // runs on the etcd watcher thread — defer the cast onto the node
-            // thread (the re-entrancy/blocking rule), capturing copies.
+            // ConfigUpdated to every subscriber of that target. Both callbacks
+            // run on store threads: do everything on the node thread, which owns
+            // s.watches (the re-entrancy/blocking rule), capturing copies.
             PerClient* self = this;
             s.store->watch_prefix([self, &s](const WatchEvent& ev) {
-                // (subscriber_node, instance) pairs to notify. The INSTANCE is the
-                // one parsed from the CHANGED KEY (<component>/<instance>) — per is
-                // notified per key, so it targets exactly that clone. A watcher's
-                // declared subscriber_instance (0/unset legacy) is the fallback for
-                // a plain (non-per-instance) key.
-                const KeyInstance ki = key_instance(ev.target_node);
-                std::vector<std::pair<std::string, long>> subs;
-                auto wit = s.watches.find(ev.target_node);
-                if (wit != s.watches.end())
+                self->enqueue([self, &s, target = ev.target_node, snap = ev.cur]
+                              (::theia::runtime::GenServerBase*) {
+                    auto wit = s.watches.find(target);
+                    if (wit == s.watches.end()) return;
+                    // The INSTANCE to notify is the one parsed from the CHANGED KEY
+                    // (<component>/<instance>): per is notified per key, so it
+                    // targets exactly that clone. A watcher's declared
+                    // subscriber_instance (0/unset legacy) is the fallback for a
+                    // plain (non-per-instance) key.
+                    const KeyInstance ki = key_instance(target);
                     for (const auto& sub : wit->second)
-                        subs.emplace_back(sub.subscriber_node,
+                        push_config_now(*self, sub.subscriber_node, snap,
                             ki.has ? static_cast<long>(ki.instance)
                                    : (sub.subscriber_instance
                                           ? static_cast<long>(sub.subscriber_instance)
                                           : -1L));
-                if (subs.empty()) return;
-                StoreValue snap = ev.cur;
-                self->enqueue([self, subs = std::move(subs),
-                               snap = std::move(snap)]
-                              (::theia::runtime::GenServerBase*) {
-                    for (const auto& sub : subs)
-                        push_config_now(*self, sub.first, snap, sub.second);
+                });
+            }, [self, endpoint](bool up) {
+                self->enqueue([self, endpoint, up](::theia::runtime::GenServerBase*) {
+                    if (up) self->log().info("etcd @ " + endpoint + ": connected");
+                    else    self->log().warn("etcd @ " + endpoint + ": not answering, "
+                                             "retrying; configs read as absent and "
+                                             "writes fail until it does");
+                    report_backend_health(*self, up,
+                        (up ? "etcd @ " : "etcd not answering @ ") + endpoint);
                 });
             });
         } else {

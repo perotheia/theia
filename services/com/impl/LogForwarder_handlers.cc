@@ -176,14 +176,8 @@ void LogForwarder::do_loop() {
 
 void LogForwarder::do_stop() {
     std::fprintf(stderr, "[%s] runnable stopping\n", kNodeName);
-    if (g_server) {
-        g_server->Shutdown(std::chrono::system_clock::now() +
-                           std::chrono::milliseconds(500));
-        g_server.reset();
-    }
-    g_svc.reset();
-    services_com::LogLink::instance().stop();
-    // Wake any subscriber loops still parked on their CV.
+    // Wake any subscriber loops still parked on their CV, BEFORE the server
+    // shuts down: Shutdown() waits for them until its deadline.
     {
         std::lock_guard<std::mutex> rl(g_reg_mtx);
         for (auto& sub : g_subs) {
@@ -192,6 +186,13 @@ void LogForwarder::do_stop() {
             sub->cv.notify_all();
         }
     }
+    if (g_server) {
+        g_server->Shutdown(std::chrono::system_clock::now() +
+                           std::chrono::milliseconds(500));
+        g_server.reset();
+    }
+    g_svc.reset();
+    services_com::LogLink::instance().stop();
     g_up.store(false);
 }
 

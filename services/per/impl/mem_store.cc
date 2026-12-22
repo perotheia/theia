@@ -40,7 +40,8 @@ public:
         return v.mod_rev;
     }
 
-    void watch_prefix(std::function<void(const WatchEvent&)>) override {
+    void watch_prefix(std::function<void(const WatchEvent&)>,
+                      std::function<void(bool)>) override {
         // no-op — see file header.
     }
 

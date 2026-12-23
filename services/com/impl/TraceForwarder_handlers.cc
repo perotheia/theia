@@ -148,8 +148,14 @@ void TraceForwarder::do_start() {
 
     g_svc = std::make_unique<TraceStreamImpl>();
     const std::string listen = trace_listen_addr();
+    auto creds = services_com::make_server_creds(kNodeName);
+    if (!creds) {                 // no certificate yet: run, serve nothing
+        g_svc.reset();
+        g_up.store(true);
+        return;
+    }
     grpc::ServerBuilder b;
-    b.AddListeningPort(listen, services_com::make_server_creds(kNodeName));
+    b.AddListeningPort(listen, creds);
     b.RegisterService(g_svc.get());
     g_server = b.BuildAndStart();
     if (!g_server) {

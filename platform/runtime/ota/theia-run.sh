@@ -47,7 +47,7 @@ fi
 
 # DEPLOYED DEFAULT = MUTUAL TLS (hardening C1). The rig's own certificate comes from the fleet PKI
 # (colony tasks/pki-enroll.yml: /etc/theia/pki/{device.crt,device.key,ca.crt}; the key was generated on this
-# rig). With it com REQUIRES and verifies client certificates and refuses to start without TLS
+# rig). With it com REQUIRES and verifies client certificates and never serves without TLS
 # (THEIA_COM_TLS_REQUIRED=1). Plaintext is an explicit DEBUG choice only: THEIA_COM_INSECURE=1 in the unit's
 # environment (colony never sets it); it is logged here and marked in $THEIA_ROOT_DIR/config/com-insecure.
 _PKI="${THEIA_PKI_DIR:-/etc/theia/pki}"
@@ -56,13 +56,16 @@ if [[ "${THEIA_COM_INSECURE:-0}" == "1" ]]; then
     unset THEIA_COM_TLS_REQUIRED
     echo "theia-run: WARNING — THEIA_COM_INSECURE=1: com serves PLAINTEXT gRPC (debug only, never on a deployed rig)" >&2
     date -u +%FT%TZ > "$THEIA_ROOT_DIR/config/com-insecure" 2>/dev/null || true
-elif [[ -r "$_PKI/device.crt" && -r "$_PKI/device.key" && -r "$_PKI/ca.crt" ]]; then
+else
+    # Always name the files, present or not: com reads them when it starts, so once
+    # the certificate is installed a restart of com alone is enough.
     export THEIA_COM_TLS_CERT="$_PKI/device.crt" THEIA_COM_TLS_KEY="$_PKI/device.key" THEIA_COM_TLS_CA="$_PKI/ca.crt"
     export THEIA_COM_TLS_REQUIRED=1
-    echo "theia-run: mTLS REQUIRED — com serves mutual TLS with the fleet certificate in $_PKI" >&2
-else
-    export THEIA_COM_TLS_REQUIRED=1
-    echo "theia-run: mTLS REQUIRED but no fleet certificate in $_PKI (run the provision / pki-enroll); com will refuse to start. Debug: THEIA_COM_INSECURE=1" >&2
+    if [[ -r "$_PKI/device.crt" && -r "$_PKI/device.key" && -r "$_PKI/ca.crt" ]]; then
+        echo "theia-run: mTLS REQUIRED — com serves mutual TLS with the fleet certificate in $_PKI" >&2
+    else
+        echo "theia-run: mTLS REQUIRED but no fleet certificate in $_PKI; com runs without serving until it is installed and com is restarted. Debug: THEIA_COM_INSECURE=1" >&2
+    fi
 fi
 # The fleet PKI above is the ONLY certificate source on a rig (hardening H): the
 # legacy current/config/certs (the DEV cert set an old SWP carried, keys included)

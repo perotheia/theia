@@ -11,6 +11,7 @@ WORKSPACE has the plugin NAME (`theia init --kind plugin`), built. It also needs
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -136,5 +137,7 @@ finally:
     client.stop()
     if failures:
         print((tmp / "log").read_text()[-3500:], (tmp / "host").read_text()[-1500:], sep="\n--- host\n")
+if not failures:
+    shutil.rmtree(tmp)
 print("FAIL" if failures else "PASS")
 sys.exit(1 if failures else 0)

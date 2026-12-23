@@ -130,3 +130,26 @@ process→declared-machine, cpu-affinity core exists, service `provided_by`
 exists, app host + bundled processes resolve, `depends_on` resolves + acyclic,
 TIPC-endpoint uniqueness (ERROR on distinct providers sharing an address),
 empty-composition (WARNING). Fix errors in the rig, not by `--no-validate`.
+
+## A group that may fail alone: `on_limit`
+
+A supervisor group (`SupervisorNode` in `executor.py`, a node with `children` in
+`executor.json`) that uses up `max_restarts` in `max_seconds` ends the whole supervisor, and the
+init system starts everything again. For children that must not take the rest with them, plugins
+for example:
+
+```python
+SupervisorNode(name="plugins_sup", children=["radio"], on_limit="stop_group")
+```
+
+```json
+{"name": "plugins_sup", "on_limit": "stop_group", "children": [...]}
+```
+
+At the limit the children of this group are left stopped, the healthy ones too; every other
+group runs on. The log says `GIVEN UP on group plugins_sup` once, `tdb ps` shows `given up`
+(`ChildState.flags`, bit 2, on the children's rows and the group's). `RestartChild` or
+`StartChild` with a child's name starts that one, `RestartChild` with the group's name all of
+them, each with a full budget. The default is `"escalate"`; the root cannot have `stop_group`.
+A supervisor from before this ignores the word. A child that dies more slowly than the limit
+counts is restarted for ever, as in any group.

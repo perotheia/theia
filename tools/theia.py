@@ -6870,6 +6870,9 @@ VIEW_TYPE, ID = (int(x, 0) for x in re.search(
     r"node atomic @CLS@View [{]\\s*tipc type=(\\w+) instance=(\\w+)", ART).groups())
 
 if os.environ.get("TRY_PLUGIN_NET") != "own":
+    if subprocess.run(["unshare", "-Urn", "true"], capture_output=True).returncode:
+        sys.exit("This system does not let a user make a network of their own. Ubuntu 24.04:\\n"
+                 "    sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0")
     os.environ["TRY_PLUGIN_NET"] = "own"
     os.execvp("unshare", ["unshare", "-Urn", sys.executable, *sys.argv])
 

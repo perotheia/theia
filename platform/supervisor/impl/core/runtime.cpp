@@ -450,6 +450,7 @@ std::vector<TreeRow> Supervisor::ctl_get_tree() {
             s.state         = 2;   // running
             s.restart_count = sup.restart_count;  // cumulative, not the window
             s.strategy      = to_string(sup.strategy);
+            if (sup.given_up) { s.state = 0; s.flags = 4u; }
             out.push_back(std::move(s));
 
             for (const auto& c : sup.children) {
@@ -1062,6 +1063,14 @@ void Supervisor::start_worker(WorkerNode& w) {
     // DEGRADED stays sticky (restart thrashing is about the budget window, not
     // this single instance) until the window ages out.
     w.flags &= ~1u;  // clear NodeFlag CORE_DUMPED (bit0)
+    if (w.flags & 4u) {     // GIVEN_UP: whoever starts it again gives it a full budget
+        w.flags &= ~6u;
+        for (SupervisorNode* g = supervisor_of(w); g; g = g->parent) {
+            g->restart_history.clear();
+            g->given_up = false;
+            if (g->on_limit == OnLimit::StopGroup) break;
+        }
+    }
     emit_event(/*kind=child_started*/0, &w, supervisor_of(w),
                /*exit_code=*/0, std::string{}, std::string{});
     emit_snapshot();
@@ -1253,6 +1262,12 @@ void Supervisor::on_child_exit(WorkerNode& w, int return_code, pid_t old_pid) {
     // restarted — so we must NOT count it as a restart (the lifetime counter
     // tracks successful respawns, not the fatal final exit).
     if (!record_and_check_restart(*sup)) {
+        // The group itself, or the nearest one around it, that takes the loss alone.
+        for (SupervisorNode* g = sup; g; g = g->parent) {
+            if (g->on_limit != OnLimit::StopGroup) continue;
+            give_up(*g, *sup, w);
+            return;
+        }
         std::ostringstream msg;
         msg << "supervisor " << sup->name << " exceeded restart intensity ("
             << sup->max_restarts << " in " << sup->max_seconds
@@ -1283,6 +1298,24 @@ void Supervisor::on_child_exit(WorkerNode& w, int return_code, pid_t old_pid) {
             restart_rest(*sup, w);
             break;
     }
+}
+
+void Supervisor::give_up(SupervisorNode& group, const SupervisorNode& at_limit, WorkerNode& last) {
+    std::vector<WorkerNode*> stopped{&last};
+    for (WorkerNode* w : all_workers(group))
+        if (w->pid > 0) stopped.push_back(w);
+    log_err("supervisor " + at_limit.name + " exceeded restart intensity (" +
+            std::to_string(at_limit.max_restarts) + " in " + std::to_string(at_limit.max_seconds) +
+            "s), last " + last.name + " — GIVEN UP on group " + group.name + ": " +
+            std::to_string(stopped.size()) + " child(ren) stay stopped until StartChild or "
+            "RestartChild, everything else runs on");
+    shutdown_subtree(group);
+    group.given_up = true;
+    for (WorkerNode* w : stopped) {
+        w->flags |= 4u;         // NodeFlag GIVEN_UP (bit2)
+        cast_node_state(*w);
+    }
+    emit_snapshot();
 }
 
 bool Supervisor::record_and_check_restart(SupervisorNode& sup) {
@@ -2291,6 +2324,12 @@ pid_t Supervisor::do_start_child(const ExecCommand& c, uint32_t& status) {
         status = do_resume_child(name);
         return held->pid;
     }
+    // Nor is one that its group gave up on: it is in the tree, and stopped.
+    if (WorkerNode* w = find_worker_by_name(name); w && (w->flags & 4u)) {
+        start_worker(*w);
+        status = (w->pid > 0) ? 0 : 4;
+        return w->pid;
+    }
     if (name.empty() || c.start_cmd.empty()) {
         status = 4;     // invalid_request
         return -1;
@@ -2757,12 +2796,13 @@ void Supervisor::emit_tree_stream() {
                     const std::string& name, uint32_t kind) {
         if (emit_.on_edge) emit_.on_edge(EdgeData{op, parent, name, kind});
     };
-    auto sup_state = [&](const std::string& name, uint32_t restart_count) {
+    auto sup_state = [&](const std::string& name, uint32_t restart_count, bool given_up = false) {
         if (!emit_.on_node_state) return;
         NodeStateData ns;
         ns.name          = name;
         ns.pid           = -1;
-        ns.state         = 2;  // running (a supervisor is "up" if walked)
+        ns.state         = given_up ? 0 : 2;  // running (a supervisor is "up" if walked)
+        ns.flags         = given_up ? 4u : 0u;
         ns.restart_count = restart_count;
         emit_.on_node_state(ns);
     };
@@ -2774,7 +2814,7 @@ void Supervisor::emit_tree_stream() {
     std::function<void(const SupervisorNode&, const std::string&)> walk =
         [&](const SupervisorNode& sup, const std::string& parent) {
             edge(/*ADD*/0, parent, sup.name, /*kind sup*/1);
-            sup_state(sup.name, sup.restart_count);  // cumulative, not window
+            sup_state(sup.name, sup.restart_count, sup.given_up);  // cumulative, not window
 
             for (const auto& c : sup.children) {
                 if (c->is_worker()) {

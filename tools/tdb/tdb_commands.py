@@ -28,6 +28,13 @@ from datetime import datetime
 _STATE = {0: "stopped", 2: "running", 3: "terminating"}
 
 
+def _state(row) -> str:
+    # NodeFlag GIVEN_UP: its group used up its restarts and stays stopped (on_limit).
+    if _g(row, "flags", 0) & 4 and _g(row, "state", 0) == 0:
+        return "given up"
+    return _STATE.get(_g(row, "state", 0), str(_g(row, "state")))
+
+
 def _g(obj, field, default=None):
     """Read a field from either a dict OR a protobuf message — the probe codec
     returns a shallow dict whose repeated-message values are protobuf objects."""
@@ -81,7 +88,7 @@ def _render_tree(rows) -> str:
             seen.add(id(r))
             kind = _KIND.get(_g(r, "kind"), "node")
             pid = _g(r, "pid", -1)
-            st = _STATE.get(_g(r, "state", 0), str(_g(r, "state")))
+            st = _state(r)
             tag = _g(r, "strategy") or _g(r, "start_cmd") or ""
             pidstr = f"pid={pid}" if pid and pid > 0 else ""
             out.append(f"{'  ' * depth}{_g(r, 'name')} [{kind}] {st} {pidstr}"
@@ -112,7 +119,7 @@ def _render_ps(rows) -> str:
     for w in workers:
         pid = _g(w, "pid", -1)
         pidstr = str(pid) if pid and pid > 0 else "—"
-        state = _STATE.get(_g(w, "state", 0), str(_g(w, "state")))
+        state = _state(w)
         out.append(
             f"{pidstr:>7} {'—':>7}  {_g(w, 'name', ''):<20.20} {state:<9} "
             f"{_g(w, 'cpu_pct', 0) / 100.0:>5.1f} {_fmt_kb(_g(w, 'rss_kb', 0)):>9} "
@@ -387,7 +394,7 @@ def _render_proc(ch) -> str:
     Reads the ChildState fields the supervisor now fills from its /proc sample
     (uptime_ms, cpu_pct hundredths-of-%, rss/shared/data/vsz kB, threads)."""
     kind = {1: "supervisor", 0: "process", 2: "node"}.get(_g(ch, "kind"), "node")
-    state = _STATE.get(_g(ch, "state", 0), str(_g(ch, "state")))
+    state = _state(ch)
     pid = _g(ch, "pid", -1)
     rows = [
         ("name",        _g(ch, "name")),

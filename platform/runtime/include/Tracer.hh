@@ -224,7 +224,7 @@ private:
 class Tracer {
 public:
     explicit Tracer(const char* node_name)
-        : name_(node_name),
+        : name_(node_name ? node_name : ""),
           start_tp_(std::chrono::steady_clock::now()) {}
 
     bool enabled() const noexcept {
@@ -364,7 +364,7 @@ public:
         // target's kNodeName); inbound/local events pass nullptr → "".
         std::string rec;
         rec.reserve(64 + payload_len);
-        pb_string(rec, 1, name_, name_ ? std::strlen(name_) : 0);
+        pb_string(rec, 1, name_.data(), name_.size());
         if (dst && dst[0])
             pb_string(rec, 2, dst, std::strlen(dst));
         if (msg_type_name)
@@ -389,7 +389,7 @@ public:
         TraceSubmitter::instance().submit(rec);
     }
 
-    const char* node_name() const noexcept { return name_; }
+    const char* node_name() const noexcept { return name_.c_str(); }
 
 private:
     // ── proto3 wire encoders (just the field types TraceRecord needs) ──
@@ -425,7 +425,9 @@ private:
         pb_len_delim(out, field, reinterpret_cast<const char*>(b), len);
     }
 
-    const char*                                    name_;
+    // A copy: a Tracer lives as long as the process, the caller's string may not (a node
+    // in a library that is unloaded).
+    std::string                                    name_;
     std::atomic<bool>                              enabled_{false};
     std::atomic<bool>                              reporting_{false};
     std::atomic<uint32_t>                          kind_mask_{0};  // 0 = all kinds (#403)

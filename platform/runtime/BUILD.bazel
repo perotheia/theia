@@ -203,6 +203,15 @@ cc_library(
     deps = [":runtime"],
 )
 
+# A process that does nothing but load node libraries, on commands from its standard input.
+# To try a library, and for tests: it is built before the library and knows nothing of it.
+cc_binary(
+    name = "node_host",
+    srcs = ["library/node_host.cc"],
+    copts = ["-Wall", "-Wextra", "-std=c++17"],
+    deps = [":node_library"],
+)
+
 # Test: one library, and the same one built against two other runtimes: GenServer with one
 # field more, which links and loads; and a function more, which this process does not export.
 [genrule(

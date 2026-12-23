@@ -5,7 +5,7 @@ Reproducible verification of the **whole user story**, exactly as a user runs it
 replaces hand-rerunning workspaces before a release.
 
 ```sh
-./ci/run.sh              # everything (s1..s5)
+./ci/run.sh              # everything (s1..s6)
 ./ci/run.sh s4 s5        # a subset
 NO_LIVE=1 ./ci/run.sh    # toolchain only (no TIPC / no sudo — e.g. a container)
 ```
@@ -19,6 +19,7 @@ NO_LIVE=1 ./ci/run.sh    # toolchain only (no TIPC / no sudo — e.g. a containe
 | s3 | ws-services | `--with-services` → full FC tree manifests + builds | service tree up under one supervisor (per/nm held: no etcd/caps in CI) |
 | s4 | pkg | `theia init --kind package` + sensor seed → package gen + tester gen → bazel | the scaffold's own robot probe; **params-alias regression** (both identity keys staged) |
 | s5 | pkg-consume | sensor + filter package repos consumed by a fresh ws as bazel modules; cross-package `connect` | **data flows** producer→consumer (`GetStats.received` grows) |
+| s6 | plugin | `theia init --kind plugin` and no edit → bazel; a library with a runtime of its own, or one that cannot be unloaded, does not build | a host built without it loads its library: event, call, unload, twice; the supervisor has one member less after each |
 
 Together the scenarios exercise every `theia init` kind/flag and every
 the gen-fc verbs a user touches (`gen-fc` per-composition, `gen-fc-lib`,

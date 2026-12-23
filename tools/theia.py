@@ -5021,6 +5021,8 @@ def cmd_init(args: list[str]) -> int:
         theia init --kind package --name <X>   # a reusable PACKAGE repo (node +
                                                # protocol + impl → src/{lib,impl}),
                                                # NOT a workspace — see _init_package
+        theia init --kind plugin --name <X> --id <N>   # a process and a node that another,
+                                               # running process loads — see _init_plugin
 
     --with-services bootstraps the workspace with the platform services: it links
     system/services and emits a rig built on the framework's ServicesSoftware, so
@@ -5091,8 +5093,8 @@ def cmd_init(args: list[str]) -> int:
             name = args[i + 1]
         elif a == "--kind" and i + 1 < len(args):
             kind = args[i + 1]
-    if kind not in ("ws", "package", "lib"):
-        print(f"theia init: --kind must be ws|package|lib (got {kind!r}).",
+    if kind not in ("ws", "package", "lib", "plugin"):
+        print(f"theia init: --kind must be ws|package|lib|plugin (got {kind!r}).",
               file=sys.stderr)
         return 2
     # --with-services: bootstrap with the ARA platform services (com/log/per/sm/
@@ -5115,6 +5117,8 @@ def cmd_init(args: list[str]) -> int:
         return _init_package(ws, theia_root, name, with_services)
     if kind == "lib":
         return _init_lib(ws, theia_root, name)
+    if kind == "plugin":
+        return _init_plugin(ws, theia_root, name, args)
 
     # --name drives the app's identity end-to-end: the SWP name, the source
     # package (system/<slug>, FQN system.<slug>), the manifest/rig target
@@ -5450,6 +5454,85 @@ def _default_pkg_tipc(name: str) -> str:
     if h in (0x0000, 0x0001):
         h += 2
     return f"0x{0xD0000001 | (h << 8):08X}"
+
+
+# The two role addresses of a plugin system: one TIPC type for the plugins' processes, one
+# for their loadable nodes; the instance is the plugin's id in both.
+_PLUGIN_NODE_TYPE = "0xD0500001"
+_PLUGIN_VIEW_TYPE = "0xD0500002"
+
+
+def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
+    """Scaffold the CWD as a PLUGIN (theia init --kind plugin --name radio --id 20): a
+    process of its own, <Name>Plugin, and a node, <Name>View, in a shared library that another
+    process loads while it runs and unloads again (runtime NodeLibrary.hh).
+
+        [--node-type 0x...] [--view-type 0x...]   the two role addresses of your system
+
+    Writes the model, the handlers and the build, then generates the rest, so that
+    `bazel build //apps/...` works with no edit. What it wrote is yours: run it again after a
+    change of the model, and only the generated part (lib/, main/, library/) is made anew."""
+    import re
+    opt = {a: args[i + 1] for i, a in enumerate(args[:-1]) if a.startswith("--")}
+    slug = _py_ident_safe(name)
+    Cls = "".join(p[:1].upper() + p[1:] for p in slug.split("_") if p)
+    first = not (ws / "system" / slug / "package.art").exists()
+    pid = opt.get("--id", "")
+    if first and not (pid.isdigit() and 0 < int(pid) < 0x7fff):
+        print("theia init: --kind plugin needs --id N, the plugin's number in its system "
+              "(1..32766): the TIPC instance of both its nodes.", file=sys.stderr)
+        return 2
+    types = (opt.get("--node-type", _PLUGIN_NODE_TYPE), opt.get("--view-type", _PLUGIN_VIEW_TYPE))
+    if not all(re.fullmatch(r"0x[0-9A-Fa-f]{8}", t) for t in types) or types[0].lower() == types[1].lower():
+        print("theia init: --node-type and --view-type are two different TIPC types, like "
+              f"{_PLUGIN_NODE_TYPE}.", file=sys.stderr)
+        return 2
+
+    sc = _Scaffold(ws)
+
+    def _sub(t: str) -> str:
+        for k, v in (("@NAME@", slug), ("@CLS@", Cls), ("@ID@", pid),
+                     ("@NTYPE@", types[0]), ("@VTYPE@", types[1])):
+            t = t.replace(k, v)
+        return t
+
+    sc.write(f"system/{slug}/package.art", _sub(_PLUGIN_PACKAGE_ART))
+    sc.write(f"system/{slug}/component.art", _sub(_PLUGIN_COMPONENT_ART))
+    lower, view = f"apps/{Cls}Plugin/impl/{Cls}Plugin", f"apps/{Cls}View/impl/{Cls}View"
+    sc.write(f"{lower}_state.hh", _sub(_PLUGIN_LOWER_STATE))
+    sc.write(f"{lower}_handlers.cc", _sub(_PLUGIN_LOWER_HANDLERS))
+    sc.write(f"{view}_state.hh", _sub(_PLUGIN_VIEW_STATE))
+    sc.write(f"{view}_handlers.cc", _sub(_PLUGIN_VIEW_HANDLERS))
+    sc.write("proto/BUILD.bazel", _sub(_PLUGIN_PROTO_AGG))
+    sc.write(f"proto/system/{slug}/BUILD.bazel",
+             _PKG_TESTER_PROTO_BUILD.replace("@NAME@_tester", slug)
+             .replace("package (the tester app)", "package"))
+    theia_rel = os.path.relpath(theia_root, ws)
+    sc.write(".theia", f"THEIA_ROOT={theia_rel}\nname={slug}\nkind=plugin\n")
+    sc.write("MODULE.bazel", _INIT_MODULE_BAZEL.replace("@MODNAME@", slug)
+                                               .replace("@THEIA_REL@", theia_rel))
+    sc.write(".bazelrc", _INIT_BAZELRC)
+    sc.sync_pin(".bazelversion", _read_or(theia_root / ".bazelversion", "9.1.0"))
+    sc.write("setup_local.sh", _INIT_SETUP_LOCAL.replace("@NAME@", slug))
+    sc.write("test/try_plugin.py", _sub(_PLUGIN_TRY))
+    sc.write(".gitignore", _sub(_PLUGIN_GITIGNORE))
+    sc.write("README.md", _sub(_PLUGIN_README))
+
+    # The generated part. gen-fc skips the impl files that are there.
+    art = f"system/{slug}/component.art"
+    for extra in (["--composition", f"{Cls}Plugin"],
+                  ["--composition", f"{Cls}View", "--library"]):
+        r = subprocess.run(["artheia", "gen-fc", art, "--out", "apps", "--proto-out", "proto",
+                            *extra], cwd=ws, stdout=subprocess.DEVNULL)
+        if r.returncode:
+            print(f"theia init: `artheia gen-fc {art} {' '.join(extra)}` failed", file=sys.stderr)
+            return r.returncode
+    print(f"theia init: plugin '{slug}' " + ("scaffolded" if first else "generated anew")
+          + f" against {theia_root}", file=sys.stderr)
+    for c in sc.created:
+        print(f"  + {c}", file=sys.stderr)
+    print(_sub(_PLUGIN_NEXT), file=sys.stderr)
+    return 0
 
 
 def _init_lib(ws: Path, theia_root: Path, name: str) -> int:
@@ -6479,6 +6562,317 @@ Scaffold complete. The whole toolchain runs UNMODIFIED:
 
 Edit system/@NAME@/package.art (your nodes + protocol) +
 src/impl/@CLS@Ctrl_handlers.cc (write-once, your bodies).
+'''
+
+
+# ── theia init --kind plugin templates ──────────────────────────────────────
+_PLUGIN_PACKAGE_ART = '''\
+// @NAME@ — a plugin: a process of its own (@CLS@Plugin) and a node that another process loads
+// from a library while it runs (@CLS@View). They reach each other by address alone: one TIPC
+// type for all plugins, one for all views, and the instance is the plugin's id in both.
+//
+// After a change here run `theia init --kind plugin --name @NAME@` again (README.md).
+
+package system.@NAME@
+
+message @CLS@Event     { uint32 seq }                       // the plugin tells
+message @CLS@StatusReq { }                                  // the view asks
+message @CLS@Status    { uint32 sent  uint32 listeners }
+
+interface senderReceiver @CLS@Events { data @CLS@Event event }
+interface clientServer   @CLS@Calls  { operation Status(in r: @CLS@StatusReq) returns @CLS@Status }
+
+node atomic @CLS@Plugin {
+    tipc type=@NTYPE@ instance=@ID@
+    requires_timers
+    reporting = true
+    ports {
+        sender events provides @CLS@Events
+        server calls  provides @CLS@Calls
+    }
+}
+
+node atomic @CLS@View {
+    tipc type=@VTYPE@ instance=@ID@
+    reporting = true
+    ports {
+        receiver events requires @CLS@Events
+        client   plugin requires @CLS@Calls
+    }
+}
+'''
+
+_PLUGIN_COMPONENT_ART = '''\
+package system.@NAME@
+
+composition @CLS@Plugin { prototype @CLS@Plugin @NAME@_plugin }    // a process
+composition @CLS@View   { prototype @CLS@View   @NAME@_view }      // a library (gen-fc --library)
+
+// Who talks to whom: gives the handlers their peers' addresses (lib/*_netgraph.hh). Not built.
+composition @CLS@Wiring {
+    prototype @CLS@Plugin process
+    prototype @CLS@View   view
+    connect view.plugin to process.calls
+}
+
+// What is deployed. The view is not: the process that loads it is another system's.
+cluster Applications { composition @CLS@Plugin @NAME@ }
+'''
+
+_PLUGIN_LOWER_STATE = '''\
+// State of @CLS@Plugin. WRITE-ONCE, yours.
+#pragma once
+#include <cstdint>
+
+namespace system_@NAME@ {
+
+struct @CLS@PluginState {
+    uint32_t sent = 0;
+};
+
+}  // namespace system_@NAME@
+'''
+
+_PLUGIN_LOWER_HANDLERS = '''\
+// The plugin's process. WRITE-ONCE, yours: the declarations are in lib/@CLS@Plugin.hh.
+#include "lib/@CLS@Plugin.hh"
+#include "TimerService.hh"
+
+#include <cstring>
+#include <string>
+
+namespace system_@NAME@ {
+
+void @CLS@Plugin::init(@CLS@PluginState&) {
+    // Who listens. A view that is loaded joins, one that is unloaded leaves, a process that
+    // dies is taken out by the supervisor.
+    pg_watch<@CLS@Event>([this] {
+        log().info("listeners: " + std::to_string(pg_members<@CLS@Event>().size()));
+    });
+    ::theia::runtime::post_info(*this, "tick");
+}
+
+void @CLS@Plugin::handle_info(const char* info, @CLS@PluginState& s) {
+    if (std::strcmp(info, "tick") != 0) return;
+    if (!pg_members<@CLS@Event>().empty()) {
+        @CLS@Event e{};
+        e.seq = ++s.sent;
+        broadcast_events_event(e);
+    }
+    ::theia::runtime::process_timers().send_after(500, *this, "tick");
+}
+
+@CLS@Status @CLS@Plugin::handle_call(const @CLS@StatusReq&, @CLS@PluginState& s) {
+    @CLS@Status r{};
+    r.sent = s.sent;
+    r.listeners = static_cast<uint32_t>(pg_members<@CLS@Event>().size());
+    return r;
+}
+
+}  // namespace system_@NAME@
+'''
+
+_PLUGIN_VIEW_STATE = '''\
+// State of @CLS@View. WRITE-ONCE, yours.
+#pragma once
+#include "lib/@CLS@View_netgraph.hh"
+
+#include <memory>
+
+namespace system_@NAME@ {
+
+struct @CLS@ViewState {
+    std::unique_ptr<netgraph::@CLS@PluginRef> plugin;    // set while connected
+};
+
+}  // namespace system_@NAME@
+'''
+
+_PLUGIN_VIEW_HANDLERS = '''\
+// The node that another process loads. WRITE-ONCE, yours: the declarations are in
+// lib/@CLS@View.hh, what happens at the load and the unload in @CLS@View_library.hh.
+#include "lib/@CLS@View.hh"
+
+#include <cstring>
+#include <string>
+
+namespace system_@NAME@ {
+
+namespace rt = ::theia::runtime;
+
+void @CLS@View::init(@CLS@ViewState&) {
+    pg_join<@CLS@Event>();
+}
+
+void @CLS@View::handle_cast(const @CLS@Event& e, @CLS@ViewState& s) {
+    if (!s.plugin) {
+        s.plugin = std::make_unique<netgraph::@CLS@PluginRef>();
+        if (!s.plugin->connect_instance(tipc_instance(), 1000)) { s.plugin.reset(); return; }
+        s.plugin->monitor(*this);
+    }
+    auto r = rt::call<@CLS@Status>(*s.plugin, @CLS@StatusReq{}, 0, 1000);
+    if (r.tag != rt::CallTag::Reply) return;
+    log().info("event " + std::to_string(e.seq) + "; the plugin says: sent " +
+               std::to_string(r.reply.sent) + ", listeners " + std::to_string(r.reply.listeners));
+}
+
+void @CLS@View::handle_info(const char* info, @CLS@ViewState& s) {
+    if (std::strncmp(info, "down:", 5) == 0) {      // the plugin's process went away
+        log().info("the plugin is gone");
+        s.plugin.reset();
+    }
+}
+
+}  // namespace system_@NAME@
+'''
+
+_PLUGIN_PROTO_AGG = '''\
+# //proto:platform_protos — this plugin's messages, for its process and for its library. Only
+# the runtime's headers: a library must not hold a runtime of its own.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "platform_protos",
+    srcs = ["//proto/system/@NAME@:@NAME@_pb_c"],
+    hdrs = ["//proto/system/@NAME@:@NAME@_pb_h"],
+    includes = ["."],
+    copts = ["-fPIC"],
+    deps = ["@pero_theia//platform/runtime:node_library_headers"],
+)
+'''
+
+_PLUGIN_TRY = '''\
+#!/usr/bin/env python3
+"""Try the plugin whole, in a network of its own: a supervisor with the plugin's process, and
+@pero_theia's node_host, which was built without it, loading and unloading its view.
+
+    bazel build //apps/... @pero_theia//platform/runtime:node_host \\\\
+                @pero_theia//platform/supervisor/main:supervisor
+    python3 test/try_plugin.py
+"""
+import json, os, re, shutil, signal, subprocess, sys, tempfile, time
+from pathlib import Path
+
+WS = Path(__file__).resolve().parents[1]
+BIN = WS / "bazel-bin"
+FWK = BIN / "external" / "pero_theia+" / "platform"
+ART = (WS / "system/@NAME@/package.art").read_text()
+VIEW_TYPE, ID = (int(x, 0) for x in re.search(
+    r"node atomic @CLS@View [{]\\s*tipc type=(\\w+) instance=(\\w+)", ART).groups())
+
+if os.environ.get("TRY_PLUGIN_NET") != "own":
+    os.environ["TRY_PLUGIN_NET"] = "own"
+    os.execvp("unshare", ["unshare", "-Urn", sys.executable, *sys.argv])
+
+tmp = Path(tempfile.mkdtemp(prefix="try-@NAME@."))
+(tmp / "executor.json").write_text(json.dumps(dict(
+    name="root", machine="m", strategy="one_for_one", max_restarts=3, max_seconds=5,
+    children=[dict(name="apps", strategy="one_for_one", max_restarts=3, max_seconds=5, children=[
+        dict(name="@NAME@", type="worker", restart="permanent", shutdown=1000,
+             start_cmd=[str(BIN / "apps/@CLS@Plugin/main/@NAME@")])])])))
+env = {k: v for k, v in os.environ.items() if not k.startswith("THEIA_")}
+env.update(THEIA_SUPERVISOR_MANIFEST=str(tmp / "executor.json"), THEIA_INSTALL_DIR=str(tmp),
+           THEIA_ROOT_DIR=str(tmp))
+sup_log, host_log = tmp / "supervisor.log", tmp / "host.log"
+sup = subprocess.Popen([str(FWK / "supervisor/main/supervisor")], env=env, cwd=tmp,
+                       stdout=open(sup_log, "w"), stderr=subprocess.STDOUT)
+host = subprocess.Popen([str(FWK / "runtime/node_host")], env=env, cwd=tmp, text=True, bufsize=1,
+                        stdin=subprocess.PIPE, stdout=open(host_log, "w"), stderr=subprocess.STDOUT)
+
+
+def expect(log, pattern, what, since=0, wait=10.0):
+    end = time.time() + wait
+    while time.time() < end:
+        m = re.search(pattern, log.read_text(errors="replace")[since:])
+        if m:
+            print("ok   -", what + ":", m.group(0))
+            return m
+        time.sleep(0.05)
+    sys.exit(f"FAIL - {what}: no /{pattern}/ in {log}\\n" + log.read_text(errors="replace")[-3000:])
+
+
+def published():
+    out = subprocess.run(["tipc", "nametable", "show"], capture_output=True, text=True).stdout
+    return sum(l.split()[:2] == [str(VIEW_TYPE), str(ID)] for l in out.splitlines())
+
+
+try:
+    expect(sup_log, r"@NAME@_plugin.*up", "the plugin's process runs")
+    for turn in (1, 2):
+        at, sat = len(host_log.read_text()), len(sup_log.read_text())
+        print(f"load {BIN / 'apps/@CLS@View/library/lib@CLS@View.so'} {ID}", file=host.stdin)
+        expect(host_log, rf"(?m)^loaded {ID}$", f"turn {turn}: loaded", at)
+        expect(host_log, r"event \\d+; the plugin says: sent \\d+, listeners 1", "an event, and a call answered", at)
+        assert published() == 1
+        time.sleep(4)                                     # longer than the supervisor's patience
+        at, sat = len(host_log.read_text()), len(sup_log.read_text())
+        print(f"unload {ID}", file=host.stdin)
+        expect(host_log, rf"(?m)^unloaded {ID} in \\d+ ms$", "unloaded", at)
+        expect(sup_log, r"listeners: 0", "the plugin sees it leave", sat)
+        assert published() == 0, "the view's address is still there"
+        lib = "lib@CLS@View.so"
+        assert lib not in Path(f"/proc/{host.pid}/maps").read_text(), f"{lib} is still in the process"
+        at = len(host_log.read_text())
+        time.sleep(4)
+        assert host.poll() is None and "event" not in host_log.read_text()[at:]
+        print("ok   - nothing of it is left, the process runs on")
+    host.stdin.close()
+    assert host.wait(5) == 0
+    sup.send_signal(signal.SIGTERM)
+    assert sup.wait(10) == 0
+    shutil.rmtree(tmp)
+    print("PASS")
+finally:
+    for p in (host, sup):
+        if p.poll() is None: p.kill()
+'''
+
+_PLUGIN_GITIGNORE = '''\
+# Generated: `theia init --kind plugin --name @NAME@` makes it anew.
+/apps/*/lib/
+/apps/*/main/
+/apps/*/library/
+/proto/system/@NAME@/*
+!/proto/system/@NAME@/BUILD.bazel
+/bazel-*
+MODULE.bazel.lock
+__pycache__/
+'''
+
+_PLUGIN_README = '''\
+# @NAME@ — a Theia plugin
+
+`@CLS@Plugin` is a process of its own. `@CLS@View` is a node in a shared library, which another
+process loads while it runs (`theia::runtime::NodeLibrary`) and unloads again.
+
+| File | |
+|---|---|
+| `system/@NAME@/*.art` | the model: messages, the two nodes, their addresses |
+| `apps/*/impl/` | yours: handlers, state, `@CLS@View_library.hh` (what happens at the load and the unload), and the build of your own sources and dependencies |
+| `apps/*/lib`, `main`, `library` | generated |
+
+```sh
+source setup_local.sh
+theia init --kind plugin --name @NAME@      # after a change of the model, or a fresh clone
+bazel build //apps/...                      # apps/@CLS@View/library/lib@CLS@View.so and the process
+bazel build @pero_theia//platform/runtime:node_host @pero_theia//platform/supervisor/main:supervisor
+python3 test/try_plugin.py                  # both, a supervisor and a host, in a network of their own
+```
+
+**The library fits one build of Theia's runtime only.** A process with another refuses it and
+names both ids, so build it anew with every update of Theia. What else it shares with the
+process (Qt, a common library) goes into `THEIA_CONSUMER_ID` in `@CLS@View_library.hh`.
+
+Dependencies of the library must not link `//platform/runtime:runtime`, only
+`:node_library_headers`, and need `-fno-gnu-unique`. The build checks both.
+'''
+
+_PLUGIN_NEXT = '''
+Next:
+  bazel build //apps/...      # the process and lib@CLS@View.so, with no edit
+  README.md                   # how to try both; your files are in apps/*/impl/
 '''
 
 

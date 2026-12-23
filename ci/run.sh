@@ -26,6 +26,10 @@
 #   s5  pkg-consume  sensor + filter packages consumed by a fresh workspace via
 #                    bazel-module overrides; cross-package connect; live: data
 #                    FLOWS producer → consumer (GetStats.received grows)
+#   s6  plugin       init --kind plugin → build with no edit → live: a process that
+#                    was built without it loads its library, one event, one call,
+#                    unload, twice; and the build refuses a library that would
+#                    hold a runtime of its own or could never be unloaded
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -304,6 +308,37 @@ PY
     echo "s5 PASS"
 }
 
+# ── s6: a plugin — a process and a node that a running process loads ─────────
+s6() {
+    local ws="$WORK/s6-plugin"; fresh_ws "$ws"; cd "$ws"
+    log "s6: theia init --kind plugin, and nothing else"
+    $THEIA init --kind plugin --name radio --id 20 >/dev/null 2>&1 || fail "init --kind plugin"
+    log "s6: build the host and the supervisor first, then the plugin"
+    quiet "s6 host" bazel build @pero_theia//platform/runtime:node_host \
+        @pero_theia//platform/supervisor/main:supervisor || return 1
+    quiet "s6 build" bazel build //apps/... || return 1
+
+    if live_ok; then
+        log "s6: live — load, event, call, unload, twice (in a network of its own)"
+        python3 test/try_plugin.py || fail "s6 try_plugin"
+    fi
+
+    log "s6: negative — a library with a runtime of its own does not build"
+    local b="$ws/apps/RadioView/impl/BUILD.bazel"; cp "$b" "$WORK/s6.BUILD"
+    sed -i 's|runtime:node_library_headers|runtime:runtime|' "$b"
+    if bazel build //apps/RadioView/... >"$WORK/s6-neg.log" 2>&1; then fail "it built"; fi
+    grep -q "RadioView: a dependency links //platform/runtime:runtime" "$WORK/s6-neg.log" \
+        || fail "it failed for another reason ($WORK/s6-neg.log)"
+    log "s6: negative — nor one that could never be unloaded"
+    cp "$WORK/s6.BUILD" "$b"
+    sed -i 's|.*fno-gnu-unique.*||' "$b"
+    if bazel build //apps/RadioView/... >"$WORK/s6-neg.log" 2>&1; then fail "it built"; fi
+    grep -q "RadioView: could never be unloaded" "$WORK/s6-neg.log" \
+        || fail "it failed for another reason ($WORK/s6-neg.log)"
+    cp "$WORK/s6.BUILD" "$b"
+    echo "s6 PASS"
+}
+
 # ── preflight: sweep leftovers from previous harness runs ───────────────────
 # A crashed/interrupted run can orphan a supervisor (argv "./supervisor", cwd in
 # ci/.work) that keeps 0x80020001 bound and blocks every later start (the
@@ -324,7 +359,7 @@ preflight() {
 
 # ── main ────────────────────────────────────────────────────────────────────
 SCENARIOS=("$@")
-[ ${#SCENARIOS[@]} -eq 0 ] && SCENARIOS=(s1 s2 s3 s4 s5)
+[ ${#SCENARIOS[@]} -eq 0 ] && SCENARIOS=(s1 s2 s3 s4 s5 s6)
 mkdir -p "$WORK"
 preflight
 RESULT=0

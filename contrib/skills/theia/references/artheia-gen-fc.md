@@ -119,6 +119,21 @@ When you add a field/node to a spec, regenerate, then build to confirm:
 bazel build --config=linux //services/<fc>/main:<fc>
 ```
 
+## `--composition X --library`: a node that a running process loads
+
+`artheia gen-fc <component.art> --composition X --library` emits `library/` in place of
+`main/`: the one node of X (a `node atomic` without a statem) as `libX.so`, target
+`//apps/X/library:X`. A process loads it with `theia::runtime::NodeLibrary::open()` and
+unloads it by destroying the object. `impl/<Node>_library.hh` (write-once) has the two hooks
+and `THEIA_CONSUMER_ID`. The library holds no runtime; it uses the one of the process, which
+therefore links `//platform/runtime:node_library`, and it is refused unless both were built
+from the same runtime headers and compiler. `theia init --kind plugin` writes a whole pair.
+
+The process needs a heartbeat of its own (any generated main with a reporting node has one):
+the supervisor watches a process that joined a group by its pid, and an unloaded node beats no
+more. A host that is not built by Bazel: `tools/check_node_host.sh` has the link line and
+checks the result.
+
 ## `gen-fc-lib`: the reusable-unit (no-main) mode
 
 `gen-fc` builds a runnable daemon (lib + **main** + impl). `gen-fc-lib`

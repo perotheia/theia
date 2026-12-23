@@ -37,6 +37,11 @@ public:
     // runtime, or when `consumer_id` is given and is not the library's.
     //
     // open() and the destructor are not for the mux's thread nor for a node's own.
+    //
+    // The process needs a TipcMux that runs, and a HeartbeatPublisher of its own (a generated
+    // main with a reporting node has both). The supervisor watches a process that has joined a
+    // group by its pid, and an unloaded node beats no more: without a beat of its own the
+    // process would be stopped 3 s later.
     static std::unique_ptr<NodeLibrary> open(const std::string& path, uint32_t instance,
                                              void* host, const std::string& consumer_id,
                                              std::string& why);

@@ -171,6 +171,10 @@ imports and links. `theia init` has two kinds:
   system that a plugin imports (what plugins tell and ask the processes they serve, and those
   processes' nodes). The plugin's process gets a port for each interface and the address of each
   node that serves one; `.theia` remembers the files and every run reads them anew.
+  `--template DIR`: what else every plugin of the system has (a manifest, a packaging file, a
+  test); each file is written once to the same place, with `@NAME@`, `@PACKAGE@`, `@CLS@`, `@ID@`
+  and your own `--set KEY=VALUE` filled in, before the scaffold's own file of that name. A file
+  may end in `.tmpl`, so that a `BUILD.bazel` or `.gitignore` does nothing where it waits.
 - `theia init --kind package --name <X>` — a **package** repo.
 
 A package repo holds **TWO `.art` packages in TWO dirs**, modelling the

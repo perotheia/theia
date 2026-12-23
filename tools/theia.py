@@ -4965,16 +4965,17 @@ class _Scaffold:
         self.ws = ws
         self.created: list[str] = []
 
-    def write(self, rel: str, content: str) -> None:
+    def write(self, rel: str, content: "str | bytes") -> bool:
         """Write `content` to `<ws>/<rel>` — never overwriting an existing file
-        (user source is sacred)."""
+        (user source is sacred). True when it was written."""
         p = self.ws / rel
         if p.exists():
             print(f"theia init: keep existing {rel}", file=sys.stderr)
-            return
+            return False
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content)
+        p.write_bytes(content.encode() if isinstance(content, str) else content)
         self.created.append(rel)
+        return True
 
     def link(self, rel: str, target: Path) -> None:
         """Relative symlink `<ws>/<rel>` → target (kept relative so the workspace
@@ -5524,6 +5525,44 @@ def _plugin_shared(sources: "list[Path]", ws: Path, slug: str, Cls: str):
                        "(`shared=` in `.theia`) |\n" for f, _ in files))
 
 
+def _plugin_template(folder: Path, ws: Path, sub, values: "dict[str, str]"):
+    """What the --template folder writes: [(path in ws, bytes, executable)]. ValueError when a
+    file has a placeholder without a value, or a place that is not its own."""
+    import re
+    if not folder.is_dir():
+        raise ValueError(f"no such folder: {folder}")
+
+    def fill(text: str, src: Path) -> str:
+        text = sub(text)
+        for k, v in values.items():
+            text = text.replace(f"@{k}@", v)
+        left = sorted(set(re.findall(r"@([A-Z][A-Z0-9_]*)@", text)))
+        if left:
+            raise ValueError(f"{src}: no value for @{left[0]}@; give --set {left[0]}=...")
+        return text
+
+    out = {}
+    for src in sorted(folder.rglob("*")):
+        if not src.is_file() or "__pycache__" in src.parts:
+            continue
+        rel = fill(str(src.relative_to(folder)), src)
+        # So that a BUILD file or a .gitignore does nothing in the folder it waits in.
+        rel = os.path.normpath(rel[:-len(".tmpl")] if rel.endswith(".tmpl") else rel)
+        if rel == ".theia" or rel.startswith("..") or os.path.isabs(rel):
+            raise ValueError(f"{src} would be written to {rel}")
+        if rel in out:
+            raise ValueError(f"{src}: a second file for {rel}")
+        data = src.read_bytes()
+        try:
+            data = fill(data.decode(), src).encode()
+        except UnicodeDecodeError:
+            pass                                    # a picture, a sound: as it is
+        out[rel] = (data, bool(src.stat().st_mode & 0o100))
+    if not out:
+        raise ValueError(f"{folder} is empty")
+    return [(rel, *what) for rel, what in out.items()]
+
+
 def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
     """Scaffold the CWD as a PLUGIN (theia init --kind plugin --name radio --id 20): a
     process of its own, <Name>Plugin, and a node, <Name>View, in a shared library that another
@@ -5537,6 +5576,14 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
                               sender port for each senderReceiver interface, and the address of
                               each node that serves one of them. The files stay where they are:
                               .theia remembers them, and every run reads them anew.
+        [--template DIR]      what else every plugin of your system has: each file in DIR is
+                              written to the same place in the plugin, unless a file is there.
+                              It comes before the scaffold's own file of that name. In paths and
+                              texts these are filled in: @NAME@ (my_radio), @PACKAGE@ (my-radio),
+                              @CLS@ (MyRadio), @ID@, @NTYPE@, @VTYPE@ (the role addresses). An
+                              ending .tmpl is dropped.
+        [--set KEY=VALUE]...  a placeholder of your own, @KEY@; or another @PACKAGE@
+                              .theia remembers both options.
 
     Writes the model, the handlers and the build, then generates the rest, so that
     `bazel build //apps/...` works with no edit. What it wrote is yours: run it again after a
@@ -5574,6 +5621,32 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
             print(f"theia init: --shared: {e}", file=sys.stderr)
             return 2
 
+    # The template, and what its placeholders stand for.
+    recorded = marker.read_text().splitlines() if marker.is_file() else []
+    for flag in ("--template", "--set"):
+        if args[-1:] == [flag]:
+            print(f"theia init: {flag} needs a value", file=sys.stderr)
+            return 2
+    told = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--set"]
+    bad = [t for t in told if not re.fullmatch(r"[A-Z][A-Z0-9_]*=[^\n]*", t)
+           or t.split("=")[0] in ("NAME", "CLS", "ID", "NTYPE", "VTYPE")]
+    if bad:
+        print(f"theia init: --set {bad[0]}: KEY=VALUE, with a KEY in capitals that is not one of "
+              "the scaffold's own", file=sys.stderr)
+        return 2
+    values = {"PACKAGE": slug.replace("_", "-")}
+    kept_values = dict(t.split("=", 1) for t in
+                       [l[len("set="):] for l in recorded if l.startswith("set=")] + told)
+    values.update(kept_values)
+    template = os.path.relpath(cwd / opt["--template"], ws) if "--template" in opt else next(
+        (l[len("template="):] for l in recorded if l.startswith("template=")), "")
+    if not first:       # the model says who the plugin is
+        text = (ws / "system" / slug / "package.art").read_text()
+        said = [re.search(rf"node\s+atomic\s+{Cls}{role}\b.*?type\s*=\s*(\w+)\s+instance\s*=\s*(\d+)",
+                          text, re.S) for role in ("Plugin", "View")]
+        if all(said):
+            pid, types = said[0].group(2), tuple(m.group(1) for m in said)
+
     sc = _Scaffold(ws)
 
     def _sub(t: str) -> str:
@@ -5586,6 +5659,17 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
                      ("@SHARED_README@", shared.readme if shared else "")):
             t = t.replace(k, v)
         return t
+
+    extra_files = []
+    if template and "--template" not in opt and not (ws / template).is_dir():
+        # Everything it wrote is the plugin's own by now.
+        print(f"theia init: the template {template} is not here; go on without it", file=sys.stderr)
+    elif template:
+        try:
+            extra_files = _plugin_template(ws / template, ws, _sub, values)
+        except ValueError as e:
+            print(f"theia init: --template: {e}", file=sys.stderr)
+            return 2
 
     if shared:
         for f, data in shared.files:
@@ -5600,6 +5684,9 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
                   f"in node {Cls}Plugin's ports:{shared.ports}"
                   + (f"\nin component.art, composition {Cls}Wiring:{shared.wiring}" if shared.wiring else "")
                   + f"\nand in .gitignore:\n{shared.ignore}", file=sys.stderr)
+    for rel, data, executable in extra_files:
+        if sc.write(rel, data) and executable:
+            (ws / rel).chmod(0o755)
     sc.write(f"system/{slug}/package.art", _sub(_PLUGIN_PACKAGE_ART))
     sc.write(f"system/{slug}/component.art", _sub(_PLUGIN_COMPONENT_ART))
     lower, view = f"apps/{Cls}Plugin/impl/{Cls}Plugin", f"apps/{Cls}View/impl/{Cls}View"
@@ -5612,8 +5699,9 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
     sc.write(f"proto/system/{slug}/BUILD.bazel", "# AUTO-GENERATED by `artheia gen-fc`\n")
     theia_rel = os.path.relpath(theia_root, ws)
     sc.write(".theia", f"THEIA_ROOT={theia_rel}\nname={slug}\nkind=plugin\n")
-    kept = [l for l in marker.read_text().splitlines() if not l.startswith("shared=")]
-    now = "\n".join(kept + [f"shared={g}" for g in given]) + "\n"
+    kept = [l for l in marker.read_text().splitlines() if not l.startswith(("shared=", "template=", "set="))]
+    now = "\n".join(kept + [f"shared={g}" for g in given] + [f"template={template}"] * bool(template)
+                    + [f"set={k}={v}" for k, v in kept_values.items()]) + "\n"
     if now != marker.read_text():
         marker.write_text(now)
     sc.write("MODULE.bazel", _INIT_MODULE_BAZEL.replace("@MODNAME@", slug)

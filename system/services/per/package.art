@@ -55,7 +55,8 @@ import system.services.phm.*
 message ConfigSnapshot {
     bytes  config [max_size:4096]           // serialized <Node>Config (binary proto)
     string digest           // schema digest the bytes are encoded under
-    uint64 mod_rev          // etcd revision (for CAS / staleness checks)
+    uint64 mod_rev          // etcd revision (for CAS / staleness checks); 0 = never written
+    uint32 status           // 0 = answered; 4 = store unavailable, the rest says nothing
 }
 
 // Get the current config for a node. `target_node` is the config owner (the
@@ -96,7 +97,7 @@ message WatchConfigReq {
 
 // Generic ack/error for the write + control ops.
 message PerReply {
-    uint32 status           // 0 = ok; non-zero = error class
+    uint32 status           // 0 = ok; 1 = CAS conflict; 2 = invalid; 3 = not ready; 4 = store unavailable
     string message [max_size:160]          // human-readable detail / reason
     uint64 mod_rev          // resulting etcd revision (on Put)
 }
@@ -153,7 +154,10 @@ message PerStoreRow {
     string digest           // schema digest the bytes are encoded under
     bytes  config [max_size:2048]           // serialized <Node>Config (binary proto bytes)
 }
-message PerStoreSnapshot   { repeated PerStoreRow rows }
+message PerStoreSnapshot {
+    repeated PerStoreRow rows
+    uint32 status           // 0 = answered; 4 = store unavailable, rows say nothing
+}
 
 interface clientServer PerManagerIf {
     operation RegisterSchema(in r: RegisterSchemaReq) returns PerReply

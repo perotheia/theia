@@ -8,6 +8,7 @@ message ConfigSnapshot {
     bytes config = 1;
     string digest = 2;
     uint64 mod_rev = 3;
+    uint32 status = 4;
 }
 
 message GetConfigReq {
@@ -80,5 +81,6 @@ message PerStoreRow {
 
 message PerStoreSnapshot {
     repeated PerStoreRow rows = 1;
+    uint32 status = 2;
 }
 

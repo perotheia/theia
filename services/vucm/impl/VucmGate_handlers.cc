@@ -244,6 +244,7 @@ int read_board_marker(const std::string& board, std::string* out_campaign = null
     auto result = ::theia::runtime::call<system_services_per_ConfigSnapshot>(
         link.ref, req, 0, 3000);
     if (result.tag != ::theia::runtime::CallTag::Reply) return -1;
+    if (result.reply.status != 0) return -1;       // the store did not answer
     if (result.reply.config.size == 0) return 0;   // no marker == NONE
 
     system_services_ucm_UcmActivation a = system_services_ucm_UcmActivation_init_zero;

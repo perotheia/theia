@@ -204,6 +204,9 @@ void schedule_push(PerClient& self,
 }  // namespace
 
 
+// PerReply / ConfigSnapshot status: the store did not answer (1 = CAS conflict).
+constexpr uint32_t kUnavailable = 4;
+
 void PerClient::init(PerClientState& s) {
     // Read static params at boot (deployment knobs from the per-FC config JSON).
     auto cfg = ::theia::runtime::get_config().node(kNodeName);
@@ -249,8 +252,8 @@ void PerClient::init(PerClientState& s) {
                 self->enqueue([self, endpoint, up](::theia::runtime::GenServerBase*) {
                     if (up) self->log().info("etcd @ " + endpoint + ": connected");
                     else    self->log().warn("etcd @ " + endpoint + ": not answering, "
-                                             "retrying; configs read as absent and "
-                                             "writes fail until it does");
+                                             "retrying; reads and writes are "
+                                             "refused as unavailable until it does");
                     report_backend_health(*self, up,
                         (up ? "etcd @ " : "etcd not answering @ ") + endpoint);
                 });
@@ -277,6 +280,12 @@ ConfigSnapshot PerClient::handle_call(
         PerClientState& s) {
     ConfigSnapshot rep{};
     StoreValue cur = s.store->get(req.target_node);
+    if (!cur.available) {
+        rep.status = kUnavailable;
+        this->log().warn(std::string("GetConfig ") + req.target_node +
+                         " -> store unavailable");
+        return rep;
+    }
     if (!cur.found) {
         // Missing key: empty snapshot (mod_rev 0 = "not present"). Get returns
         // the snapshot shape, so emptiness signals absence.
@@ -325,6 +334,13 @@ PerReply PerClient::handle_call(
     const int64_t new_rev = s.store->put(
         req.target_node, config, req.digest,
         static_cast<int64_t>(req.expect_rev));
+    if (new_rev == Store::kUnavailable) {
+        rep.status = kUnavailable;
+        set_str(rep.message, "store unavailable, not written");
+        this->log().warn(std::string("PutConfig ") + req.target_node +
+                         " -> store unavailable");
+        return rep;
+    }
     if (new_rev == 0) {
         // CAS conflict (expect_rev didn't match the store's current rev).
         rep.status = 1;
@@ -403,6 +419,11 @@ PerReply PerClient::handle_call(
     // the etcd watch (which only fires on future changes), so it runs for both
     // store backends.
     StoreValue cur = s.store->get(req.target_node);
+    if (!cur.available) {
+        // The watch stays armed, but this subscriber did not get the current value.
+        rep.status = kUnavailable;
+        set_str(rep.message, "watch armed, store unavailable: no current value, call again");
+    }
     if (cur.found) {
         // Initial sync to THIS subscriber's instance: the key's instance
         // (<component>/<instance>) wins, else the declared subscriber_instance.

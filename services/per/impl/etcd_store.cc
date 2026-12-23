@@ -61,7 +61,10 @@ public:
     StoreValue get(const std::string& node) override {
         StoreValue out;
         auto resp = client_.get(key_for(node));
-        if (!resp.is_ok()) return out;          // not found / error -> empty
+        if (!resp.is_ok()) {
+            out.available = resp.error_code() == etcdv3::ERROR_KEY_NOT_FOUND;
+            return out;
+        }
         out.found = true;
         unpack(resp.value().as_string(), out.digest, out.config);
         out.mod_rev = resp.value().modified_index();
@@ -78,11 +81,14 @@ public:
         if (expect_rev != 0) {
             // CAS: only write if the current mod revision matches expect_rev.
             auto resp = client_.modify_if(k, v, expect_rev);
-            if (!resp.is_ok()) return 0;        // CAS conflict
+            if (!resp.is_ok())
+                return resp.error_code() == etcdv3::ERROR_COMPARE_FAILED ||
+                       resp.error_code() == etcdv3::ERROR_KEY_NOT_FOUND
+                           ? 0 : kUnavailable;
             return resp.index();
         }
         auto resp = client_.put(k, v);
-        if (!resp.is_ok()) return 0;
+        if (!resp.is_ok()) return kUnavailable;
         return resp.index();
     }
 
@@ -110,10 +116,8 @@ public:
 
     bool is_watched() const override { return watching_; }
 
-    std::vector<std::pair<std::string, StoreValue>> scan() override {
-        std::vector<std::pair<std::string, StoreValue>> out;
-        (void)list(out);
-        return out;
+    bool scan(std::vector<std::pair<std::string, StoreValue>>& out) override {
+        return list(out);
     }
 
 private:

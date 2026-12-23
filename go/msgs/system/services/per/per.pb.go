@@ -28,6 +28,7 @@ type ConfigSnapshot struct {
 	Config        []byte                 `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
 	Digest        string                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
 	ModRev        uint64                 `protobuf:"varint,3,opt,name=mod_rev,json=modRev,proto3" json:"mod_rev,omitempty"`
+	Status        uint32                 `protobuf:"varint,4,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -79,6 +80,13 @@ func (x *ConfigSnapshot) GetDigest() string {
 func (x *ConfigSnapshot) GetModRev() uint64 {
 	if x != nil {
 		return x.ModRev
+	}
+	return 0
+}
+
+func (x *ConfigSnapshot) GetStatus() uint32 {
+	if x != nil {
+		return x.Status
 	}
 	return 0
 }
@@ -786,6 +794,7 @@ func (x *PerStoreRow) GetConfig() []byte {
 type PerStoreSnapshot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Rows          []*PerStoreRow         `protobuf:"bytes,1,rep,name=rows,proto3" json:"rows,omitempty"`
+	Status        uint32                 `protobuf:"varint,2,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -827,15 +836,23 @@ func (x *PerStoreSnapshot) GetRows() []*PerStoreRow {
 	return nil
 }
 
+func (x *PerStoreSnapshot) GetStatus() uint32 {
+	if x != nil {
+		return x.Status
+	}
+	return 0
+}
+
 var File_system_services_per_per_proto protoreflect.FileDescriptor
 
 const file_system_services_per_per_proto_rawDesc = "" +
 	"\n" +
-	"\x1dsystem/services/per/per.proto\x12\x13system_services_per\"Y\n" +
+	"\x1dsystem/services/per/per.proto\x12\x13system_services_per\"q\n" +
 	"\x0eConfigSnapshot\x12\x16\n" +
 	"\x06config\x18\x01 \x01(\fR\x06config\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x17\n" +
-	"\amod_rev\x18\x03 \x01(\x04R\x06modRev\"P\n" +
+	"\amod_rev\x18\x03 \x01(\x04R\x06modRev\x12\x16\n" +
+	"\x06status\x18\x04 \x01(\rR\x06status\"P\n" +
 	"\fGetConfigReq\x12\x1f\n" +
 	"\vtarget_node\x18\x01 \x01(\tR\n" +
 	"targetNode\x12\x1f\n" +
@@ -892,9 +909,10 @@ const file_system_services_per_per_proto_rawDesc = "" +
 	"\vconfig_type\x18\x01 \x01(\tR\n" +
 	"configType\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x16\n" +
-	"\x06config\x18\x03 \x01(\fR\x06config\"H\n" +
+	"\x06config\x18\x03 \x01(\fR\x06config\"`\n" +
 	"\x10PerStoreSnapshot\x124\n" +
-	"\x04rows\x18\x01 \x03(\v2 .system_services_per.PerStoreRowR\x04rowsb\x06proto3"
+	"\x04rows\x18\x01 \x03(\v2 .system_services_per.PerStoreRowR\x04rows\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\rR\x06statusb\x06proto3"
 
 var (
 	file_system_services_per_per_proto_rawDescOnce sync.Once

@@ -159,6 +159,52 @@ void TipcMux::unwatch_reply_fd(int fd) {
     ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, nullptr);
 }
 
+Unbound::~Unbound() {
+    for (int fd : callers) ::close(fd);
+}
+
+Unbound TipcMux::unbind(NodeBinding* b) {
+    if (std::this_thread::get_id() == thread_.get_id()) {
+        process_logger().error("[TipcMux] unbind() on the mux's own thread refused: it would "
+                               "wait for itself");
+        return {};
+    }
+    UnbindReq req{b, {}};
+    auto done = req.done.get_future();
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        unbinds_.push_back(&req);
+    }
+    if (running_.load()) ::eventfd_write(wake_fd_, 1);
+    else serve_unbinds_();      // stop() serves what was queued before it, so none is lost
+    return done.get();
+}
+
+void TipcMux::serve_unbinds_() {
+    std::lock_guard<std::mutex> lk(mu_);
+    for (UnbindReq* u : unbinds_) {
+        Unbound out;
+        auto it = bindings_.begin();
+        while (it != bindings_.end() && it->get() != u->b) ++it;
+        if (it != bindings_.end()) {
+            out.binding = std::move(*it);
+            bindings_.erase(it);
+            ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, u->b->listen_fd, nullptr);
+            listen_fd_to_binding_.erase(u->b->listen_fd);
+            ::close(u->b->listen_fd);
+            u->b->listen_fd = -1;
+            for (auto c = client_fd_to_binding_.begin(); c != client_fd_to_binding_.end();) {
+                if (c->second != u->b) { ++c; continue; }
+                ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, c->first, nullptr);
+                out.callers.push_back(c->first);
+                c = client_fd_to_binding_.erase(c);
+            }
+        }
+        u->done.set_value(std::move(out));
+    }
+    unbinds_.clear();
+}
+
 void TipcMux::start() {
     if (running_.exchange(true)) return;
     thread_ = std::thread([this]{ this->loop_(); });
@@ -171,12 +217,14 @@ void TipcMux::stop() {
     if (thread_.joinable()) thread_.join();
     eventfd_t n;
     if (wake_fd_ >= 0) ::eventfd_read(wake_fd_, &n);   // so a later start() runs normally
+    serve_unbinds_();
 }
 
 void TipcMux::loop_() {
     struct epoll_event events[kMaxEvents];
     uint8_t buf[kRecvBuf];
     while (running_.load()) {
+        serve_unbinds_();       // between two batches: no event of a gone binding is left over
         int nev = ::epoll_wait(epoll_fd_, events, kMaxEvents, 100);
         if (nev < 0) {
             if (errno == EINTR) continue;
@@ -185,6 +233,11 @@ void TipcMux::loop_() {
         }
         for (int i = 0; i < nev; ++i) {
             int fd = events[i].data.fd;
+            if (fd == wake_fd_) {
+                eventfd_t n;
+                ::eventfd_read(wake_fd_, &n);
+                continue;
+            }
 
             // Inbound: new connection on a listen fd.
             NodeBinding* listener = nullptr;

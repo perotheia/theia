@@ -59,7 +59,7 @@ class TimerService;
 // is set.
 struct TimerEntry {
     std::chrono::steady_clock::time_point deadline;
-    GenServerBase*  dest{nullptr};
+    GenServerBase*  dest{nullptr};     // send_after: the receiver; an action: its owner, or nullptr
     std::string     msg;
     std::function<void()> action;
     enum class State { Pending, Firing, Done, Cancelled };
@@ -100,7 +100,13 @@ public:
     // non-blocking; long work belongs in a target gen_server). Used by
     // send_request_with_timeout for the timeout race without spawning
     // a dedicated thread per call.
-    TimerRef send_after_lambda(int delay_ms, std::function<void()> action);
+    // `owner`: the node the action belongs to, so that cancel_all(owner) finds it.
+    TimerRef send_after_lambda(int delay_ms, std::function<void()> action,
+                               GenServerBase* owner = nullptr);
+
+    // Before a node is deleted in a running process: drop every timer of it and wait for one
+    // that is firing. Afterwards this service holds nothing of the node, its code included.
+    void cancel_all(const GenServerBase& node);
 
     // Strict cancel. Returns:
     //   * remaining ms (>= 0) if the timer was still pending,
@@ -125,6 +131,7 @@ private:
     std::atomic<uint64_t>   next_seq_{1};
     std::mutex              mu_;
     std::condition_variable cv_;
+    std::shared_ptr<TimerEntry> firing_;   // under mu_
     std::priority_queue<
         std::shared_ptr<TimerEntry>,
         std::vector<std::shared_ptr<TimerEntry>>,
@@ -264,6 +271,7 @@ void send_request_with_timeout(Server& server,
 // when any node `requires_timers`.
 void           set_process_timers(TimerService* timers) noexcept;
 TimerService&  process_timers() noexcept;
+TimerService*  process_timers_if_set() noexcept;   // nullptr when no timer service was published
 
 }  // namespace runtime
 }  // namespace theia

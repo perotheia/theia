@@ -122,6 +122,11 @@ RequestId<Reply, Act> send_request(
 // Derived class is reached via a virtual hook (run_handler) because
 // the mailbox lambdas need to invoke methods that live on Derived,
 // which the base doesn't know about.
+class GenServerBase;
+// The node whose thread this is, nullptr on any other thread. Set by the node's loop. Kept in
+// the runtime (GenServer.cc), so a node from a library and its process see the same one.
+GenServerBase*& this_node() noexcept;
+
 class GenServerBase : public theia::runtime::NodeLogger {
 public:
     using MailboxFn = std::function<void(GenServerBase*)>;
@@ -162,6 +167,19 @@ public:
         // Block until the loop signals (post-terminate).
         done_fut.wait();
         if (thread_.joinable()) thread_.join();
+    }
+
+    // stop() for a node that may be waiting for a peer that never answers: from `grace_ms` on,
+    // every wait of this node (call, connect) ends as a timeout, so what is queued and
+    // terminate() still run, but without waiting for anyone. Bounds the waiting, not a handler
+    // that computes; one that retries for ever must look at stopping().
+    void stop_within(int grace_ms, std::string reason = "normal") {
+        stop_at_ms_.store(now_ms_() + grace_ms);
+        stop(std::move(reason));
+    }
+    bool stopping() const noexcept {
+        const int64_t t = stop_at_ms_.load();
+        return t != 0 && now_ms_() >= t;
     }
 
     // Enqueue a typed lambda. The lambda knows the message type at
@@ -283,7 +301,13 @@ protected:
     virtual void dispatch_init_() {}
 
 private:
+    static int64_t now_ms_() noexcept {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
     void loop_() {
+        this_node() = this;
         // OTP init/1: post-construction startup hook, on the node thread,
         // before the first message. A node bootstraps its work loop here
         // (e.g. post_info(*this, ...)) — the items it enqueues land in the
@@ -332,6 +356,7 @@ private:
     };
 
     std::atomic<bool>      running_{false};
+    std::atomic<int64_t>   stop_at_ms_{0};    // stop_within(): no wait goes beyond this
     std::thread            thread_;
     mutable std::mutex     mu_;               // mutable: const conflated_drops()
     std::condition_variable cv_;
@@ -374,6 +399,26 @@ private:
     // This node's own resolved TIPC instance (set once by main pre-start).
     uint32_t                             tipc_instance_ = 0;
 };
+
+// How long a node's thread may be out of reach of stop_within() while it waits.
+constexpr int kWaitSliceMs = 50;
+
+// Wait for a reply. On a node's thread in slices, so that stop_within() ends the wait; a reply
+// wakes it at once either way.
+template <typename T>
+std::future_status wait_reply(std::future<T>& fut, int timeout_ms) {
+    const GenServerBase* node = this_node();
+    if (!node) return fut.wait_for(std::chrono::milliseconds(timeout_ms));
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    while (true) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            end - std::chrono::steady_clock::now()).count();
+        const bool last = left <= kWaitSliceMs;
+        const auto st = fut.wait_for(std::chrono::milliseconds(
+            node->stopping() || left < 0 ? 0 : last ? left : kWaitSliceMs));
+        if (st != std::future_status::timeout || last || node->stopping()) return st;
+    }
+}
 
 // ---- GenServer<Derived, State> ------------------------------------------
 
@@ -795,8 +840,7 @@ CallResult<Reply, Act> wait_response(RequestId<Reply, Act>& rid,
         return CallResult<Reply, Act>{
             CallTag::Error, rid.act_, Reply{}, "invalid request id"};
     }
-    auto status = rid.future_.wait_for(
-        std::chrono::milliseconds(timeout_ms));
+    auto status = wait_reply(rid.future_, timeout_ms);
     if (status == std::future_status::timeout) {
         // Don't consume — caller may retry. Echo the act so the caller
         // can still route on the timeout path if it chooses.
@@ -819,8 +863,7 @@ CallResult<Reply, Act> receive_response(RequestId<Reply, Act>&& rid,
             CallTag::Error, std::move(rid.act_), Reply{},
             "invalid request id"};
     }
-    auto status = rid.future_.wait_for(
-        std::chrono::milliseconds(timeout_ms));
+    auto status = wait_reply(rid.future_, timeout_ms);
     if (status == std::future_status::timeout) {
         // Move out the act before letting rid destruct.
         return CallResult<Reply, Act>{
@@ -923,7 +966,8 @@ public:
         auto deadline = std::chrono::steady_clock::now() +
                         std::chrono::milliseconds(timeout_ms);
 
-        while (std::chrono::steady_clock::now() < deadline) {
+        const GenServerBase* node = this_node();
+        while (std::chrono::steady_clock::now() < deadline && !(node && node->stopping())) {
             // Quick sweep: any rid already ready? (Catches both
             // reactive arrivals after the previous wake, AND legacy
             // polled rids whose futures resolved between cv waits.)
@@ -956,7 +1000,9 @@ public:
                 ? std::min(deadline,
                            std::chrono::steady_clock::now() +
                                std::chrono::milliseconds(2))
-                : deadline;
+                : node ? std::min(deadline, std::chrono::steady_clock::now() +
+                                                std::chrono::milliseconds(kWaitSliceMs))
+                       : deadline;
             hook_->cv.wait_until(lk, cv_deadline, [this]{
                 return hook_->ready_count.load(
                     std::memory_order_acquire) > 0;

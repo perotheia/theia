@@ -258,6 +258,26 @@ public:
         return true;
     }
 
+    // Leave every group and stop watching: for a node that goes while its process lives on. A
+    // process that ends needs none of it, the supervisor sees that. Stops asking at the first
+    // call that gets no answer (2 s at most).
+    void leave_all() {
+        std::vector<Bound> b;
+        std::vector<std::string> w;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            for (auto& x : bound_) if (x.group_name != "__pg_watch__") b.push_back(x);
+        }
+        {
+            std::lock_guard<std::mutex> lk(wmu_);
+            for (auto& [sid, x] : watched_) { (void)sid; w.push_back(x.group_name); }
+        }
+        shutdown();
+        for (auto& x : b) if (!call_leave_(x.group_name.c_str(), x.type, x.instance)) return;
+        for (auto& g : w)
+            if (!call_watch_(g.c_str(), pg_watch_addr_type_, pg_watch_addr_inst_, false).ok) return;
+    }
+
     void shutdown() {
         running_ = false;
         if (wake_fd_ >= 0) ::eventfd_write(wake_fd_, 1);   // end the poll now
@@ -327,14 +347,14 @@ private:
         g.instance = static_cast<uint32_t>(inst);
         return g;
     }
-    void call_leave_(const char* group_name, uint32_t group_type, uint32_t inst) {
+    bool call_leave_(const char* group_name, uint32_t group_type, uint32_t inst) {
         std::string req;
         pb_string(req, 1, node_name_.c_str(), node_name_.size());  // node_name
         pb_string(req, 2, group_name, std::strlen(group_name));    // group_name
         pb_varint_field(req, 3, group_type);                       // group_type
         pb_varint_field(req, 4, inst);                             // instance
         std::string reply;
-        (void)call_(kLeaveSid, req, reply);                       // ignore reply
+        return call_(kLeaveSid, req, reply);
     }
 
     // PgWatch CALL → PgMembership reply. Parses the member list into the cache.

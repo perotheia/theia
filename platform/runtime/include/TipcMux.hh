@@ -28,6 +28,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -70,6 +71,19 @@ struct NodeBinding {
     std::unordered_map<uint16_t, InboundEntry> entries;
 };
 
+// What unbind() hands back: destroy it after the node is stopped and gone. Until then a
+// queued call may still answer on a caller's connection, and the node's process-group
+// thread may still read the binding. The destructor closes the connections.
+struct Unbound {
+    std::unique_ptr<NodeBinding> binding;   // nullptr: nothing was unbound
+    std::vector<int>             callers;
+    Unbound() = default;
+    Unbound(Unbound&&) = default;
+    Unbound& operator=(Unbound&&) = delete;
+    ~Unbound();
+    explicit operator bool() const noexcept { return binding != nullptr; }
+};
+
 class TipcMux {
 public:
     TipcMux();
@@ -97,6 +111,12 @@ public:
     // ComDaemon's binding) without threading the pointer through main.cc.
     // Returns nullptr if no node is bound at (type, instance).
     NodeBinding* binding_for(uint32_t tipc_type, uint32_t tipc_instance);
+
+    // Withdraw an address on a running mux. When this returns, the address has left the name
+    // table and nothing more is dispatched to the node. Then, in this order: stop the node
+    // (stop_within), TimerService::cancel_all, delete it, let the Unbound go. Refused with a
+    // line on the mux's own thread, which it would wait for.
+    Unbound unbind(NodeBinding* b);
 
     // Register a remote handle_cast handler for typed message Msg on
     // the given binding. Sender stamps service_id = djb2_low16("Msg");
@@ -339,6 +359,9 @@ private:
     void watch_fd_for_replies_(int fd,
         std::function<void(uint32_t, const uint8_t*, uint16_t)> sink);
 
+    struct UnbindReq { NodeBinding* b; std::promise<Unbound> done; };
+    std::vector<UnbindReq*>         unbinds_;   // under mu_; the loop thread serves them, it
+    void serve_unbinds_();                      // uses a binding without the lock
     std::atomic<bool>               running_{false};
     std::thread                     thread_;
     int                             epoll_fd_ = -1;

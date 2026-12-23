@@ -159,3 +159,13 @@ cc_test(
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = [":runtime"],
 )
+
+# Close-on-exec: a helper that outlives its parent does not keep the address published.
+# A trace record names a node whose name string is gone. Both compile against older code.
+[cc_test(
+    name = t,
+    srcs = ["test/%s.cc" % t, "test/own_net.hh", "test/test_codecs.hh"],
+    includes = ["test"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = [":runtime", ":test_protos"],
+) for t in ["test_cloexec", "test_trace_name", "test_late_node"]]

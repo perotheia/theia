@@ -37,11 +37,13 @@ TimerRef TimerService::send_after(int delay_ms,
 }
 
 TimerRef TimerService::send_after_lambda(int delay_ms,
-                                          std::function<void()> action) {
+                                          std::function<void()> action,
+                                          GenServerBase* owner) {
     auto e = std::make_shared<TimerEntry>();
     e->deadline = std::chrono::steady_clock::now() +
                   std::chrono::milliseconds(delay_ms);
     e->action = std::move(action);
+    e->dest   = owner;
     e->seq    = next_seq_.fetch_add(1);
 
     {
@@ -87,6 +89,29 @@ int TimerService::cancel_timer(TimerRef ref) {
     return -1;
 }
 
+void TimerService::cancel_all(const GenServerBase& node) {
+    std::vector<std::shared_ptr<TimerEntry>> gone;
+    std::vector<std::function<void()>> actions;      // destroyed after mu_ is released
+    std::shared_ptr<TimerEntry> firing;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        decltype(heap_) keep;
+        for (; !heap_.empty(); heap_.pop()) {
+            if (heap_.top()->dest == &node) gone.push_back(heap_.top());
+            else keep.push(heap_.top());
+        }
+        heap_ = std::move(keep);
+        for (auto& e : gone) {
+            e->state.store(TimerEntry::State::Cancelled);
+            actions.push_back(std::move(e->action));   // the loop may still hold e itself
+            e->action = nullptr;
+        }
+        if (firing_ && firing_->dest == &node) firing = firing_;
+        cv_.notify_one();
+    }
+    if (firing) std::lock_guard<std::mutex> wait(firing->fire_mu);
+}
+
 void TimerService::loop_() {
     std::unique_lock<std::mutex> lk(mu_);
     while (running_.load()) {
@@ -130,15 +155,18 @@ void TimerService::loop_() {
         // block until fire completes.
         {
             std::lock_guard<std::mutex> fire_lk(top->fire_mu);
+            firing_ = top;
             lk.unlock();
             if (top->action) {
                 top->action();
+                top->action = nullptr;   // its code may be unloaded once cancel_all() returned
             } else if (top->dest) {
                 post_info(*top->dest, std::move(top->msg));
             }
             top->state.store(TimerEntry::State::Done);
-            lk.lock();
         }
+        lk.lock();                       // not under fire_mu: cancel_all() takes them in turn
+        firing_.reset();
     }
 }
 
@@ -156,6 +184,8 @@ TimerService*& process_timers_slot() noexcept {
 void set_process_timers(TimerService* timers) noexcept {
     process_timers_slot() = timers;
 }
+
+TimerService* process_timers_if_set() noexcept { return process_timers_slot(); }
 
 TimerService& process_timers() noexcept {
     TimerService* slot = process_timers_slot();

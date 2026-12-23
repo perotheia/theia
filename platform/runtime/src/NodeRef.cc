@@ -1,5 +1,6 @@
 // TipcClient: connect-with-retry + raw frame send. See NodeRef.hh.
 
+#include "GenServer.hh"   // this_node(): stop_within() ends a connect
 #include "NodeRef.hh"
 
 #include <sys/socket.h>
@@ -7,6 +8,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
@@ -22,6 +24,8 @@ bool TipcClient::connect(uint32_t tipc_type, uint32_t tipc_instance,
                           int total_timeout_ms, int retry_ms) {
     auto deadline = std::chrono::steady_clock::now() +
                     std::chrono::milliseconds(total_timeout_ms);
+    const GenServerBase* node = this_node();
+    auto stopping = [node] { return node && node->stopping(); };
     while (true) {
         // NON-BLOCKING connect. A BLOCKING ::connect() to an absent TIPC
         // service hangs in-kernel for TIPC's own ~8s timeout, which IGNORES
@@ -54,7 +58,12 @@ bool TipcClient::connect(uint32_t tipc_type, uint32_t tipc_instance,
                 std::chrono::duration_cast<std::chrono::milliseconds>(
                     deadline - now).count());
             struct pollfd pfd{fd_, POLLOUT, 0};
-            int pr = ::poll(&pfd, 1, remain_ms);
+            int pr;
+            do {
+                const int slice = node ? std::min(remain_ms, kWaitSliceMs) : remain_ms;
+                pr = ::poll(&pfd, 1, slice);
+                remain_ms -= slice;
+            } while (pr == 0 && remain_ms > 0 && !stopping());
             if (pr > 0 && (pfd.revents & POLLOUT)) {
                 int err = 0; socklen_t len = sizeof(err);
                 if (::getsockopt(fd_, SOL_SOCKET, SO_ERROR, &err, &len) == 0 &&
@@ -74,7 +83,7 @@ bool TipcClient::connect(uint32_t tipc_type, uint32_t tipc_instance,
 
         ::close(fd_);
         fd_ = -1;
-        if (std::chrono::steady_clock::now() > deadline) {
+        if (std::chrono::steady_clock::now() > deadline || stopping()) {
             std::fprintf(stderr,
                 "[TipcClient] connect to {0x%08X, %u} failed after %dms\n",
                 tipc_type, tipc_instance, total_timeout_ms);

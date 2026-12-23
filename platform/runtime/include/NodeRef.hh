@@ -447,7 +447,7 @@ template <typename Reply, typename T, uint32_t TT, uint32_t TI,
 CallResult<Reply, Act> call(RemoteRef<T, TT, TI>& ref, Req req, Act act,
                               int timeout_ms) {
     auto fut = ref.template send_request_<Reply, Req>(req);
-    auto status = fut.wait_for(std::chrono::milliseconds(timeout_ms));
+    auto status = wait_reply(fut, timeout_ms);
     if (status == std::future_status::timeout) {
         return CallResult<Reply, Act>{
             CallTag::Timeout, std::move(act), Reply{}, {}};

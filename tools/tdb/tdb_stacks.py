@@ -3,7 +3,7 @@
 
 Needs no running stack. In a private namespace, ~30 s:
 
-  unshare -Urn python tools/tdb/test_stacks.py SUPERVISOR LOG SM
+  unshare -Urn python tools/tdb/tdb_stacks.py SUPERVISOR LOG SM
 
 Two isolated stacks (0 and 7) side by side; then machine 1 of a rig, whose nodes join
 the process groups of supervisor 0. The real supervisor starts the real log and sm.

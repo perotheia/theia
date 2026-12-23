@@ -93,10 +93,11 @@ int main(int argc, char** argv) {
 
     // Two children with one address: the second is left alone, not restarted until the whole
     // stack stops; the first and the others keep running.
-    const std::string node = std::string("exec ") + ::realpath(argv[2], nullptr);   // it starts in another directory
-    const std::string log = dir + "/started";
+    const std::string node = ::realpath(argv[2], nullptr);            // it starts in another directory
+    const std::string log = dir + "/started", codes = dir + "/codes";
     auto twin = [&](const char* name) {
-        return worker(name, std::string(R"(["/bin/sh","-c","echo x >> )") + log + "; " + node + "\"]");
+        return worker(name, std::string(R"(["/bin/sh","-c","echo x >> )") + log + "; " + node +
+                            "; r=$?; echo $r >> " + codes + "; exit $r\"]");
     };
     pid = start(argv[1], dir, twin("one") + "," + twin("two"));
     ::sleep(6);
@@ -104,6 +105,10 @@ int main(int argc, char** argv) {
     int starts = 0;
     for (std::string l; std::getline(in, l);) ++starts;
     check(::waitpid(pid, &st, WNOHANG) == 0, "address taken: the supervisor keeps running");
+    std::ifstream ended(codes);
+    std::string seen;
+    for (std::string l; std::getline(ended, l);) seen += l + " ";
+    check(seen == "78 ", "address taken: one of them ended, with 78 (exit codes: " + seen + ")");
     check(starts == 2, "address taken: each child was started once (started " + std::to_string(starts) + " times)");
     ::kill(pid, SIGTERM);
     rc = wait_exit(pid, 15);

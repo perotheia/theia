@@ -102,7 +102,8 @@ int TipcMux::bind_listen_(uint32_t type, uint32_t instance) {
     std::snprintf(where, sizeof(where), "{0x%08X, %u}", type, instance);
     for (int attempt = 0; attempt < 6; ++attempt) {
         // Another may be here only for the moment of its own look, or be just dying.
-        if (attempt) ::usleep(static_cast<useconds_t>(5000 + (::getpid() * 7919 + attempt * 104729) % 20000));
+        // Unsigned: a pid can have 22 bits.
+        if (attempt) ::usleep(5000u + (static_cast<uint32_t>(::getpid()) * 7919u + attempt * 104729u) % 20000u);
         if (!publications_here(type, instance, 0).empty()) continue;
         // CLOEXEC: a helper this process starts (ptp4l, RouDi, mender) must not inherit the
         // socket, or the address stays published for as long as the helper outlives us.

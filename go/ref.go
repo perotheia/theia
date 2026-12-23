@@ -82,16 +82,26 @@ func (r *Ref) Cast(ctx context.Context, m proto.Message) error {
 //
 // The wire has no error reply: when the peer's handler fails, the call times out.
 func Call[Rep proto.Message](ctx context.Context, r *Ref, req proto.Message) (Rep, error) {
-	var none Rep
-	b, err := r.call(ctx, req)
-	if err != nil {
-		return none, fmt.Errorf("call %s: %w", r.name, err)
-	}
 	rep := newOf[Rep]()
-	if err := proto.Unmarshal(b, rep); err != nil {
-		return none, fmt.Errorf("call %s: reply: %w", r.name, err)
+	if err := CallInto(ctx, r, req, rep); err != nil {
+		var none Rep
+		return none, err
 	}
 	return rep, nil
+}
+
+// CallInto is Call for a message type that the program was not built with: the reply is
+// decoded into rep, which may be a dynamicpb message made from a descriptor. The size limits
+// of the C++ structs are checked for such a request only if limits.Set was given them.
+func CallInto(ctx context.Context, r *Ref, req, rep proto.Message) error {
+	b, err := r.call(ctx, req)
+	if err != nil {
+		return fmt.Errorf("call %s: %w", r.name, err)
+	}
+	if err := proto.Unmarshal(b, rep); err != nil {
+		return fmt.Errorf("call %s: reply: %w", r.name, err)
+	}
+	return nil
 }
 
 func (r *Ref) call(ctx context.Context, req proto.Message) ([]byte, error) {

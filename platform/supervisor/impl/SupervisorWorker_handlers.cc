@@ -122,12 +122,12 @@ std::unique_ptr<::supervisor::Supervisor> g_engine;
                               const std::string& group, uint32_t gtype,
                               const std::vector<std::pair<uint32_t,uint32_t>>& mem) {
         auto fn = emit_forwarder().push_pg_membership;
-        if (!fn) return;
+        if (!fn) return true;
         std::vector<uint32_t> flat;
         flat.reserve(mem.size() * 2);
         for (const auto& [t, i] : mem) { flat.push_back(t); flat.push_back(i); }
-        fn(wt, wi, group.c_str(), gtype, flat.data(),
-           static_cast<uint32_t>(mem.size()));
+        return fn(wt, wi, group.c_str(), gtype, flat.data(),
+                  static_cast<uint32_t>(mem.size()));
     };
     return s;
 }

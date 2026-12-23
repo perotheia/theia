@@ -30,6 +30,7 @@
 #include <future>
 #include <map>
 #include <set>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -257,6 +258,8 @@ struct ExecCommand {
     std::string              parent;        // StartChild parent supervisor
     std::vector<std::string> start_cmd;     // StartChild argv
     std::vector<std::string> modules;       // StartChild modules
+    std::map<std::string, std::string> env; // StartChild environment
+    std::vector<NodeInfo>    nodes;         // StartChild: the nodes in the child
     int                      restart{0};    // StartChild
     int                      shutdown{0};   // StartChild
     int                      type{0};       // StartChild
@@ -328,8 +331,8 @@ struct EmitSink {
     // engine owns the group registry but does NOT encode/socket; SupervisorCtl
     // builds a system_supervisor_PgMembership and casts it to {watcher_type,
     // watcher_instance}. Called on every join/leave/reap for each watcher of the
-    // affected group, and once (initially) from the PgWatch CALL handler.
-    std::function<void(uint32_t /*watcher_type*/, uint32_t /*watcher_instance*/,
+    // affected group. False: nobody serves that address any more.
+    std::function<bool(uint32_t /*watcher_type*/, uint32_t /*watcher_instance*/,
                        const std::string& /*group_name*/, uint32_t /*group_type*/,
                        const std::vector<std::pair<uint32_t,uint32_t>>& /*members*/)>
                                                      push_pg_membership;
@@ -403,22 +406,16 @@ public:
     //      the old ControlReply.status convention.
 
     // StartChild: hot-add + spawn. status out; returns nothing else needed.
-    uint32_t ctl_start_child(const std::string& parent_sup,
-                             const std::string& name,
-                             const std::vector<std::string>& start_cmd,
-                             int restart, int shutdown, int type,
-                             const std::vector<std::string>& modules);
+    uint32_t ctl_start_child(const ExecCommand& c);
     uint32_t ctl_delete_child(const std::string& name);
     uint32_t ctl_restart_child(const std::string& name);
     uint32_t ctl_terminate_child(const std::string& name);
     uint32_t ctl_suspend_child(const std::string& name);
     uint32_t ctl_resume_child(const std::string& name);
 
-    // The immutable name → TIPC address index, built once from the manifest.
-    // Read-only and lock-free: SupervisorCtl resolves a trace/log target off it
-    // DIRECTLY from its own thread (no command-queue hop) — the data it reads
-    // (per-node TIPC addresses) is fixed at load and never mutated by fork/reap
-    // or hot-add/delete. See registry.h.
+    // The name → TIPC address index: the manifest's nodes and those of the children
+    // added since. SupervisorCtl resolves a trace/log target off it DIRECTLY from its
+    // own thread (no command-queue hop). See registry.h.
     const Registry& registry() const { return registry_; }
 
     // ConfigureTrace / ConfigureLogLevel — STORE the config only (survives
@@ -509,9 +506,8 @@ private:
 
     std::unique_ptr<Node>            root_node_;
     SupervisorNode*                  root_;
-    // Immutable name → TIPC address index, built once from root_node_ in the
-    // ctor. Read-only thereafter; resolve() is lock-free and safe from any
-    // thread (the manifest topology never changes). See registry.h.
+    // Name → TIPC address index of root_node_, rebuilt when a child is added or
+    // deleted; resolve() is safe from any thread. See registry.h.
     Registry                         registry_;
     std::vector<std::string>         install_dirs_;  // THEIA_INSTALL_DIR colon-split
     std::string                      machine_name_;   // this board (GetSystemInfo)
@@ -581,12 +577,7 @@ private:
     // is missing / fork failed).
     // delete_child fails with status=running if the spec is still
     // running; the caller must terminate_child first.
-    pid_t        do_start_child(const std::string& parent_sup,
-                                const std::string& name,
-                                const std::vector<std::string>& start_cmd,
-                                int restart, int shutdown, int type,
-                                const std::vector<std::string>& modules,
-                                /*out*/ uint32_t& status);
+    pid_t        do_start_child(const ExecCommand& c, uint32_t& status);
     uint32_t     do_delete_child(const std::string& name);
 
     // RestartChild = stop then start. TerminateChild = stop with the
@@ -694,11 +685,6 @@ private:
         uint32_t tipc_type{0};                    // where producers cast records
         uint32_t tipc_instance{0};
     };
-    struct PgWatcherRec {                         // a producer monitoring the group
-        pid_t    pid{0};
-        uint32_t tipc_type{0};                    // where we push PgMembership
-        uint32_t tipc_instance{0};
-    };
     struct PgGroup {
         uint32_t group_type{0};                  // 0x8003xxxx — allocated once
         // instance -> {pid, delivery addr}. Instance is the group identity; pid is
@@ -706,10 +692,11 @@ private:
         std::map<uint32_t, PgMemberRec> members;
         uint32_t next_instance{1};               // 0 reserved (resolve-only sentinel)
         std::vector<uint32_t> free_instances;    // freed-and-reusable instances
-        // OTP pg:monitor — producers watching this group. Keyed by pid so a
-        // watchdog reap drops them too. The supervisor casts PgMembership to each
-        // on every join/leave/reap (the {pg_join}/{pg_leave} notification).
-        std::map<pid_t, PgWatcherRec> watchers;
+        // OTP pg:monitor — the {type, instance} of each producer watching this
+        // group. The supervisor casts PgMembership to each on every join/leave/reap
+        // (the {pg_join}/{pg_leave} notification). One that nobody serves any more is
+        // dropped at the next push: that is how a watcher's death shows.
+        std::set<std::pair<uint32_t, uint32_t>> watchers;
     };
     std::map<std::string, PgGroup> pg_groups_;   // group_name -> group
     // next free 0x8003 group type. TIPC names are CLUSTER-wide, so two ISOLATED
@@ -737,7 +724,7 @@ private:
     void ctl_pg_leave(const std::string& group_name, uint32_t group_type,
                       uint32_t instance, uint32_t& out_status);
     // OTP pg:monitor: register/drop a watcher + return the current member list.
-    void ctl_pg_watch(pid_t pid, const std::string& group_name,
+    void ctl_pg_watch(const std::string& group_name,
                       uint32_t watcher_type, uint32_t watcher_instance, bool watch,
                       uint32_t& out_status, uint32_t& out_group_type,
                       std::vector<std::pair<uint32_t,uint32_t>>& out_members);

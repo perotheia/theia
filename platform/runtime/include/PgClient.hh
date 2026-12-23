@@ -156,11 +156,13 @@ public:
         // SEQPACKET mux binding (an RDM sendto to a SEQPACKET-bound name is
         // dropped). So ALWAYS self-bind a dedicated RDM watcher socket, and bind
         // it at a DISTINCT instance from the node's own bind (pid-derived, high
-        // bit set) so the push can't land on the node's SEQPACKET socket. Reuse
+        // bit set) so the push can't land on the node's SEQPACKET socket, and counted
+        // up for each node of the process: two may have one type, or none. Reuse
         // one watcher socket across all watched groups (set once).
         if (!pg_watch_bound_) {
             uint32_t wtype = watcher_type ? watcher_type : 0x80060000u;
-            uint32_t winst = (static_cast<uint32_t>(self_pid_) & 0x7FFFu) | 0x8000u;
+            static std::atomic<uint32_t> next{0};
+            uint32_t winst = (static_cast<uint32_t>(self_pid_) & 0x7FFFu) | 0x8000u | (next++ << 16);
             bind_recv_(wtype, winst, "__pg_watch__");
             pg_watch_addr_type_ = wtype;
             pg_watch_addr_inst_ = winst;

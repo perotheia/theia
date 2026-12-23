@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -22,6 +23,9 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/dynamicpb"
 
 	theia "github.com/perotheia/theia/go"
 	"github.com/perotheia/theia/go/internal/tipctest"
@@ -161,11 +165,15 @@ func TestInterop(t *testing.T) {
 	theia.OnCast(n, func(m *Seq2) { seq(m.N) })
 	theia.OnCall(n, func(a *Ask) (*Told, error) { return &Told{Count: a.What + 1, Late: 7}, nil })
 	up := make(chan error, 1)
+	seen := make(chan string, 20) // the C++ node's address
 	n.OnInit(func() error {
-		err := errors.Join(theia.Join[*Seq](n.Context(), n), theia.Watch[*All](n.Context(), n))
+		err := errors.Join(n.WatchAddrs(peerAt.Type, 0, 9, func(a theia.Addr, up bool) { seen <- fmt.Sprint(a, up) }),
+			theia.Join[*Seq](n.Context(), n), theia.Watch[*All](n.Context(), n))
 		up <- err
 		return err
 	})
+	// Two nodes of one process that watch one group: each is told of every change.
+	n2 := p.Node("go_second", theia.Addr{Type: hereAt.Type, Instance: 1})
 	ran := make(chan int, 1)
 	go func() { ran <- p.Run() }()
 	if err := <-up; err != nil {
@@ -276,8 +284,73 @@ func TestInterop(t *testing.T) {
 			t.Error("afterwards:", err)
 		}
 	})
+	// Nina calls a plugin she was not built with: only the descriptors are known.
+	t.Run("call with messages made from descriptors", func(t *testing.T) {
+		fd, err := protodesc.NewFile(protodesc.ToFileDescriptorProto(File_interop_proto), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		make := func(name protoreflect.Name) *dynamicpb.Message {
+			return dynamicpb.NewMessage(fd.Messages().ByName(name))
+		}
+		req, rep := make("Big"), make("Big")
+		data := req.Descriptor().Fields().ByName("data")
+		req.Set(data, protoreflect.ValueOfBytes([]byte("Radio Paradise")))
+		if err := theia.CallInto(within(t, 2*time.Second), peer, req, rep); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(rep.Get(data).Bytes()); got != "Radio Paradise" {
+			t.Errorf("reply %q", got)
+		}
+		if err := theia.CallInto(within(t, 100*time.Millisecond), theia.NewRef("nobody", theia.Addr{Type: 0xD0020009}),
+			req, rep); !errors.Is(err, context.DeadlineExceeded) {
+			t.Error("a peer that is not there:", err)
+		}
+	})
+	t.Run("two watchers of one group", func(t *testing.T) {
+		ctx := within(t, 5*time.Second)
+		if err := errors.Join(theia.Watch[*Seq2](ctx, n), theia.Watch[*Seq2](ctx, n2)); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []int{1, 0} {
+			change := theia.Join[*Seq2]
+			if want == 0 {
+				change = theia.Leave[*Seq2]
+			}
+			if err := change(ctx, n); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; ; i++ {
+				a, b := len(theia.Members[*Seq2](n)), len(theia.Members[*Seq2](n2))
+				if a == want && b == want {
+					break
+				}
+				if i == 40 {
+					t.Fatalf("one node sees %d members, the other %d, want %d", a, b, want)
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
+		}
+	})
 	t.Run("the C++ node is restarted", func(t *testing.T) {
+		watch := func(want string) {
+			t.Helper()
+			select {
+			case got := <-seen:
+				if got != want {
+					t.Errorf("the watch says %q, want %q", got, want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Errorf("the watch says nothing, want %q", want)
+			}
+		}
+		watch(fmt.Sprint(peerAt, true))
+		if len(seen) != 0 {
+			t.Error("more than one event for one start:", <-seen)
+		}
 		ask(t, peer, 6, time.Second)
+		watch(fmt.Sprint(peerAt, false))
+		watch(fmt.Sprint(peerAt, true))
 		if _, err := ask(t, peer, 1, 5*time.Second); err != nil {
 			t.Fatal("the Ref did not recover:", err)
 		}
@@ -293,6 +366,24 @@ func TestInterop(t *testing.T) {
 			if i == 40 {
 				t.Fatalf("members %v, %d came back", theia.Members[*All](n), len(back))
 			}
+		}
+	})
+
+	t.Run("a second process at a served address", func(t *testing.T) {
+		for _, a := range []theia.Addr{peerAt, childAt} { // held by C++, held by Go
+			q := theia.NewProcess("second")
+			q.Node("second", a)
+			if rc := q.Run(); rc != theia.ExitAddressTaken {
+				t.Errorf("%v: exit code %d", a, rc)
+			}
+		}
+		// And a C++ process at the address of this one.
+		c := exec.Command(peerBin, fmt.Sprintf("--tipc=cxx_peer=0x%X:0", hereAt.Type))
+		if err := c.Run(); c.ProcessState.ExitCode() != 1 { // peer.cc's own code when not bound
+			t.Errorf("the C++ process: %v", err)
+		}
+		if _, err := ask(t, peer, 1, time.Second); err != nil {
+			t.Error("the first one:", err)
 		}
 	})
 

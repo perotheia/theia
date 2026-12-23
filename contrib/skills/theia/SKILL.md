@@ -334,6 +334,11 @@ per FC binary + per vendor app), owning Function-Group state. It exposes a
 node on the standard Theia transport (nanopb `ControlRequest`), runs a
 **heartbeat watchdog**.
 
+A process that is not in the manifest: `StartChild` with its `nodes` and `env` makes it the
+equal of one that is (addresses, tracing and log level by name, restart). The supervisor
+does not store it. Who adds it calls again each time the supervisor's address appears;
+status 5 = it is there already. `tdb --proto DIR` decodes its messages.
+
 The `com` FC bridges theia↔gRPC to external tools (`supdbg`, `supervisor-gui`, `rf-theia`).
 
 ## The pipeline, end to end

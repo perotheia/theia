@@ -113,7 +113,8 @@ func (p *Process) Fail(err error) {
 // Stop ends the process as SIGTERM does.
 func (p *Process) Stop() { p.Fail(nil) }
 
-// Run serves until SIGTERM, SIGINT or Fail and returns the exit code: 0 or 1. On a
+// Run serves until SIGTERM, SIGINT or Fail and returns the exit code: 0, 1, or
+// ExitAddressTaken. On a
 // signal every node finishes its mailbox first, within StopTime. A second signal ends
 // the process at once.
 func (p *Process) Run() int {
@@ -183,6 +184,9 @@ func (p *Process) Run() int {
 	p.mu.Unlock()
 	if err != nil {
 		p.log.Error("failed", "err", err)
+		if errors.Is(err, ErrAddressTaken) {
+			return ExitAddressTaken
+		}
 		return 1
 	}
 	return 0

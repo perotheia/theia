@@ -242,14 +242,9 @@ void Supervisor::request_shutdown() {
 // ingress; once a command runs here it owns the state uncontended.
 // ---------------------------------------------------------------------------
 
-uint32_t Supervisor::ctl_start_child(const std::string& parent_sup,
-                                     const std::string& name,
-                                     const std::vector<std::string>& start_cmd,
-                                     int restart, int shutdown, int type,
-                                     const std::vector<std::string>& modules) {
+uint32_t Supervisor::ctl_start_child(const ExecCommand& c) {
     uint32_t status = 0;
-    do_start_child(parent_sup, name, start_cmd, restart, shutdown, type,
-                   modules, status);
+    do_start_child(c, status);
     return status;
 }
 
@@ -273,8 +268,7 @@ bool Supervisor::ctl_configure_trace(const std::string& target_node,
                                      bool enabled, uint32_t kind) {
     // Validate the target resolves to a real reporting node BEFORE storing, so a
     // typo'd / non-reporting name fails the control reply instead of silently
-    // "succeeding". The Registry is the immutable manifest index — same answer
-    // on any thread. STORE ONLY — SupervisorCtl does the cast.
+    // "succeeding". The Registry gives the same answer on any thread. STORE ONLY — SupervisorCtl does the cast.
     if (!registry_.resolve(target_node).ok) {
         return false;
     }
@@ -700,7 +694,7 @@ void Supervisor::ctl_pg_leave(const std::string& group_name, uint32_t /*group_ty
 // OTP pg:monitor — register (or drop) a watcher for `group_name` and return the
 // current member list. On watch=true the supervisor will cast a fresh
 // PgMembership to {watcher_type, watcher_instance} on every later change.
-void Supervisor::ctl_pg_watch(pid_t pid, const std::string& group_name,
+void Supervisor::ctl_pg_watch(const std::string& group_name,
                               uint32_t watcher_type, uint32_t watcher_instance,
                               bool watch, uint32_t& out_status,
                               uint32_t& out_group_type,
@@ -710,17 +704,12 @@ void Supervisor::ctl_pg_watch(pid_t pid, const std::string& group_name,
     out_group_type = g.group_type;
     out_status = 0;
     if (watch) {
-        PgWatcherRec w;
-        w.pid           = pid;
-        w.tipc_type     = watcher_type;
-        w.tipc_instance = watcher_instance;
-        g.watchers[pid] = w;
-        heartbeats_[pid].last_seen = std::chrono::steady_clock::now();  // watchdog
+        g.watchers.insert({watcher_type, watcher_instance});
         engine_log().debug("pg watch group=" + group_name +
                            " watcher=0x" + std::to_string(watcher_type) +
                            ":" + std::to_string(watcher_instance));
     } else {
-        g.watchers.erase(pid);
+        g.watchers.erase({watcher_type, watcher_instance});
     }
     out_members = pg_member_list_(g);
 }
@@ -737,19 +726,23 @@ Supervisor::pg_member_list_(const PgGroup& g) const {
 void Supervisor::pg_push_to_watchers_(const std::string& group_name) {
     auto it = pg_groups_.find(group_name);
     if (it == pg_groups_.end() || !emit_.push_pg_membership) return;
-    const PgGroup& g = it->second;
+    PgGroup& g = it->second;
     if (g.watchers.empty()) return;
     auto members = pg_member_list_(g);
-    for (const auto& [pid, w] : g.watchers) {
-        emit_.push_pg_membership(w.tipc_type, w.tipc_instance,
-                                 group_name, g.group_type, members);
+    for (auto w = g.watchers.begin(); w != g.watchers.end();) {
+        if (emit_.push_pg_membership(w->first, w->second, group_name, g.group_type, members)) {
+            ++w;
+        } else {
+            engine_log().debug("pg watcher of " + group_name + " is gone: " + std::to_string(w->first) +
+                               ":" + std::to_string(w->second));
+            w = g.watchers.erase(w);
+        }
     }
 }
 
-// Free EVERY group instance held by a dead pid + drop it as a watcher (watchdog
-// SIGTERM path + SIGCHLD reap). The heartbeat IS the liveness signal: a
-// crashed/killed member's instances return to the free-list at once, and its
-// watch is dropped. Surviving watchers get a fresh PgMembership (the {pg_leave}).
+// Free EVERY group instance held by a dead pid (watchdog SIGTERM path + SIGCHLD
+// reap). The heartbeat IS the liveness signal: a crashed/killed member's instances
+// return to the free-list at once. Surviving watchers get a fresh PgMembership (the {pg_leave}).
 void Supervisor::pg_reap_pid(pid_t pid) {
     for (auto& [name, g] : pg_groups_) {
         bool changed = false;
@@ -762,7 +755,6 @@ void Supervisor::pg_reap_pid(pid_t pid) {
                 ++mit;
             }
         }
-        g.watchers.erase(pid);                   // a dead producer stops watching
         if (changed) pg_push_to_watchers_(name); // notify survivors
     }
 }
@@ -1080,10 +1072,14 @@ void Supervisor::start_worker(WorkerNode& w) {
     // a cast can land (same 500ms the SM startup handshake uses). This is
     // the crash-investigation re-apply for FCs that don't beat — the
     // heartbeat-after-gap path (#361) only covers reporting nodes.
-    if (trace_configs_.count(w.name) || log_levels_.count(w.name)) {
-        config_repush_due_[w.name] =
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
-    }
+    // Both are stored under the name they were given for: the process's or a node's.
+    const auto arm = [this](const std::string& name) {
+        if (trace_configs_.count(name) || log_levels_.count(name))
+            config_repush_due_[name] =
+                std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    };
+    arm(w.name);
+    for (const auto& ni : w.nodes) arm(ni.name);
 }
 
 void Supervisor::start_subtree(SupervisorNode& sup) {
@@ -1433,9 +1429,7 @@ void Supervisor::dispatch(ExecCommand& cmd) {
     ExecReply rep;
     switch (cmd.op) {
         case Op::StartChild:
-            rep.status = ctl_start_child(cmd.parent, cmd.name, cmd.start_cmd,
-                                         cmd.restart, cmd.shutdown, cmd.type,
-                                         cmd.modules);
+            rep.status = ctl_start_child(cmd);
             break;
         case Op::DeleteChild:
             rep.status = ctl_delete_child(cmd.name);
@@ -1470,7 +1464,7 @@ void Supervisor::dispatch(ExecCommand& cmd) {
                          rep.status);
             break;
         case Op::PgWatch:
-            ctl_pg_watch(cmd.pid, cmd.group_name, cmd.pg_member_type,
+            ctl_pg_watch(cmd.group_name, cmd.pg_member_type,
                          cmd.pg_member_instance, cmd.pg_watch,
                          rep.status, rep.pg_group_type, rep.pg_members);
             break;
@@ -1669,6 +1663,10 @@ int Supervisor::run() {
 
     // The control surface (SupervisorCtl) is owned + stopped by the FC shell
     // (main.cc), not here. Just bring the children down.
+    std::string added;
+    for (const auto* w : all_workers(*root_)) if (w->added) added += " " + w->name;
+    if (!added.empty())
+        log_info("forgetting the children added at run time:" + added);
     shutdown_subtree(*root_);
     log_info("supervisor exiting");
     // Non-zero exit code if we got here because of escalation: the root
@@ -2270,7 +2268,7 @@ WorkerNode* Supervisor::find_worker_by_name(const std::string& name) {
 }
 
 // (find_node_by_name removed — node-name → address resolution moved into the
-// immutable Registry, core/registry.*.)
+// Registry, core/registry.*.)
 
 SupervisorNode* Supervisor::find_supervisor_by_name(const std::string& name) {
     std::vector<SupervisorNode*> stack{root_};
@@ -2285,19 +2283,15 @@ SupervisorNode* Supervisor::find_supervisor_by_name(const std::string& name) {
     return nullptr;
 }
 
-pid_t Supervisor::do_start_child(const std::string& parent_sup,
-                                  const std::string& name,
-                                  const std::vector<std::string>& start_cmd,
-                                  int restart, int shutdown, int type,
-                                  const std::vector<std::string>& modules,
-                                  uint32_t& status) {
+pid_t Supervisor::do_start_child(const ExecCommand& c, uint32_t& status) {
+    const std::string& name = c.name;
     // The contract (system/supervisor/package.art): StartChild clears the hold
     // of a child that TerminateChild(no_restart) stopped.
     if (WorkerNode* held = find_worker_by_name(name); held && held->held) {
         status = do_resume_child(name);
         return held->pid;
     }
-    if (name.empty() || start_cmd.empty()) {
+    if (name.empty() || c.start_cmd.empty()) {
         status = 4;     // invalid_request
         return -1;
     }
@@ -2305,8 +2299,8 @@ pid_t Supervisor::do_start_child(const std::string& parent_sup,
         status = 5;     // already_present
         return -1;
     }
-    SupervisorNode* parent = parent_sup.empty() ? root_
-                                                 : find_supervisor_by_name(parent_sup);
+    SupervisorNode* parent = c.parent.empty() ? root_
+                                                 : find_supervisor_by_name(c.parent);
     if (!parent) {
         status = 1;     // not_found
         return -1;
@@ -2314,28 +2308,34 @@ pid_t Supervisor::do_start_child(const std::string& parent_sup,
     // Build the child Node. For now only worker children are
     // supported (type=0); supervisor-children would need a full nested
     // sub-tree and are deferred.
-    if (type != 0) {
+    if (c.type != 0) {
         status = 4;     // invalid_request
         return -1;
     }
 
     WorkerNode w;
     w.name      = name;
-    w.start_cmd = start_cmd;
-    w.modules   = modules;
-    switch (restart) {
+    w.start_cmd = c.start_cmd;
+    w.modules   = c.modules;
+    w.env       = c.env;
+    w.nodes     = c.nodes;
+    w.added     = true;
+    switch (c.restart) {
         case 1:  w.restart = RestartType::Transient; break;
         case 2:  w.restart = RestartType::Temporary; break;
         default: w.restart = RestartType::Permanent; break;
     }
     // ms, or a sentinel; 0 = not given, keeps the default.
-    if (shutdown > 0)        w.shutdown = Shutdown::timeout(shutdown);
-    else if (shutdown == -1) w.shutdown = Shutdown::brutal_kill();
-    else if (shutdown == -2) w.shutdown = Shutdown::infinity();
+    if (c.shutdown > 0)        w.shutdown = Shutdown::timeout(c.shutdown);
+    else if (c.shutdown == -1) w.shutdown = Shutdown::brutal_kill();
+    else if (c.shutdown == -2) w.shutdown = Shutdown::infinity();
 
     auto node = Node::make_worker(std::move(w));
     Node* node_ptr = node.get();
     parent->children.push_back(std::move(node));
+    registry_.rebuild(*root_node_);
+    log_info("child " + name + " is added at run time: it is not in the manifest, so a "
+             "restarted supervisor does not know it, and who added it must add it again");
 
     // Spawn immediately. OTP semantics: start_child returns once the
     // start function returns.
@@ -2356,6 +2356,7 @@ uint32_t Supervisor::do_delete_child(const std::string& name) {
                 if (c->worker.name != name) continue;
                 if (c->worker.pid > 0) return 4;    // running — cannot delete
                 s->children.erase(it);
+                registry_.rebuild(*root_node_);
                 return 0;
             } else {
                 if (c->sup.name == name) {
@@ -2658,13 +2659,12 @@ void Supervisor::check_heartbeats() {
     }
 }
 
-// Is this pid a member or watcher of ANY pg group? (Keeps a sidecar's watchdog
+// Is this pid a member of ANY pg group? (Keeps a sidecar's watchdog
 // entry alive even though it isn't in the worker tree.)
 bool Supervisor::pg_has_pid(pid_t pid) const {
     for (const auto& [name, g] : pg_groups_) {
         for (const auto& [inst, mrec] : g.members)
             if (mrec.pid == pid) return true;
-        if (g.watchers.count(pid)) return true;   // a producer monitoring it
     }
     return false;
 }
@@ -2840,7 +2840,7 @@ void Supervisor::apply_trace_config(const std::string& target_node,
 }
 
 // (resolve_trace_target removed — name→address resolution now lives in the
-// immutable Registry (core/registry.*), built once from the manifest. The old
+// Registry (core/registry.*). The old
 // tree-walking resolver is gone; SupervisorCtl resolves off registry() and the
 // configure-* validation does too. The Registry encodes the SAME worker-name →
 // first-reporting-node / node-name → own-address rules.)

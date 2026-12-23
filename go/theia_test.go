@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -375,4 +376,42 @@ func TestTimers(t *testing.T) {
 	if len(ticks) != 3 || len(once) != 1 || !<-once {
 		t.Errorf("%d ticks (want 3), %d one-shots left", len(ticks), len(once))
 	}
+}
+
+// Many at once at one address: at most one gets it, and when all have ended it is free.
+func TestOneListenerPerAddress(t *testing.T) {
+	tipctest.Need(t)
+	a := Addr{Type: 0xD0020077}
+	for round := range 20 {
+		var got atomic.Int32
+		var all sync.WaitGroup
+		files := make(chan *os.File, 8)
+		for range 8 {
+			all.Go(func() {
+				f, err := listen(a)
+				if err == nil {
+					got.Add(1)
+					files <- f
+				} else if !errors.Is(err, ErrAddressTaken) {
+					t.Error(err)
+				}
+			})
+		}
+		all.Wait()
+		if got.Load() > 1 {
+			t.Fatalf("round %d: %d listeners", round, got.Load())
+		}
+		close(files)
+		for f := range files {
+			f.Close()
+		}
+		if servedHere(a, 0) {
+			t.Fatalf("round %d: still served", round)
+		}
+	}
+	f, err := listen(a)
+	if err != nil {
+		t.Fatal("a free address:", err)
+	}
+	f.Close()
 }

@@ -161,6 +161,20 @@ message ChildSpec {
     sint32 shutdown = 5;
     uint32 type = 6;
     repeated string modules = 7;
+    repeated ChildEnv env = 8;
+    repeated ChildNode nodes = 9;
+}
+
+message ChildEnv {
+    string name = 1;
+    string value = 2;
+}
+
+message ChildNode {
+    string name = 1;
+    uint32 tipc_type = 2;
+    uint32 tipc_instance = 3;
+    bool silent = 4;
 }
 
 message StartChildRequest {

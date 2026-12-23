@@ -3,6 +3,7 @@ package theia
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"time"
 
@@ -84,12 +85,34 @@ func dialOnce(a Addr, budget time.Duration) (*os.File, error) {
 	return asFile(fd, "tipc "+a.String())
 }
 
+// listen looks before it binds, and again after, as TipcMux does: TIPC itself lets two
+// sockets share an address, and would send some callers to one and some to the other.
 func listen(a Addr) (*os.File, error) {
+	for try := range 6 {
+		if try > 0 { // another may be here only for its own look, or be just dying
+			time.Sleep(5*time.Millisecond + rand.N(20*time.Millisecond))
+		}
+		if servedHere(a, 0) {
+			continue
+		}
+		if f, err := listenOnce(a); f != nil || err != nil {
+			return f, err
+		}
+	}
+	return nil, fmt.Errorf("listen on %v: %w", a, ErrAddressTaken)
+}
+
+// listenOnce returns nil, nil when another socket was bound at the same moment.
+func listenOnce(a Addr) (*os.File, error) {
 	fd, err := unix.Socket(unix.AF_TIPC, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
 	if err = bindTo(fd, a, bindScope()); err == nil {
+		if servedHere(a, socketAddr(fd).Ref) {
+			unix.Close(fd)
+			return nil, nil
+		}
 		err = unix.Listen(fd, listenBacklog)
 	}
 	if err != nil {

@@ -55,7 +55,8 @@ struct EmitForwarder {
     // system_supervisor_PgMembership to {watcher_type, watcher_instance}.
     // members is a flat [t0,i0, t1,i1, …] array of `count` PAIRS (2*count u32s) —
     // a plain C ABI so the EmitForwarder stays capture-free function pointers.
-    void (*push_pg_membership)(uint32_t /*watcher_type*/,
+    // Returns false when nobody serves the watcher's address any more.
+    bool (*push_pg_membership)(uint32_t /*watcher_type*/,
                                uint32_t /*watcher_instance*/,
                                const char* /*group_name*/, uint32_t /*group_type*/,
                                const uint32_t* /*members_flat*/,

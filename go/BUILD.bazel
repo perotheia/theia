@@ -13,6 +13,7 @@ go_library(
         "process.go",
         "ref.go",
         "tipc.go",
+        "topology.go",
     ],
     importpath = "github.com/perotheia/theia/go",
     visibility = ["//visibility:public"],

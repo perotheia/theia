@@ -6,9 +6,14 @@ import "github.com/perotheia/theia/go/limits"
 
 func init() {
 	limits.Set(map[string]limits.Field{
+		"system_supervisor.ChildEnv.name":                    {Size: 63},
+		"system_supervisor.ChildEnv.value":                   {Size: 255},
+		"system_supervisor.ChildNode.name":                   {Size: 63},
 		"system_supervisor.ChildSelector.name":               {Size: 63},
+		"system_supervisor.ChildSpec.env":                    {Count: 16},
 		"system_supervisor.ChildSpec.modules":                {Size: 63, Count: 16},
 		"system_supervisor.ChildSpec.name":                   {Size: 63},
+		"system_supervisor.ChildSpec.nodes":                  {Count: 8},
 		"system_supervisor.ChildSpec.parent_supervisor":      {Size: 63},
 		"system_supervisor.ChildSpec.start_cmd":              {Size: 127, Count: 8},
 		"system_supervisor.ChildState.name":                  {Size: 63},

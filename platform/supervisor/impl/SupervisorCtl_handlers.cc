@@ -49,11 +49,20 @@ namespace ara::exec {
 namespace {
 
 // The engine handle (process-global, published by SupervisorWorker once it
-// constructs the engine). nullptr before then — every caller null-checks.
+// constructs the engine). This node serves its address a moment before that, so the
+// first request waits: a process started beside the supervisor calls as soon as the address
+// is there. nullptr when the engine never came or is gone — every caller null-checks.
 // Handlers hand typed ExecCommands to engine()->enqueue()/call(); they never
 // touch engine state directly.
 ::supervisor::Supervisor* engine() {
-    return ::supervisor::supervisor_instance();
+    static bool waited = false;   // node thread only
+    auto* e = ::supervisor::supervisor_instance();
+    for (int i = 0; !e && !waited && i < 500; ++i) {
+        ::usleep(10000);
+        e = ::supervisor::supervisor_instance();
+    }
+    waited = true;
+    return e;
 }
 
 // A default ExecCommand with just the op set — avoids brace-init's
@@ -213,9 +222,8 @@ bool resolve_and_cast(const std::string& child, const Msg& m) {
     if (!g_ctl) return false;
     auto* eng = ::supervisor::supervisor_instance();
     if (!eng) return false;
-    // Resolve straight off the engine's immutable Registry (the manifest index)
-    // — no command-queue hop: the name→address map is fixed at load and safe to
-    // read from any thread. Then cast from g_ctl (this runtime-backed thread);
+    // Resolve straight off the engine's Registry — no command-queue hop: it is safe
+    // to read from any thread. Then cast from g_ctl (this runtime-backed thread);
     // the worker runnable can't touch transport.
     const auto addr = eng->registry().resolve(child);
     if (!addr.ok) return false;
@@ -309,7 +317,7 @@ void ctl_sm_boot(bool complete) {
 // node name; the watcher gave its bound addr in PgWatch). Builds the nanopb
 // PgMembership from the flat member array the engine handed us. Same 250ms
 // fast-fail connect budget as resolve_and_cast.
-void ctl_push_pg_membership(uint32_t watcher_type, uint32_t watcher_instance,
+bool ctl_push_pg_membership(uint32_t watcher_type, uint32_t watcher_instance,
                             const char* group_name, uint32_t group_type,
                             const uint32_t* members_flat, uint32_t count) {
     PgMembership m{};
@@ -329,9 +337,9 @@ void ctl_push_pg_membership(uint32_t watcher_type, uint32_t watcher_instance,
     // (the watcher's PgClient dispatch_frame_ routes it by kMembershipSid).
     uint8_t pb[2048];
     pb_ostream_t os = pb_ostream_from_buffer(pb, sizeof(pb));
-    if (!pb_encode(&os, system_supervisor_PgMembership_fields, &m)) return;
-    int fd = ::socket(AF_TIPC, SOCK_RDM, 0);
-    if (fd < 0) return;
+    if (!pb_encode(&os, system_supervisor_PgMembership_fields, &m)) return true;
+    int fd = ::socket(AF_TIPC, SOCK_RDM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return true;
     struct sockaddr_tipc a{};
     a.family                  = AF_TIPC;
     a.addrtype                = TIPC_ADDR_NAME;
@@ -349,9 +357,11 @@ void ctl_push_pg_membership(uint32_t watcher_type, uint32_t watcher_instance,
     std::string frame(sizeof(hdr) + os.bytes_written, '\0');
     std::memcpy(&frame[0], &hdr, sizeof(hdr));
     std::memcpy(&frame[sizeof(hdr)], pb, os.bytes_written);
-    (void)::sendto(fd, frame.data(), frame.size(), MSG_NOSIGNAL | MSG_DONTWAIT,
-                   reinterpret_cast<struct sockaddr*>(&a), sizeof(a));
+    const bool gone = ::sendto(fd, frame.data(), frame.size(), MSG_NOSIGNAL | MSG_DONTWAIT,
+                               reinterpret_cast<struct sockaddr*>(&a), sizeof(a)) < 0 &&
+                      errno == EHOSTUNREACH;   // the name table has no such address
     ::close(fd);
+    return !gone;
 }
 
 }  // namespace
@@ -472,7 +482,6 @@ PgMembership SupervisorCtl::handle_call(const PgWatchReq& req,
     ::supervisor::ExecCommand c;
     c.op                 = Op::PgWatch;
     c.name               = s(req.node_name);
-    c.pid                = static_cast<pid_t>(::getpid());  // watcher's process — for reap; overwritten below if probe
     c.group_name         = s(req.group_name);
     c.pg_member_type     = req.watcher_type;       // where to push updates
     c.pg_member_instance = req.watcher_instance;
@@ -592,6 +601,19 @@ ControlReply SupervisorCtl::handle_call(
         c.name      = name;
         c.start_cmd = std::move(cmd);
         c.modules   = std::move(mods);
+        for (pb_size_t i = 0; i < spec.env_count; ++i)
+            c.env[s(spec.env[i].name)] = s(spec.env[i].value);
+        for (pb_size_t i = 0; i < spec.nodes_count; ++i) {
+            const auto& n = spec.nodes[i];
+            ::supervisor::NodeInfo ni;
+            char type[16];
+            std::snprintf(type, sizeof(type), "0x%08X", n.tipc_type);
+            ni.name          = s(n.name);
+            ni.reporting     = !n.silent;
+            ni.tipc_type     = type;
+            ni.tipc_instance = std::to_string(n.tipc_instance);
+            c.nodes.push_back(std::move(ni));
+        }
         c.restart   = static_cast<int>(spec.restart);
         c.shutdown  = spec.shutdown;
         c.type      = static_cast<int>(spec.type);

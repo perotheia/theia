@@ -41,6 +41,11 @@ A new import in impl needs a line in `impl/BUILD.bazel`.
 - Order: messages through one `theia.Ref` (`n.ToPeer.Cast(ctx, m)`) arrive in order, also
   across types. Between broadcasts of two types there is no order.
 - A broadcast reaches the members of that moment, and nobody else; there is no replay.
+- `theia.CallInto(ctx, ref, req, rep)` is a call with messages the program was not built
+  with (`dynamicpb`, from descriptors). `n.WatchAddrs(type, lo, hi, fn)` tells the node when
+  an address appears and goes.
+- An address that another process of this machine serves is not taken: the process ends
+  with exit code 78, and the supervisor does not restart it. As in C++.
 - `s.n.Params(&v)` reads the node's section of `config/<process>.json`. `enabled` and
   `start_delay_ms` work as in C++.
 - `s.n.Log()` is a `log/slog` logger that follows `THEIA_LOGGER` and the live level.

@@ -104,11 +104,14 @@ func (n *Node) leave(ctx context.Context, group string) error {
 	return err
 }
 
+var watchers atomic.Uint32
+
 func (n *Node) watch(ctx context.Context, group string) error {
 	n.pg.mu.Lock()
 	if n.pg.recv == nil {
-		// PgClient.hh's rule: the node's type, and an instance no node listens on.
-		a := Addr{n.addr.Type, uint32(os.Getpid())&0x7FFF | 0x8000}
+		// PgClient.hh's rule: the node's type, and an instance no node listens on, another
+		// for each node of the process.
+		a := Addr{n.addr.Type, uint32(os.Getpid())&0x7FFF | 0x8000 | (watchers.Add(1)-1)<<16}
 		s, err := groupSocket(a)
 		if err != nil {
 			n.pg.mu.Unlock()

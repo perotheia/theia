@@ -1209,17 +1209,18 @@ func (*GetSystemInfoRequest) Descriptor() ([]byte, []int) {
 }
 
 type SystemInfo struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Hostname         string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	Kernel           string                 `protobuf:"bytes,2,opt,name=kernel,proto3" json:"kernel,omitempty"`
-	OsPrettyName     string                 `protobuf:"bytes,3,opt,name=os_pretty_name,json=osPrettyName,proto3" json:"os_pretty_name,omitempty"`
-	TheiaGitSha      string                 `protobuf:"bytes,7,opt,name=theia_git_sha,json=theiaGitSha,proto3" json:"theia_git_sha,omitempty"`
-	BuildTimestamp   string                 `protobuf:"bytes,8,opt,name=build_timestamp,json=buildTimestamp,proto3" json:"build_timestamp,omitempty"`
-	StartTimestampMs uint64                 `protobuf:"varint,9,opt,name=start_timestamp_ms,json=startTimestampMs,proto3" json:"start_timestamp_ms,omitempty"`
-	MachineName      string                 `protobuf:"bytes,14,opt,name=machine_name,json=machineName,proto3" json:"machine_name,omitempty"`
-	ReleaseVersion   string                 `protobuf:"bytes,15,opt,name=release_version,json=releaseVersion,proto3" json:"release_version,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Hostname             string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Kernel               string                 `protobuf:"bytes,2,opt,name=kernel,proto3" json:"kernel,omitempty"`
+	OsPrettyName         string                 `protobuf:"bytes,3,opt,name=os_pretty_name,json=osPrettyName,proto3" json:"os_pretty_name,omitempty"`
+	TheiaGitSha          string                 `protobuf:"bytes,7,opt,name=theia_git_sha,json=theiaGitSha,proto3" json:"theia_git_sha,omitempty"`
+	BuildTimestamp       string                 `protobuf:"bytes,8,opt,name=build_timestamp,json=buildTimestamp,proto3" json:"build_timestamp,omitempty"`
+	StartTimestampMs     uint64                 `protobuf:"varint,9,opt,name=start_timestamp_ms,json=startTimestampMs,proto3" json:"start_timestamp_ms,omitempty"`
+	MachineName          string                 `protobuf:"bytes,14,opt,name=machine_name,json=machineName,proto3" json:"machine_name,omitempty"`
+	ReleaseVersion       string                 `protobuf:"bytes,15,opt,name=release_version,json=releaseVersion,proto3" json:"release_version,omitempty"`
+	PgSupervisorInstance uint32                 `protobuf:"varint,16,opt,name=pg_supervisor_instance,json=pgSupervisorInstance,proto3" json:"pg_supervisor_instance,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *SystemInfo) Reset() {
@@ -1306,6 +1307,13 @@ func (x *SystemInfo) GetReleaseVersion() string {
 		return x.ReleaseVersion
 	}
 	return ""
+}
+
+func (x *SystemInfo) GetPgSupervisorInstance() uint32 {
+	if x != nil {
+		return x.PgSupervisorInstance
+	}
+	return 0
 }
 
 type ChildSelector struct {
@@ -2321,14 +2329,16 @@ func (x *ControlReply) GetTraceConfigList() []byte {
 }
 
 type HeartbeatReport struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NodeName      string                 `protobuf:"bytes,1,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
-	Pid           int32                  `protobuf:"zigzag32,2,opt,name=pid,proto3" json:"pid,omitempty"`
-	Seq           uint64                 `protobuf:"varint,3,opt,name=seq,proto3" json:"seq,omitempty"`
-	MonotonicNs   uint64                 `protobuf:"varint,4,opt,name=monotonic_ns,json=monotonicNs,proto3" json:"monotonic_ns,omitempty"`
-	PgDrops       uint64                 `protobuf:"varint,5,opt,name=pg_drops,json=pgDrops,proto3" json:"pg_drops,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	NodeName       string                 `protobuf:"bytes,1,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	Pid            int32                  `protobuf:"zigzag32,2,opt,name=pid,proto3" json:"pid,omitempty"`
+	Seq            uint64                 `protobuf:"varint,3,opt,name=seq,proto3" json:"seq,omitempty"`
+	MonotonicNs    uint64                 `protobuf:"varint,4,opt,name=monotonic_ns,json=monotonicNs,proto3" json:"monotonic_ns,omitempty"`
+	PgDrops        uint64                 `protobuf:"varint,5,opt,name=pg_drops,json=pgDrops,proto3" json:"pg_drops,omitempty"`
+	HandlerBusyMs  uint32                 `protobuf:"varint,6,opt,name=handler_busy_ms,json=handlerBusyMs,proto3" json:"handler_busy_ms,omitempty"`
+	HandlerLimitMs uint32                 `protobuf:"varint,7,opt,name=handler_limit_ms,json=handlerLimitMs,proto3" json:"handler_limit_ms,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *HeartbeatReport) Reset() {
@@ -2392,6 +2402,20 @@ func (x *HeartbeatReport) GetMonotonicNs() uint64 {
 func (x *HeartbeatReport) GetPgDrops() uint64 {
 	if x != nil {
 		return x.PgDrops
+	}
+	return 0
+}
+
+func (x *HeartbeatReport) GetHandlerBusyMs() uint32 {
+	if x != nil {
+		return x.HandlerBusyMs
+	}
+	return 0
+}
+
+func (x *HeartbeatReport) GetHandlerLimitMs() uint32 {
+	if x != nil {
+		return x.HandlerLimitMs
 	}
 	return 0
 }
@@ -3028,7 +3052,7 @@ const file_system_supervisor_supervisor_proto_rawDesc = "" +
 	"\x10GetHealthRequest\"%\n" +
 	"\x0fGetChildRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x16\n" +
-	"\x14GetSystemInfoRequest\"\xd7\x02\n" +
+	"\x14GetSystemInfoRequest\"\x8d\x03\n" +
 	"\n" +
 	"SystemInfo\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x16\n" +
@@ -3038,7 +3062,8 @@ const file_system_supervisor_supervisor_proto_rawDesc = "" +
 	"\x0fbuild_timestamp\x18\b \x01(\tR\x0ebuildTimestamp\x12,\n" +
 	"\x12start_timestamp_ms\x18\t \x01(\x04R\x10startTimestampMs\x12!\n" +
 	"\fmachine_name\x18\x0e \x01(\tR\vmachineName\x12'\n" +
-	"\x0frelease_version\x18\x0f \x01(\tR\x0ereleaseVersionJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\n" +
+	"\x0frelease_version\x18\x0f \x01(\tR\x0ereleaseVersion\x124\n" +
+	"\x16pg_supervisor_instance\x18\x10 \x01(\rR\x14pgSupervisorInstanceJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\n" +
 	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0e\"B\n" +
 	"\rChildSelector\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
@@ -3109,13 +3134,15 @@ const file_system_supervisor_supervisor_proto_rawDesc = "" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1d\n" +
 	"\n" +
 	"child_name\x18\x03 \x01(\tR\tchildName\x12*\n" +
-	"\x11trace_config_list\x18\x04 \x01(\fR\x0ftraceConfigList\"\x90\x01\n" +
+	"\x11trace_config_list\x18\x04 \x01(\fR\x0ftraceConfigList\"\xe2\x01\n" +
 	"\x0fHeartbeatReport\x12\x1b\n" +
 	"\tnode_name\x18\x01 \x01(\tR\bnodeName\x12\x10\n" +
 	"\x03pid\x18\x02 \x01(\x11R\x03pid\x12\x10\n" +
 	"\x03seq\x18\x03 \x01(\x04R\x03seq\x12!\n" +
 	"\fmonotonic_ns\x18\x04 \x01(\x04R\vmonotonicNs\x12\x19\n" +
-	"\bpg_drops\x18\x05 \x01(\x04R\apgDrops\"\xc1\x01\n" +
+	"\bpg_drops\x18\x05 \x01(\x04R\apgDrops\x12&\n" +
+	"\x0fhandler_busy_ms\x18\x06 \x01(\rR\rhandlerBusyMs\x12(\n" +
+	"\x10handler_limit_ms\x18\a \x01(\rR\x0ehandlerLimitMs\"\xc1\x01\n" +
 	"\x11SendTimeoutReport\x12\x1f\n" +
 	"\vcaller_node\x18\x01 \x01(\tR\n" +
 	"callerNode\x12\x1f\n" +

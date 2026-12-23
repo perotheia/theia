@@ -135,6 +135,7 @@ artheia gen-fc-lib system/<X>/package.art \
 | flag | effect (vs `gen-fc`) |
 | --- | --- |
 | `gen-fc-lib` | emit `lib/` + `impl/` + a **self-contained proto** (nanopb genrule + `<X>_proto` cc_library), **NO `main/`**. |
+| `--vendored` | copy the runtime headers and sources into the output too. Theia is found at `$THEIA_ROOT`, around Artheia (the submodule), or beside it (`../theia`); otherwise it is an error. |
 | `--out src` | codegen tree. Lib → `src/lib` (regen, gitignored); impl → `src/impl` (**write-once**, tracked). Keep it OUT of the hand-edited `system/` source. |
 | `--ns ara::<X>` | the package's C++ namespace — required, else co-composed packages collide on `Log.hh`. |
 | `--proto-out proto` | the package's proto lands at `proto/system/<X>/` (keyed off the `.art` **FQN**, not `--out`); label `//proto/system/<X>:<X>_proto`. |

@@ -22,6 +22,7 @@ TipcClient::~TipcClient() { disconnect(); }
 
 bool TipcClient::connect(uint32_t tipc_type, uint32_t tipc_instance,
                           int total_timeout_ms, int retry_ms) {
+    disconnect();   // a reconnect must not leak the old socket
     auto deadline = std::chrono::steady_clock::now() +
                     std::chrono::milliseconds(total_timeout_ms);
     const GenServerBase* node = this_node();

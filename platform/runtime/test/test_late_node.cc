@@ -38,6 +38,15 @@ struct Late : rt::GenServer<Late, St> {
 };
 using Ref = rt::RemoteRef<Late, T, 0>;
 
+struct Watcher : rt::GenServer<Watcher, St> {      // monitors the late node, or is one that monitors
+    static constexpr const char* kNodeName = "watcher";
+    Ref ref; std::atomic<int> downs{0};
+    void handle_info(const char* what, St&) {
+        if (std::string(what) == "watch") { ref.connect(1000); ref.monitor(*this); }
+        else if (std::string(what) == "down:late") ++downs;
+    }
+};
+
 struct Inline {
     static constexpr const char* kNodeName = "inline";
     rt::TipcMux* m = nullptr; rt::NodeBinding* b = nullptr; std::atomic<int> r{-1};
@@ -146,6 +155,34 @@ int main() {
         CHECK(peer_tag == int(rt::CallTag::Timeout), "the waiting call ended as %d", peer_tag.load());
         CHECK(watched_fds() == ep, "watchers left: %d, before %d", watched_fds(), ep);
         accept_one.join(); ::close(silent); ::close(hung[0]); ::close(hung[1]);
+    }
+
+    {   // a caller learns of the unload at once: its call ends, its monitor fires, it can connect again
+        Watcher w; w.start();
+        auto* l = new Bound(mux);
+        rt::post_info(w, "watch"); ::usleep(50000);
+        Ref r; CHECK(r.connect(1000), "connect");
+        auto u = mux.unbind(l->b);
+        const auto t = Clock::now(); int took = -1, tag = -1;
+        std::thread caller([&] { tag = int(rt::call<GetReply>(r, Get{}, 0, 5000).tag); took = ms(t); });
+        ::usleep(100000);
+        CHECK(w.downs == 0 && took == -1, "told before the node has stopped");
+        l->node->stop_within(500); delete l->node; delete l;
+        { auto closes = std::move(u); }
+        caller.join(); ::usleep(50000);
+        CHECK(tag == int(rt::CallTag::Error) && took < 1000, "a call sent after unbind ended as %d after %d ms of 5000", tag, took);
+        CHECK(w.downs == 1, "the monitor fired %d times", w.downs.load());
+        Bound next(mux);
+        CHECK(r.connect(1000) && rt::call<GetReply>(r, Get{}, 0, 1000).tag == rt::CallTag::Reply, "the same ref reaches the next one");
+        next.unload(); w.stop();
+    }
+    {   // a node that monitors a peer goes first, then the peer: nobody is told, nothing is left
+        const int ep = watched_fds();
+        Bound peer(mux);
+        auto* w = new Watcher; w->start(); rt::post_info(*w, "watch"); ::usleep(50000);
+        w->stop_within(500); delete w;
+        peer.unload(); ::usleep(50000);
+        CHECK(watched_fds() == ep, "watchers left: %d, before %d", watched_fds(), ep);
     }
 
     {   // timers of a node that goes

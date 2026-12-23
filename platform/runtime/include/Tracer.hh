@@ -41,6 +41,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "MachineInstance.hh" // stack_instance_offset
 #include "TheiaMsgHeader.hh"  // theia::runtime::TheiaMsgHeader + msg-type consts
 #include "RemoteCodec.hh"     // hash_msg_type_ (derives kRecordServiceId)
 
@@ -141,7 +142,10 @@ public:
     // two names; never share a TIPC name between socket types (the same rule
     // LogStreamPump's watcher socket follows).
     static constexpr uint32_t kCollectorTipcType     = 0x80010113u;
-    static constexpr uint32_t kCollectorTipcInstance = 0u;
+    // One collector per STACK: instance N in an isolated stack N (`theia start
+    // --instance N`), else 0. With a fixed 0, TIPC dealt the records of all stacks on
+    // a host out to all their collectors in turn. The pump binds the same value.
+    static uint32_t collector_instance() noexcept { return stack_instance_offset(); }
 
     // service_id the collector's in_records registers: djb2_low16 of the
     // nanopb C type name. The runtime submits under THAT name (the on-wire
@@ -200,7 +204,7 @@ private:
         addr_.family                  = AF_TIPC;
         addr_.addrtype                = TIPC_ADDR_NAME;
         addr_.addr.name.name.type     = kCollectorTipcType;
-        addr_.addr.name.name.instance = kCollectorTipcInstance;
+        addr_.addr.name.name.instance = collector_instance();
         addr_.scope                   = TIPC_NODE_SCOPE;
     }
     ~TraceSubmitter() { if (fd_ >= 0) ::close(fd_); }

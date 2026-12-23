@@ -404,6 +404,11 @@ int main(int argc, char** argv) {
     {
         auto tsync_ctl_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("tsync_ctl");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        tsync_ctl_hb->watch_handler([&tsync_ctl] { return tsync_ctl.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("tsync_ctl").u32("handler_limit_ms", 0));
         if (tsync_ctl_hb->open()) {
             tsync_ctl_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(tsync_ctl_hb));

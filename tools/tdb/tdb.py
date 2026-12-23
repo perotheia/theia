@@ -150,11 +150,19 @@ class _Session:
             self._sup = SupervisorClient.from_workspace(REPO, instance=self._instance)
         return self._sup
 
+    def _pg_instance(self) -> "int | None":
+        """The supervisor whose process groups the nodes of `-i N` join. Not always N:
+        machine N of a rig joins at supervisor 0. The supervisor says which. None
+        (no -i, or a supervisor that does not say) = this process's environment."""
+        if not self._instance:
+            return None
+        return int(self.sup.get_system_info().get("pg_supervisor_instance") or 0) or None
+
     def trace_factory(self) -> TraceClient:
-        return TraceClient.from_workspace(REPO)
+        return TraceClient.from_workspace(REPO, sup_instance=self._pg_instance())
 
     def log_factory(self) -> LogClient:
-        return LogClient.from_workspace(REPO)
+        return LogClient.from_workspace(REPO, sup_instance=self._pg_instance())
 
     def nm_factory(self) -> "NmClient":
         # services/nm over the TIPC probe (tdb.art TdbNm) — backs `wifi`.

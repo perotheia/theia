@@ -238,6 +238,11 @@ int main(int argc, char** argv) {
     {
         auto vucm_campaign_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("vucm_campaign");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        vucm_campaign_hb->watch_handler([&vucm_campaign] { return vucm_campaign.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("vucm_campaign").u32("handler_limit_ms", 0));
         if (vucm_campaign_hb->open()) {
             vucm_campaign_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(vucm_campaign_hb));
@@ -267,6 +272,11 @@ int main(int argc, char** argv) {
     {
         auto vucm_gate_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("vucm_gate");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        vucm_gate_hb->watch_handler([&vucm_gate] { return vucm_gate.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("vucm_gate").u32("handler_limit_ms", 0));
         if (vucm_gate_hb->open()) {
             vucm_gate_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(vucm_gate_hb));

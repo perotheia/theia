@@ -285,6 +285,24 @@ AUTOSAR-named interface contract but no process:
 - **`GenServer`** — sync-first mailbox actor: `handle_call` (request→reply),
   `handle_cast` (fire-and-forget), `handle_info` (unrouted TIPC frame /
   internal signal; default is CRITICAL+abort — drift is a bug).
+  Four things about time and peers:
+  - The heartbeat has a thread of its own; it also reports how long the current
+    handler (or `init`) has been running. The supervisor warns once when that passes
+    3 s. With `"handler_limit_ms": N` in the node's section of `config/<process>.json`
+    it restarts the process when a handler runs longer than N (SIGTERM, then SIGKILL
+    after the child's shutdown time). Set it above the longest honest handler; a
+    blocking `call()` inside a handler counts. GenRunnables are not covered.
+  - A process whose TIPC address another process of the machine already serves does not
+    share it: it logs "address {type, instance} is taken" and ends with exit code 78. The
+    supervisor leaves any child that ends with 78 stopped, whatever its restart type, also
+    a program that is not Theia's: use 78 for "restarting will not help", nothing else.
+  - `ref.monitor(*this)` on a `RemoteRef` tells the node when the peer's process goes
+    away: `handle_info("down:<peer>", s)`, once per connection, at once if it is not
+    connected. `ref.connect()` again to reconnect. Calls in flight then return `Error`
+    at once, not `Timeout`. A peer that hangs is still a `Timeout`.
+  - `cast(*this, msg, netgraph::<peer>)` opens a connection per message, so there is
+    nothing to monitor: it returns false when the peer is absent. To follow a peer's
+    presence without a ref use `TipcTopology`.
 - **`GenStateM`** — finite state machine (Erlang `gen_statem` shape);
   per-state event handlers + timeouts.
 - **`GenRunnable`** — a free worker thread: `do_start` / `do_loop` /

@@ -17,6 +17,7 @@
 
 #include "ExitCode.hh" // platform/runtime — kExitAddressTaken
 #include "Logger.hh"   // platform/runtime — process_logger()
+#include "MachineInstance.hh"   // machine_instance_offset()
 
 #include <algorithm>
 #include <cerrno>
@@ -578,7 +579,8 @@ SystemInfoData Supervisor::ctl_get_system_info() {
 // path. Updates the watchdog table + fires the saved trace/log re-push on the
 // first beat after a gap (#361).
 void Supervisor::ctl_on_heartbeat(const std::string& node_name, pid_t pid,
-                                  uint64_t seq, uint64_t pg_drops) {
+                                  uint64_t seq, uint64_t pg_drops,
+                                  uint32_t busy_ms, uint32_t busy_limit_ms) {
     auto now = std::chrono::steady_clock::now();
     auto& s = heartbeats_[pid];
     s.last_seen = now;
@@ -592,6 +594,27 @@ void Supervisor::ctl_on_heartbeat(const std::string& node_name, pid_t pid,
                           std::to_string(pg_drops - s.pg_drops) + " pg message(s), " +
                           std::to_string(pg_drops) + " in all: see its log");
     s.pg_drops = pg_drops;
+    // The process beats, but one of its nodes has been in the same handler for long.
+    constexpr uint32_t kBusyWarnMs = 3000;
+    if (busy_limit_ms ? busy_ms > busy_limit_ms : busy_ms >= kBusyWarnMs) {
+        const std::string what = "watchdog: node " + node_name + " (pid " +
+            std::to_string(static_cast<int>(pid)) + ") has been in one handler for " +
+            std::to_string(busy_ms) + " ms";
+        if (busy_limit_ms == 0) {
+            if (s.busy_warned.insert(node_name).second)
+                engine_log().warn(what + "; it has no handler_limit_ms, so it is left running");
+        } else if (watchdog_kill_.count(pid) == 0) {
+            for (auto* w : all_workers(*root_)) {
+                if (w->pid != pid || w->terminating) continue;
+                const std::string msg =
+                    what + ", its limit is " + std::to_string(busy_limit_ms) + "; SIGTERMing";
+                log_warn(msg);
+                emit_event(/*kind=*/8, w, supervisor_of(*w), 0, "", msg);
+                watchdog_stop(*w);
+                break;
+            }
+        }
+    }
     engine_log().debug("heartbeat node=" + node_name + " pid=" +
                        std::to_string(static_cast<int>(pid)) + " seq=" +
                        std::to_string(seq));
@@ -835,9 +858,7 @@ void Supervisor::start_worker(WorkerNode& w) {
     // Only Theia FC binaries take --tipc; a child with no TIPC-addressed nodes
     // (e.g. a pure third-party binary) is skipped (its w.nodes is empty).
     if (!w.nodes.empty()) {
-        unsigned machine_idx = 0;
-        if (const char* mi = std::getenv("THEIA_MACHINE_INSTANCE"); mi && *mi)
-            machine_idx = static_cast<unsigned>(std::strtoul(mi, nullptr, 10));
+        const unsigned machine_idx = ::theia::runtime::machine_instance_offset();
         std::string tipc;
         for (const auto& ni : w.nodes) {
             if (ni.tipc_type.empty()) continue;   // address-less node, skip
@@ -1432,7 +1453,8 @@ void Supervisor::dispatch(ExecCommand& cmd) {
             rep.status = ctl_terminate_child(cmd.name);
             break;
         case Op::OnHeartbeat:
-            ctl_on_heartbeat(cmd.name, cmd.pid, cmd.seq, cmd.pg_drops);
+            ctl_on_heartbeat(cmd.name, cmd.pid, cmd.seq, cmd.pg_drops,
+                             cmd.busy_ms, cmd.busy_limit_ms);
             break;
         case Op::OnSendTimeout:
             ctl_on_send_timeout(cmd.name, cmd.callee, cmd.iface, cmd.method,
@@ -2552,14 +2574,34 @@ void Supervisor::do_get_system_info(SystemInfoData& info) {
 // Convention: a worker is "watched" once it has sent at least one
 // HeartbeatReport. Bash daemons / passive children that never report
 // stay exempt. The grace period is hardcoded here (3 × the expected
-// 1 Hz period, i.e. 3s without a beat = wedged). The manifest carries
+// 1 Hz period, i.e. 3s without a beat = dead or stopped.
+// A beat alone does not say that the handlers return: see handler_busy_ms in
+// ctl_on_heartbeat). The manifest carries
 // watchdog_max_missed on the supervisor's .art node; param-from-art
 // plumbing is a follow-up.
 // ---------------------------------------------------------------------------
 
+void Supervisor::watchdog_stop(const WorkerNode& w) {
+    ::kill(w.pid, SIGTERM);
+    const int ms = w.shutdown.kind == Shutdown::kTimeout ? w.shutdown.timeout_ms : 5000;
+    watchdog_kill_.emplace(w.pid, std::chrono::steady_clock::now() +
+                                      std::chrono::milliseconds(ms));
+}
+
 void Supervisor::check_heartbeats() {
     using namespace std::chrono;
     const auto now = steady_clock::now();
+    for (auto it = watchdog_kill_.begin(); it != watchdog_kill_.end(); ) {
+        const WorkerNode* w = nullptr;
+        for (const auto* x : all_workers(*root_)) if (x->pid == it->first) w = x;
+        if (w && now < it->second) { ++it; continue; }
+        if (w) {
+            log_warn("watchdog: " + w->name + " (pid=" + std::to_string(it->first) +
+                     ") did not end on SIGTERM; SIGKILLing");
+            ::killpg(it->first, SIGKILL);
+        }
+        it = watchdog_kill_.erase(it);
+    }
     constexpr milliseconds kMaxAge{3000};  // 3s = 3 missed beats at 1Hz
 
     // Drop entries for pids that aren't alive any more (avoids growing
@@ -2598,7 +2640,7 @@ void Supervisor::check_heartbeats() {
                     << " ms ago); SIGTERMing";
                 log_warn(msg.str());
                 emit_event(/*kind=*/8, w, supervisor_of(*w), 0, "", msg.str());
-                ::kill(w->pid, SIGTERM);   // SIGCHLD reap + restart strategy
+                watchdog_stop(*w);         // SIGCHLD reap + restart strategy
             } else {
                 // Sidecar pg member missed its keepalive — evict it from pg (no
                 // worker to SIGTERM). The shrunk membership push tells watchers.

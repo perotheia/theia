@@ -381,14 +381,15 @@ class TraceClient:
         self.obs = observer
 
     @classmethod
-    def from_workspace(cls, repo: str | Path) -> "TraceClient":
+    def from_workspace(cls, repo: str | Path,
+                       sup_instance: "int | None" = None) -> "TraceClient":
         import sys
         repo = Path(repo)
         sys.path.insert(0, str(repo / "artheia"))
         from artheia.observer.observer import TraceObserver
         obs = TraceObserver.from_log_art(
             str(repo / "system/services/log/component.art"),
-            proto_root=str(repo / _PROTO))
+            proto_root=str(repo / _PROTO), sup_instance=sup_instance)
         obs.start()
         return cls(obs)
 
@@ -411,14 +412,15 @@ class LogClient:
         self.obs = observer
 
     @classmethod
-    def from_workspace(cls, repo: str | Path) -> "LogClient":
+    def from_workspace(cls, repo: str | Path,
+                       sup_instance: "int | None" = None) -> "LogClient":
         import sys
         repo = Path(repo)
         sys.path.insert(0, str(repo / "artheia"))
         from artheia.observer.log_observer import LogObserver
         obs = LogObserver.from_log_art(
             str(repo / "system/services/log/component.art"),
-            proto_root=str(repo / _PROTO))
+            proto_root=str(repo / _PROTO), sup_instance=sup_instance)
         obs.start()
         return cls(obs)
 

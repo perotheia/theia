@@ -29,6 +29,7 @@
 #include <functional>
 #include <future>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -264,6 +265,8 @@ struct ExecCommand {
     pid_t                    pid{-1};       // OnHeartbeat
     uint64_t                 seq{0};        // OnHeartbeat
     uint64_t                 pg_drops{0};   // OnHeartbeat: the node's dropped pg messages
+    uint32_t                 busy_ms{0};       // OnHeartbeat: its current handler's run time
+    uint32_t                 busy_limit_ms{0}; // OnHeartbeat: the node's limit for it (0 = none)
 
     std::string              callee;        // OnSendTimeout
     std::string              iface;         // OnSendTimeout
@@ -458,7 +461,8 @@ public:
 
     // HeartbeatReport ingress (SupervisorCtl::handle_cast posts this).
     void ctl_on_heartbeat(const std::string& node_name, pid_t pid,
-                          uint64_t seq, uint64_t pg_drops = 0);
+                          uint64_t seq, uint64_t pg_drops = 0,
+                          uint32_t busy_ms = 0, uint32_t busy_limit_ms = 0);
     // SendTimeoutReport ingress → a kind=7 supervision event.
     void ctl_on_send_timeout(const std::string& caller, const std::string& callee,
                              const std::string& iface, const std::string& method,
@@ -663,9 +667,15 @@ private:
         std::chrono::steady_clock::time_point last_seen;
         uint64_t                              last_seq{0};
         uint64_t                              pg_drops{0};   // the last reported total
+        std::set<std::string>                 busy_warned;   // nodes named once as busy
     };
     std::map<pid_t, HeartbeatState>  heartbeats_;
     void check_heartbeats();
+    // The watchdog's stop: SIGTERM, and SIGKILL after the child's shutdown time if it
+    // is still there. A process that hangs or is stopped does not follow SIGTERM. Not
+    // stop_worker(): that blocks the loop, and its reap applies no restart strategy.
+    void watchdog_stop(const WorkerNode& w);
+    std::map<pid_t, std::chrono::steady_clock::time_point> watchdog_kill_;
 
     // ---- process groups (pg) — TIPC name-sequence multicast -----------------
     //

@@ -194,10 +194,11 @@ NodeBinding* TipcMux::binding_for(uint32_t tipc_type, uint32_t tipc_instance) {
 
 void TipcMux::watch_fd_for_replies_(
     int fd,
-    std::function<void(uint32_t, const uint8_t*, uint16_t)> sink) {
+    std::function<void(uint32_t, const uint8_t*, uint16_t)> sink,
+    std::function<void()> on_closed) {
     std::lock_guard<std::mutex> lk(mu_);
     add_to_epoll_(fd, EPOLLIN);
-    reply_sinks_[fd] = std::move(sink);
+    reply_sinks_[fd] = ReplySink{std::move(sink), std::move(on_closed)};
 }
 
 void TipcMux::unwatch_reply_fd(int fd) {
@@ -355,8 +356,10 @@ void TipcMux::loop_() {
                             (errno == EAGAIN || errno == EWOULDBLOCK ||
                              errno == EINTR);
                         if (!transient) {
+                            auto closed = std::move(sit->second.on_closed);
                             reply_sinks_.erase(sit);
                             ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, nullptr);
+                            if (closed) closed();   // under mu_, as the sink is
                         }
                         continue;
                     }
@@ -370,7 +373,7 @@ void TipcMux::loop_() {
                             uint16_t avail = (uint16_t)(n - sizeof(TheiaMsgHeader));
                             uint16_t plen = hdr.proto_len < avail ? hdr.proto_len
                                                                   : avail;
-                            sit->second(hdr.rpc.correlation_id,
+                            sit->second.reply(hdr.rpc.correlation_id,
                                         buf + sizeof(TheiaMsgHeader), plen);
                         }
                     }
@@ -463,12 +466,14 @@ TipcMux* process_mux() noexcept { return process_mux_slot(); }
 // Free hook (declared in NodeRef.hh) — registers a RemoteRef's reply fd
 // with the process mux. No-op when no mux is published (a cast-only
 // caller never needs reply demux; a unit test may run without a mux).
-void watch_reply_fd(
+bool watch_reply_fd(
     int fd,
-    std::function<void(uint32_t, const uint8_t*, uint16_t)> sink) {
-    if (TipcMux* mux = process_mux()) {
-        mux->watch_reply_fd(fd, std::move(sink));
-    }
+    std::function<void(uint32_t, const uint8_t*, uint16_t)> sink,
+    std::function<void()> on_closed) {
+    TipcMux* mux = process_mux();
+    if (!mux) return false;
+    mux->watch_reply_fd(fd, std::move(sink), std::move(on_closed));
+    return true;
 }
 
 // Free hook (declared in NodeRef.hh) — unregister a RemoteRef's reply fd from

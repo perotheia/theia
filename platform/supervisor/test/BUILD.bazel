@@ -25,3 +25,34 @@ cc_binary(
     copts = ["-std=c++17"],
     deps = ["//platform/runtime"],
 )
+
+cc_binary(
+    name = "hang_node",
+    testonly = True,
+    srcs = ["hang_node.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//platform/runtime:runtime"],
+)
+
+cc_test(
+    name = "test_watchdog",
+    size = "small",
+    srcs = ["test_watchdog.cc"],
+    args = [
+        "$(rootpath //platform/supervisor/main:supervisor)",
+        "$(rootpath :hang_node)",
+    ],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = [
+        ":hang_node",
+        "//platform/supervisor/main:supervisor",
+    ],
+)
+
+cc_test(
+    name = "test_registry",
+    size = "small",
+    srcs = ["test_registry.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//platform/supervisor/impl:supervisor_engine"],
+)

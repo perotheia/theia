@@ -3,6 +3,7 @@
 #include "registry.h"
 
 #include "Logger.hh"   // platform/runtime — process_logger()
+#include "MachineInstance.hh"   // machine_instance_offset()
 
 #include <stdexcept>
 #include <string>
@@ -34,7 +35,10 @@ ResolvedAddr parse_addr(const NodeInfo& ni) {
     ResolvedAddr a;
     try {
         a.type     = static_cast<uint32_t>(std::stoul(ni.tipc_type, nullptr, 0));
-        a.instance = static_cast<uint32_t>(std::stoul(ni.tipc_instance, nullptr, 0));
+        // Where the child is BOUND: the declared instance + this supervisor's machine
+        // index, the same shift start_worker() puts into the child's --tipc.
+        a.instance = static_cast<uint32_t>(std::stoul(ni.tipc_instance, nullptr, 0)) +
+                     ::theia::runtime::machine_instance_offset();
         a.ok       = true;
     } catch (...) {
         ::theia::runtime::process_logger().warn(

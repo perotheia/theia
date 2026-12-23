@@ -51,6 +51,8 @@
 #include "RemoteCodec.hh"    // service_id for the fan-out frame
 #include "TheiaMsgHeader.hh"
 #include "PgClient.hh"       // OTP pg:monitor — membership-driven fan-out + tailer
+#include "Logger.hh"           // isolated_log_path
+#include "MachineInstance.hh"  // machine_instance_offset
 #include "lib/log_codecs.hh" // RemoteCodec<system_services_log_LogRecord>
 
 namespace ara::log {
@@ -71,7 +73,8 @@ public:
     // Supervisor control node (SupervisorCtl) TIPC address — where
     // GetLoggerPolicy is served. Matches platform/supervisor/system/component.art.
     static constexpr uint32_t kSupervisorCtlType     = 0x80020001;
-    static constexpr uint32_t kSupervisorCtlInstance = 0;
+    // This machine's own supervisor: bound at the machine index, as in an isolated stack.
+    static uint32_t supervisor_ctl_instance() { return ::theia::runtime::machine_instance_offset(); }
 
     static LogHub& instance() {
         static LogHub h;
@@ -147,7 +150,7 @@ private:
     std::vector<TailFile> fetch_and_open_() {
         std::vector<TailFile> out;
         ::theia::runtime::TipcClient cli;
-        if (!cli.connect(kSupervisorCtlType, kSupervisorCtlInstance,
+        if (!cli.connect(kSupervisorCtlType, supervisor_ctl_instance(),
                          /*total_timeout_ms=*/3000)) {
             std::fprintf(stderr,
                 "[log_hub] tailer: cannot reach supervisor ctl 0x%08x — "
@@ -212,7 +215,7 @@ private:
                 TailFile f;
                 f.node = e.node;
                 f.tag  = tag;
-                f.path = e.path;
+                f.path = ::theia::runtime::isolated_log_path(e.path);   // where the node writes
                 // Open + seek to END (follow new lines; the ring has backlog).
                 f.fd = ::open(f.path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
                 if (f.fd >= 0) ::lseek(f.fd, 0, SEEK_END);

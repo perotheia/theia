@@ -40,7 +40,7 @@
 
 #include "TheiaMsgHeader.hh"
 #include "PgClient.hh"          // PG name-sequence multicast egress
-#include "Tracer.hh"            // kCollectorTipcType/-Instance — the ingest addr
+#include "Tracer.hh"            // kCollectorTipcType, collector_instance() — the ingest addr
                                 // (single source shared with every submitter)
 #include "lib/log_codecs.hh"    // RemoteCodec<system_services_log_TraceRecord>
 
@@ -80,7 +80,7 @@ void TraceStreamPump::do_start() {
 
 void TraceStreamPump::do_loop() {
     int fd = bind_dgram(::theia::runtime::TraceSubmitter::kCollectorTipcType,
-                        ::theia::runtime::TraceSubmitter::kCollectorTipcInstance);
+                        ::theia::runtime::TraceSubmitter::collector_instance());
     if (fd < 0) {
         std::fprintf(stderr, "[%s] FAILED to bind ingest 0x%08x — no traces\n",
                      kNodeName,

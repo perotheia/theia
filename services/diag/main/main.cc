@@ -404,6 +404,11 @@ int main(int argc, char** argv) {
     {
         auto uds_router_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("uds_router");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        uds_router_hb->watch_handler([&uds_router] { return uds_router.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("uds_router").u32("handler_limit_ms", 0));
         if (uds_router_hb->open()) {
             uds_router_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(uds_router_hb));
@@ -438,6 +443,11 @@ int main(int argc, char** argv) {
     {
         auto diag_tester_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("diag_tester");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        diag_tester_hb->watch_handler([&diag_tester] { return diag_tester.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("diag_tester").u32("handler_limit_ms", 0));
         if (diag_tester_hb->open()) {
             diag_tester_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(diag_tester_hb));

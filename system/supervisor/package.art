@@ -338,6 +338,9 @@ message SystemInfo {
     string  machine_name [max_size:64]
     // 15 — the deployed release/software version (UCM), for GetSystemInfo readout.
     string  release_version [max_size:48]
+    // 16 — the supervisor whose process groups this stack's nodes join: N in an
+    // isolated stack (`theia start --instance N`), 0 on every machine of a rig.
+    uint32  pg_supervisor_instance
 }
 
 message ChildSelector {
@@ -589,6 +592,10 @@ message HeartbeatReport {
     uint64  monotonic_ns
     uint64  pg_drops            // pg / cast messages this process dropped so far (too big
                                 // to encode, truncated, undecodable: runtime PgDrops.hh)
+    uint32  handler_busy_ms     // how long the node's current handler has been running;
+                                // 0 = none runs, or a node without a mailbox
+    uint32  handler_limit_ms    // the node's own limit (param handler_limit_ms): past it
+                                // the supervisor restarts the process. 0 = warn only
 }
 
 // Emitted by a node when its outbound call/cast/send_request did not

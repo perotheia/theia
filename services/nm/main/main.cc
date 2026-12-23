@@ -164,6 +164,11 @@ int main(int argc, char** argv) {
     {
         auto nm_daemon_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("nm_daemon");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        nm_daemon_hb->watch_handler([&nm_daemon] { return nm_daemon.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("nm_daemon").u32("handler_limit_ms", 0));
         if (nm_daemon_hb->open()) {
             nm_daemon_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(nm_daemon_hb));
@@ -241,6 +246,11 @@ int main(int argc, char** argv) {
     {
         auto nm_poller_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("nm_poller");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        nm_poller_hb->watch_handler([&nm_poller] { return nm_poller.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("nm_poller").u32("handler_limit_ms", 0));
         if (nm_poller_hb->open()) {
             nm_poller_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(nm_poller_hb));
@@ -337,6 +347,11 @@ int main(int argc, char** argv) {
     {
         auto nm_cfg_gate_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("nm_cfg_gate");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        nm_cfg_gate_hb->watch_handler([&nm_cfg_gate] { return nm_cfg_gate.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("nm_cfg_gate").u32("handler_limit_ms", 0));
         if (nm_cfg_gate_hb->open()) {
             nm_cfg_gate_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(nm_cfg_gate_hb));
@@ -415,6 +430,11 @@ int main(int argc, char** argv) {
     {
         auto nm_cfg_txn_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("nm_cfg_txn");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        nm_cfg_txn_hb->watch_handler([&nm_cfg_txn] { return nm_cfg_txn.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("nm_cfg_txn").u32("handler_limit_ms", 0));
         if (nm_cfg_txn_hb->open()) {
             nm_cfg_txn_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(nm_cfg_txn_hb));

@@ -339,6 +339,11 @@ int main(int argc, char** argv) {
     {
         auto per_client_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("per_client");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        per_client_hb->watch_handler([&per_client] { return per_client.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("per_client").u32("handler_limit_ms", 0));
         if (per_client_hb->open()) {
             per_client_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(per_client_hb));
@@ -373,6 +378,11 @@ int main(int argc, char** argv) {
     {
         auto per_manager_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("per_manager");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        per_manager_hb->watch_handler([&per_manager] { return per_manager.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("per_manager").u32("handler_limit_ms", 0));
         if (per_manager_hb->open()) {
             per_manager_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(per_manager_hb));

@@ -317,8 +317,9 @@ public:
     // below via process_mux().
     void watch_reply_fd(
         int fd,
-        std::function<void(uint32_t, const uint8_t*, uint16_t)> sink) {
-        watch_fd_for_replies_(fd, std::move(sink));
+        std::function<void(uint32_t, const uint8_t*, uint16_t)> sink,
+        std::function<void()> on_closed = nullptr) {
+        watch_fd_for_replies_(fd, std::move(sink), std::move(on_closed));
     }
 
     // Unregister a reply fd watched via watch_reply_fd() — drop it from epoll
@@ -337,7 +338,13 @@ private:
     int  bind_listen_(uint32_t type, uint32_t instance);
     void add_to_epoll_(int fd, uint32_t event_mask);
     void watch_fd_for_replies_(int fd,
-        std::function<void(uint32_t, const uint8_t*, uint16_t)> sink);
+        std::function<void(uint32_t, const uint8_t*, uint16_t)> sink,
+        std::function<void()> on_closed = nullptr);
+
+    struct ReplySink {
+        std::function<void(uint32_t, const uint8_t*, uint16_t)> reply;
+        std::function<void()> on_closed;   // the peer closed; runs once, under mu_
+    };
 
     std::atomic<bool>               running_{false};
     std::thread                     thread_;
@@ -350,7 +357,7 @@ private:
     std::unordered_map<int, NodeBinding*>      client_fd_to_binding_;
     // outbound client fd → reply sink (for our own RemoteRef replies).
     std::unordered_map<int,
-        std::function<void(uint32_t, const uint8_t*, uint16_t)>> reply_sinks_;
+        ReplySink> reply_sinks_;
 };
 
 // ---- process-wide TipcMux accessor ---------------------------------------

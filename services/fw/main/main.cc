@@ -242,6 +242,11 @@ int main(int argc, char** argv) {
     {
         auto fw_daemon_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("fw_daemon");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        fw_daemon_hb->watch_handler([&fw_daemon] { return fw_daemon.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("fw_daemon").u32("handler_limit_ms", 0));
         if (fw_daemon_hb->open()) {
             fw_daemon_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(fw_daemon_hb));

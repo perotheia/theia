@@ -144,6 +144,7 @@ message SystemInfo {
     uint64 start_timestamp_ms = 9;
     string machine_name = 14;
     string release_version = 15;
+    uint32 pg_supervisor_instance = 16;
     reserved 4, 5, 6, 10, 11, 12, 13;
 }
 
@@ -254,6 +255,8 @@ message HeartbeatReport {
     uint64 seq = 3;
     uint64 monotonic_ns = 4;
     uint64 pg_drops = 5;
+    uint32 handler_busy_ms = 6;
+    uint32 handler_limit_ms = 7;
 }
 
 message SendTimeoutReport {

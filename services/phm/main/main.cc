@@ -156,6 +156,11 @@ int main(int argc, char** argv) {
     {
         auto phm_fsm_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("phm_fsm");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        phm_fsm_hb->watch_handler([&phm_fsm] { return phm_fsm.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("phm_fsm").u32("handler_limit_ms", 0));
         if (phm_fsm_hb->open()) {
             phm_fsm_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(phm_fsm_hb));
@@ -240,6 +245,11 @@ int main(int argc, char** argv) {
     {
         auto phm_gate_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("phm_gate");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        phm_gate_hb->watch_handler([&phm_gate] { return phm_gate.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("phm_gate").u32("handler_limit_ms", 0));
         if (phm_gate_hb->open()) {
             phm_gate_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(phm_gate_hb));

@@ -265,6 +265,16 @@ public:
     void     set_tipc_instance(uint32_t inst) { tipc_instance_ = inst; }
     uint32_t tipc_instance() const { return tipc_instance_; }
 
+    // How long the handler (or init) that runs now has been running, in ms; 0 when
+    // the node waits for a message. Any thread. The heartbeat carries it, so the
+    // supervisor sees a handler that does not return (HeartbeatPublisher.hh).
+    uint32_t handler_busy_ms() const noexcept {
+        const int64_t since = busy_since_ns_.load(std::memory_order_relaxed);
+        if (since == 0) return 0;
+        const int64_t ms = (steady_ns_() - since) / 1000000;
+        return ms < 1 ? 1u : ms > 0xffffffffLL ? 0xffffffffu : static_cast<uint32_t>(ms);
+    }
+
 protected:
     // Override in Derived (via GenServer<Derived, State>) to forward
     // a const-char* "info" message to the typed handle_info(...) on
@@ -288,7 +298,9 @@ private:
         // before the first message. A node bootstraps its work loop here
         // (e.g. post_info(*this, ...)) — the items it enqueues land in the
         // mailbox below in order.
+        busy_since_ns_.store(steady_ns_(), std::memory_order_relaxed);
         dispatch_init_();
+        busy_since_ns_.store(0, std::memory_order_relaxed);
         while (true) {
             MailboxFn fn;
             {
@@ -306,7 +318,9 @@ private:
                 fn = std::move(front.fn);
                 mailbox_.pop_front();
             }
+            busy_since_ns_.store(steady_ns_(), std::memory_order_relaxed);
             fn(this);  // dispatches into Derived via the captured lambda
+            busy_since_ns_.store(0, std::memory_order_relaxed);
         }
         // Orderly teardown: terminate() runs on the server's own
         // thread, after the mailbox is drained.
@@ -331,6 +345,12 @@ private:
         MailboxFn fn;
     };
 
+    static int64_t steady_ns_() noexcept {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    std::atomic<int64_t>   busy_since_ns_{0};   // 0 = no handler runs
     std::atomic<bool>      running_{false};
     std::thread            thread_;
     mutable std::mutex     mu_;               // mutable: const conflated_drops()

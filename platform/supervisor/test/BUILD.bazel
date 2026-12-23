@@ -1,7 +1,7 @@
 # HAND-OWNED. Supervisor tests that need no installed stack (the *.py here are
 # live smokes, run by hand).
 
-load("@rules_cc//cc:defs.bzl", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 
 cc_test(
     name = "test_escalation_exit",
@@ -10,4 +10,35 @@ cc_test(
     args = ["$(rootpath //platform/supervisor/main:supervisor)"],
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     data = ["//platform/supervisor/main:supervisor"],
+)
+
+cc_binary(
+    name = "hang_node",
+    testonly = True,
+    srcs = ["hang_node.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//platform/runtime:runtime"],
+)
+
+cc_test(
+    name = "test_watchdog",
+    size = "small",
+    srcs = ["test_watchdog.cc"],
+    args = [
+        "$(rootpath //platform/supervisor/main:supervisor)",
+        "$(rootpath :hang_node)",
+    ],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = [
+        ":hang_node",
+        "//platform/supervisor/main:supervisor",
+    ],
+)
+
+cc_test(
+    name = "test_registry",
+    size = "small",
+    srcs = ["test_registry.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//platform/supervisor/impl:supervisor_engine"],
 )

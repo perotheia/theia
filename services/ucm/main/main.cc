@@ -157,6 +157,11 @@ int main(int argc, char** argv) {
     {
         auto ucm_fsm_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("ucm_fsm");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        ucm_fsm_hb->watch_handler([&ucm_fsm] { return ucm_fsm.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("ucm_fsm").u32("handler_limit_ms", 0));
         if (ucm_fsm_hb->open()) {
             ucm_fsm_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(ucm_fsm_hb));
@@ -246,6 +251,11 @@ int main(int argc, char** argv) {
     {
         auto ucm_gate_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("ucm_gate");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        ucm_gate_hb->watch_handler([&ucm_gate] { return ucm_gate.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("ucm_gate").u32("handler_limit_ms", 0));
         if (ucm_gate_hb->open()) {
             ucm_gate_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(ucm_gate_hb));
@@ -329,6 +339,11 @@ int main(int argc, char** argv) {
     {
         auto ucm_daemon_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("ucm_daemon");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        ucm_daemon_hb->watch_handler([&ucm_daemon] { return ucm_daemon.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("ucm_daemon").u32("handler_limit_ms", 0));
         if (ucm_daemon_hb->open()) {
             ucm_daemon_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(ucm_daemon_hb));

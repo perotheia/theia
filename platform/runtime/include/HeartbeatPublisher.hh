@@ -15,14 +15,14 @@
 // supervisor's NodeReportIf receiver (SupervisorCtl, TIPC 0x80020001/0), keyed
 // by service_id = djb2_low16("system_supervisor_HeartbeatReport") — the same
 // id the supervisor's register_cast<HeartbeatReport> binds, so it matches by
-// construction. We hand-encode the five proto3 fields (5: pg_drops, PgDrops.hh) + frame a TheiaMsgHeader
+// construction. We hand-encode the proto3 fields + frame a TheiaMsgHeader
 // here rather than pull the supervisor's .pb.h in, because:
 //
 //   * platform/runtime is BELOW the supervisor proto in the build graph — the
 //     supervisor proto DEPENDS ON //platform/runtime:runtime_proto_src, so a
 //     runtime→supervisor-proto edge would be a CYCLE. HeartbeatPublisher.hh is
 //     part of runtime:runtime's hdrs glob, so it must not #include it.
-//   * The HeartbeatReport schema is 4 stable scalar fields; hand-encoding is
+//   * The HeartbeatReport schema is a few stable scalar fields; hand-encoding is
 //     trivial and exactly the pattern Tracer.hh's TraceSubmitter already uses
 //     to frame a TraceRecord cast without nanopb in the hot path.
 //
@@ -51,6 +51,7 @@
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <linux/tipc.h>
 #include <mutex>
 #include <string>
@@ -98,6 +99,17 @@ public:
 
     HeartbeatPublisher(const HeartbeatPublisher&)            = delete;
     HeartbeatPublisher& operator=(const HeartbeatPublisher&) = delete;
+
+    // The beat comes from a thread of its own, so by itself it says only that the
+    // process lives. With this it also carries how long the node's current handler has
+    // been running (GenServerBase::handler_busy_ms). The supervisor warns about one that
+    // runs long, and restarts the process when it exceeds limit_ms. 0 = never restart
+    // for it: only the node's author knows how long a handler may take.
+    // Call before start().
+    void watch_handler(std::function<uint32_t()> busy_ms, uint32_t limit_ms) {
+        busy_ms_  = std::move(busy_ms);
+        limit_ms_ = limit_ms;
+    }
 
     // Open a SEQPACKET socket. Succeeds as long as AF_TIPC is available — the
     // CONNECT to the supervisor is LAZY (done in send_once, retried every tick)
@@ -153,7 +165,7 @@ public:
             if (!connected_) return;
         }
         std::string rec;
-        rec.reserve(48);
+        rec.reserve(64);
         pb_string(rec, 1, node_name_.c_str(), node_name_.size());   // node_name
         // pid is sint32 (zigzag); the supervisor decodes the same encoding.
         pb_varint_field(rec, 2, zigzag32(self_pid_));               // pid
@@ -161,6 +173,9 @@ public:
         pb_varint_field(rec, 4, monotonic_ns());                   // monotonic_ns
         if (const uint64_t d = PgDrops::get().total())             // pg_drops (proto3:
             pb_varint_field(rec, 5, d);                             //  0 = absent)
+        if (const uint32_t b = busy_ms_ ? busy_ms_() : 0u)
+            pb_varint_field(rec, 6, b);                             // handler_busy_ms
+        if (limit_ms_) pb_varint_field(rec, 7, limit_ms_);          // handler_limit_ms
 
         TheiaMsgHeader hdr{};
         hdr.bus_type        = kBusTypeRpc;
@@ -255,6 +270,8 @@ private:
     pid_t                 self_pid_ = -1;
     std::atomic<bool>     running_  {false};
     std::thread           thread_;
+    std::function<uint32_t()> busy_ms_;          // null = not watched (a runnable)
+    uint32_t              limit_ms_  = 0;
     uint32_t              period_ms_ = 0;
     std::mutex                wake_mu_;   // guards the interruptible period wait
     std::condition_variable   wake_cv_;   // stop() notifies to break the wait

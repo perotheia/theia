@@ -144,6 +144,7 @@ int main() {
         check(st.runs("steady") && st.row("steady").pid == steady, "the other group's child still has its pid");
     }
 
+    ::unlink(well.c_str());
     // Without the word: the supervisor ends, with 1.
     std::ofstream(path) << group("root", "", group("plugins_sup", "", worker("sick", sick)));
     {

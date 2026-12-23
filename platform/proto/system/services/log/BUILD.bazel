@@ -1,37 +1,15 @@
 # Generated nanopb sources for the system.services.log package.
 #
-# .pb.{c,h} are BUILT, not committed: the genrule below invokes
-# nanopb_generator (a system-installed tool) on the .proto. To
-# regenerate manually for inspection, run from the repo root:
-#
-#   nanopb_generator platform/proto/system/services/log/log.proto
+# .pb.{c,h} are BUILT, not committed: see //platform/runtime:nanopb.bzl.
+
+load("//platform/runtime:nanopb.bzl", "nanopb_codec")
 
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "log_pb",
-    srcs = [
-        "log.proto",
-        # nanopb_generator auto-loads the same-basename .options next to
-        # the .proto (pins LogRecord.line to BUFSIZ etc.) — list it so it's
-        # present in the sandbox.
-        "log.options",
-        # HERMETICITY: nanopb generator runs off PATH (host .venv); listing its
-        # package source puts the generator CODE in this action's cache key, so
-        # a generator/.venv upgrade invalidates stale codegen. See
-        # toolchains/codegen/theia_codegen.bzl.
-        "@theia_codegen//:nanopb_generator_src",
-    ],
-    outs = [
-        "log.pb.c",
-        "log.pb.h",
-    ],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location log.proto));"
-        + " out_dir=$$(dirname $(location log.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir log.proto;",
-    tools = [],
-    local = True,
+    options = "log.options",
+    proto = "log.proto",
 )
 
 filegroup(

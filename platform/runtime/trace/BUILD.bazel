@@ -119,8 +119,4 @@ cc_test(
         # we only #include the sm one.
         "//platform/proto:platform_protos",
     ],
-    linkopts = [
-        # nanopb runtime — same flag platform/runtime uses.
-        "-l:libprotobuf-nanopb.a",
-    ],
 )

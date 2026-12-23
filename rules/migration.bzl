@@ -56,7 +56,6 @@ def migration_plugin(name, src, pb_c = ":pb_c", pb_hdr = ":pb_hdr",
         copts = ["-std=c++17", "-fPIC"],
         linkshared = True,
         linkstatic = False,
-        linkopts = ["-l:libprotobuf-nanopb.a"],
-        deps = ["@pero_theia//services/per/impl:migration_registry"] +
+        deps = [Label("@nanopb"), "@pero_theia//services/per/impl:migration_registry"] +
                ([pb_hdr] if pb_hdr else []) + (deps or []),
     )

@@ -22,8 +22,7 @@ export USE_BAZEL_VERSION=9.1.1         # .bazelversion pins 9.1.0; only 9.1.1 is
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e artheia/ -e 'rf-theia/[mcp]'
 pip install -e 'artheia/[probe]'       # grpcio-tools/protobuf: `theia call/cast` need it
-pip install nanopb                     # 0.4.9.3: the genrules call `nanopb_generator`
-                                       #   (22.04's apt nanopb only ships nanopb_generator.py)
+pip install nanopb                     # only for `artheia gen-fc-lib --vendored`: Bazel builds its own
 pip install pytest pytest-snapshot     # only for the artheia/tools pytest suites
 ```
 
@@ -31,7 +30,7 @@ System prerequisites (apt, all installed with `--no-install-recommends`):
 
 | package | version | why |
 | --- | --- | --- |
-| nanopb, libnanopb-dev | 0.4.5-2 | pb.h for the nanopb C structs |
+| libnanopb-dev | 0.4.5-2 | only a vendored library (`theia init --kind lib`); Bazel builds nanopb 0.4.9.1 itself |
 | libgrpc++-dev, protobuf-compiler-grpc | 1.30.2-3build6 | `grpc_cpp_plugin` for com's gRPC bridge |
 | libabsl-dev | 0~20210324.2-2ubuntu0.3 | grpc deps |
 | libcpprest-dev | 2.10.18-1build2 | per (etcd-cpp-apiv3) |

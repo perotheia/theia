@@ -2,37 +2,21 @@
 # platform/msgs/{std,geometry}.proto, so nanopb runs with -I <bin>/platform/proto
 # and is handed the imported protos + .options. .pb.{c,h} not committed.
 
+load("//platform/runtime:nanopb.bzl", "nanopb_codec")
+
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "sensor_pb",
-    srcs = [
-        "sensor.proto",
-        "sensor.options",
-        "//platform/proto/platform/msgs/std:std_proto",
-        "//platform/proto/platform/msgs/std:std_options",
-        "//platform/proto/platform/msgs/geometry:geometry_proto",
-        "//platform/proto/platform/msgs/geometry:geometry_options",
-        # HERMETICITY: nanopb generator runs off PATH (host .venv); listing its
-        # package source puts the generator CODE in this action's cache key, so
-        # a generator/.venv upgrade invalidates stale codegen. See
-        # toolchains/codegen/theia_codegen.bzl.
-        "@theia_codegen//:nanopb_generator_src",
-    ],
-    outs = [
-        "sensor.pb.c",
-        "sensor.pb.h",
-    ],
-    cmd = "set -e;"
-        + " src=$(location sensor.proto);"
-        + " root=$${src%/platform/msgs/sensor/sensor.proto};"
-        + " out_dir=$$(dirname $(location sensor.pb.c));"
-        + " nanopb_generator -I $$root -D $$out_dir"
-        + "   platform/msgs/sensor/sensor.proto;"
-        + " if [ -f $$out_dir/platform/msgs/sensor/sensor.pb.c ]; then"
-        + "   mv $$out_dir/platform/msgs/sensor/sensor.pb.* $$out_dir/;"
-        + " fi;",
-    local = True,
+    imports = {
+        "//platform/proto/platform/msgs/std:std_proto": "platform/msgs/std/std.proto",
+        "//platform/proto/platform/msgs/std:std_options": "platform/msgs/std/std.options",
+        "//platform/proto/platform/msgs/geometry:geometry_proto": "platform/msgs/geometry/geometry.proto",
+        "//platform/proto/platform/msgs/geometry:geometry_options": "platform/msgs/geometry/geometry.options",
+    },
+    options = "sensor.options",
+    path = "platform/msgs/sensor/sensor.proto",
+    proto = "sensor.proto",
 )
 
 filegroup(name = "sensor_pb_c", srcs = ["sensor.pb.c"])

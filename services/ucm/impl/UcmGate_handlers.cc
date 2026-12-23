@@ -598,8 +598,7 @@ void UcmGate::handle_cast(const EvInstalled& /*msg*/, UcmGateState& s) {
     if (s.kind == 1u /*UK_CONFIG*/) {
         // Configuration Package: push the package's config/ into etcd via per
         // (the SOLE etcd client) + drop static props into the release's config/.
-        // Reuses the PREP-B seed path (migration/seed.py defaults → per
-        // PutConfig); per fans the change to FCs as ConfigUpdated casts LIVE — no
+        // config_seed.hpp sends each value to per's PutConfig; per fans the change to FCs as ConfigUpdated casts LIVE — no
         // binary switch, no platform restart. A digest bump runs the
         // gen-transform plugin via per MigrateBulk (the migration tooling).
         if (!apply_config_package(l, s.version)) {
@@ -733,7 +732,11 @@ void UcmGate::handle_cast(const EvFailed& /*msg*/, UcmGateState& s) {
             s.config_migrated = false;
         }
     }
-    if (s.scope == 0u /*US_FULL*/) {
+    if (s.kind == 1u /*UK_CONFIG*/) {
+        // A configuration update never switched `current`: the software stays.
+        this->log().warn(std::string("config v") + s.version +
+            " failed; the software release is unchanged");
+    } else if (s.scope == 0u /*US_FULL*/) {
         if (rollback_full(l))
             this->log().warn(std::string("ROLLBACK: current → previous (was v") +
                 s.version + ")");

@@ -42,6 +42,15 @@ cc_library(
     ],
 )
 
+# Stores a Configuration Package's values through per. HAND-OWNED — keep on regen.
+cc_library(
+    name = "config_seed",
+    hdrs = ["config_seed.hpp"],
+    includes = [".."],
+    copts = ["-std=c++17", "-fPIC"],
+    deps = [":per_migrate"],
+)
+
 # The manifest validators (version shape, allowed artifact references) + the
 # Mender argv builder. Header-only and std-only so //services/ucm/test can unit-
 # test it without the runtime. HAND-OWNED — keep on regen.
@@ -93,6 +102,7 @@ cc_library(
         # executes on the STANDALONE overlay path) — HAND-OWNED dep, keep on regen.
         "//third_party:nlohmann_json",
         ":per_migrate",   # shared migration mechanism (also used by V-UCM)
+        ":config_seed",   # HAND-OWNED dep, keep on regen
         ":ucm_validate",  # manifest validators — HAND-OWNED dep, keep on regen
         ":mender_install",  # L4-C: standalone-mender-install back-end (+ its hpp)
     ],

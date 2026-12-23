@@ -22,3 +22,12 @@ cc_test(
     copts = ["-std=c++17", "-Wall", "-Wextra", "-fPIC"],
     deps = ["//services/ucm/impl:mender_install"],
 )
+
+# A Configuration Package's values. Without a reachable per only the file checks
+# run; with one (`test_config_seed live`, see the source) the store path too.
+cc_test(
+    name = "test_config_seed",
+    srcs = ["test_config_seed.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra", "-fPIC"],
+    deps = ["//services/ucm/impl:config_seed"],
+)

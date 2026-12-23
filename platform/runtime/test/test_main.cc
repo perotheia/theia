@@ -30,6 +30,7 @@
 #include "test_server.hh"
 #include "test_statem.hh"
 
+#include <sched.h>
 #include <fcntl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -714,6 +715,56 @@ public:
     void handle_info(const char*, TipcCounterState&) {}
 };
 }  // namespace
+
+// Two stacks on one host: this process belongs to the one shifted by 5. A declared
+// address must reach that stack; an explicit one is used as it is.
+static std::string case_tipc_isolated_stack() {
+    if (::access("/proc/sys/net/tipc", F_OK) != 0) return {};
+
+    namespace rt = theia::runtime;
+    using Ref = rt::RemoteRef<TipcCounter, 0xe0010009u, 0u>;
+
+    TipcCounter other, own;
+    other.start();
+    own.start();
+    rt::TipcMux mux;
+    auto* b0 = mux.bind_node(other, 0xe0010009u, 0u);
+    auto* b5 = mux.bind_node(own, 0xe0010009u, 5u);
+    EXPECT(b0 && b5, "isolated: bind both stacks");
+    for (auto* n : {&other, &own}) {
+        auto* b = n == &other ? b0 : b5;
+        mux.register_call<platform_runtime_test_Get, platform_runtime_test_GetReply>(b, *n);
+        mux.register_cast<platform_runtime_test_Inc>(b, *n);
+    }
+    mux.start();
+
+    ::setenv("THEIA_PG_SUPERVISOR_INSTANCE", "5", 1);
+    platform_runtime_test_Inc inc{};
+    inc.n = 100;
+    rt::cast(own, inc, rt::TipcAddr{0xe0010009u, 0u, "declared"});
+    inc.n = 7;
+    rt::cast(own, inc, rt::TipcAddr{0xe0010009u, 0u});
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    Ref declared, exact;
+    const bool up = declared.connect(1000) && exact.connect_instance(0, 1000);
+    ::unsetenv("THEIA_PG_SUPERVISOR_INSTANCE");
+    EXPECT(up, "isolated: connect");
+
+    auto get = [](Ref& r) {
+        auto f = r.template send_request_<platform_runtime_test_GetReply,
+                                          platform_runtime_test_Get>(platform_runtime_test_Get{});
+        return f.wait_for(std::chrono::seconds(1)) == std::future_status::ready ? f.get().value : -1;
+    };
+    mux.watch_remote_ref(declared);
+    mux.watch_remote_ref(exact);
+    const int in_own = get(declared), in_other = get(exact);
+    mux.stop();
+    own.stop();
+    other.stop();
+    EXPECT(in_own == 101, "isolated: declared address, own stack: got " + std::to_string(in_own));
+    EXPECT(in_other == 8, "isolated: explicit instance 0: got " + std::to_string(in_other));
+    return {};
+}
 
 static std::string case_tipc_concurrent_calls() {
     if (::access("/proc/sys/net/tipc", F_OK) != 0) return {};
@@ -1494,9 +1545,119 @@ static std::string case_statem_door_lock_guards() {
     return {};
 }
 
+// A handler that does not return is visible from another thread.
+static std::string case_handler_busy_ms() {
+    TestServer s; start_node(s);
+    EXPECT(s.handler_busy_ms() == 0, "idle node is not busy");
+    std::thread caller([&s] {
+        rt::call<DelayedAnswerReply>(s, DelayedAnswer{300, 1}, CallAct{1}, 2000);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const uint32_t during = s.handler_busy_ms();
+    caller.join();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const uint32_t after = s.handler_busy_ms();
+    s.stop();
+    EXPECT(during >= 100 && during < 300, "busy inside the handler: " + std::to_string(during));
+    EXPECT(after == 0, "idle again: " + std::to_string(after));
+    return {};
+}
+
+// Each stack on a host has a trace collector of its own.
+static std::string case_trace_collector_per_stack() {
+    EXPECT(rt::TraceSubmitter::collector_instance() == 0, "default stack: 0");
+    ::setenv("THEIA_PG_SUPERVISOR_INSTANCE", "7", 1);
+    const uint32_t n = rt::TraceSubmitter::collector_instance();
+    ::unsetenv("THEIA_PG_SUPERVISOR_INSTANCE");
+    EXPECT(n == 7, "stack 7: got " + std::to_string(n));
+    return {};
+}
+
+// The peer's process dies: the call in flight fails at once, the node that
+// monitors the ref is told, and the same ref can connect to the next peer.
+static std::string case_tipc_peer_down() {
+    if (::access("/proc/sys/net/tipc", F_OK) != 0) return {};
+    using Ref = rt::RemoteRef<TipcCounter, 0xe001000au, 0u>;
+    using Get = platform_runtime_test_Get;
+    using GetReply = platform_runtime_test_GetReply;
+
+    // The peer: bound and listening, never answers.
+    auto spawn = [] {
+        pid_t pid = ::fork();
+        if (pid == 0) {
+            rt::TipcMux m;
+            m.bind_listener(0xe001000au, 0u);
+            m.start();
+            for (;;) ::pause();
+        }
+        return pid;
+    };
+    auto infos_reach = [](TestServer& n, uint32_t want) {
+        for (int i = 0; i < 100 && n.state().infos_received.load() < want; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        return n.state().infos_received.load();
+    };
+
+    pid_t peer = spawn();
+    TestServer node; start_node(node);
+    rt::TipcMux mux;
+    rt::set_process_mux(&mux);
+    mux.start();
+    std::string err;
+    {
+        Ref ref;
+        if (!ref.monitor(node) || infos_reach(node, 1) != 1) err = "not connected: told at once";
+        if (err.empty() && !ref.connect(3000)) err = "connect";
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (err.empty() && node.state().infos_received.load() != 1) err = "told while the peer lives";
+
+        auto fut = ref.send_request_<GetReply, Get>(Get{});
+        ::kill(peer, SIGKILL);
+        ::waitpid(peer, nullptr, 0);
+        if (err.empty() && fut.wait_for(std::chrono::seconds(1)) != std::future_status::ready)
+            err = "the call in flight waits for its timeout";
+        if (err.empty()) {
+            try { fut.get(); err = "the call in flight got a reply"; }
+            catch (const std::exception& e) {
+                if (std::string(e.what()) != "peer closed the connection") err = e.what();
+            }
+        }
+        if (err.empty() && infos_reach(node, 2) != 2) err = "not told";
+        if (err.empty() && node.state().last_info != "down:TipcCounter")
+            err = "told: " + node.state().last_info;
+        // A call on the dead connection is an error, not a crash.
+        auto r = rt::call<GetReply>(ref, Get{}, CallAct{1}, 500);
+        if (err.empty() && r.tag != rt::CallTag::Error) err = "call on a closed ref: expected Error";
+
+        peer = spawn();
+        if (err.empty() && !ref.connect(3000)) err = "reconnect";
+        ::kill(peer, SIGKILL);
+        ::waitpid(peer, nullptr, 0);
+        if (err.empty() && infos_reach(node, 3) != 3) err = "not told after the reconnect";
+    }
+    {   // Closing our own end is no "down".
+        peer = spawn();
+        Ref ref;
+        if (err.empty() && !ref.connect(3000)) err = "third connect";
+        ref.monitor(node);
+    }
+    ::kill(peer, SIGKILL);
+    ::waitpid(peer, nullptr, 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    if (err.empty() && node.state().infos_received.load() != 3) err = "told of its own close";
+    rt::set_process_mux(nullptr);
+    mux.stop();
+    node.stop();
+    return err;
+}
+
 // ---- driver ------------------------------------------------------------
 
 int main() {
+    // A TIPC namespace of its own: the cases bind fixed addresses, and a second run
+    // on this host would answer (or drop) their connections. Before any thread.
+    if (::unshare(CLONE_NEWUSER | CLONE_NEWNET) != 0)
+        std::perror("note: no private namespace");
     TestStat stat;
 
     CASE(stat, call_basic) { return case_call_basic(); });
@@ -1523,9 +1684,13 @@ int main() {
     CASE(stat, stop_after_pending_cast) { return case_stop_after_pending_cast(); });
     CASE(stat, tipc_3process)           { return case_tipc_3process(); });
     CASE(stat, tipc_3process_generated) { return case_tipc_3process_generated(); });
+    CASE(stat, tipc_isolated_stack)     { return case_tipc_isolated_stack(); });
     CASE(stat, tipc_concurrent_calls)   { return case_tipc_concurrent_calls(); });
     CASE(stat, tipc_remoteref_churn)    { return case_tipc_remoteref_churn(); });
     CASE(stat, nested_remoteref_call)   { return case_nested_remoteref_call(); });
+    CASE(stat, handler_busy_ms)         { return case_handler_busy_ms(); });
+    CASE(stat, trace_collector_per_stack) { return case_trace_collector_per_stack(); });
+    CASE(stat, tipc_peer_down)          { return case_tipc_peer_down(); });
     CASE(stat, tipc_trace_correlation)  { return case_tipc_trace_correlation(); });
     CASE(stat, tracer_runtime_toggle)   { return case_tracer_runtime_toggle(); });
     CASE(stat, tracer_msg_type_filter)  { return case_tracer_msg_type_filter(); });

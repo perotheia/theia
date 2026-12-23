@@ -224,6 +224,10 @@ awk '$1==2147614721'`. The scaffold's `test/<pkg>.robot` probe dials the
 node's declared instance, so it only passes on instance 0; on `:N` use
 `theia call <Node> <Op> --instance N`.
 
+The same rule for tracing: each stack has its own trace collector (instance N of
+0x80010113), and `tdb -i N trace|loglevel|tracecat|logcat` reach stack N. On a rig,
+`tdb -i N` is machine N; its groups are supervisor 0's, and `tdb` asks which.
+
 The same rule, the config plane: the config-defaults seed goes to the stack's
 own `per` (5d8a30b), and that `per` keeps its own etcd keyspace,
 `/theia/i<N>/config/<node>` (the default stack and every machine of a rig keep

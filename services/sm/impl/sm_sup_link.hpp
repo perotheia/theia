@@ -45,7 +45,7 @@ struct SmSupLink {
 
     bool ensure() {
         if (up) return true;
-        if (!ref.connect_instance(0, /*timeout_ms=*/1500)) return false;
+        if (!ref.connect(/*timeout_ms=*/1500)) return false;
         mux.watch_remote_ref(ref);
         mux.start();
         up = true;

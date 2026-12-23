@@ -18,27 +18,46 @@ namespace runtime {
 
 TipcTopology::~TipcTopology() { stop(); }
 
-bool TipcTopology::connect_() {
-    int fd = ::socket(AF_TIPC, SOCK_SEQPACKET, 0);
-    if (fd < 0) {
-        process_logger().warn(std::string("[TipcTopology] socket(AF_TIPC): ") +
-                              std::strerror(errno));
-        return false;
+static int connect_topology() {
+    int fd = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_tipc top{};
+    top.family                  = AF_TIPC;
+    top.addrtype                = TIPC_ADDR_NAME;
+    top.addr.name.name.type     = TIPC_TOP_SRV;
+    top.addr.name.name.instance = TIPC_TOP_SRV;
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&top), sizeof(top)) == 0) return fd;
+    const int e = errno;
+    ::close(fd);
+    errno = e;
+    return -1;
+}
+
+std::vector<TipcPort> publications(uint32_t type, uint32_t instance) {
+    std::vector<TipcPort> out;
+    const int fd = connect_topology();
+    if (fd < 0) return out;
+    struct tipc_subscr sub{};                 // timeout 0: what is there now, then a TIMEOUT event
+    sub.seq    = {type, instance, instance};
+    sub.filter = TIPC_SUB_PORTS;
+    struct timeval limit{1, 0};
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+    if (::send(fd, &sub, sizeof(sub), 0) == static_cast<ssize_t>(sizeof(sub))) {
+        struct tipc_event ev{};
+        while (::recv(fd, &ev, sizeof(ev), 0) == static_cast<ssize_t>(sizeof(ev)) &&
+               ev.event == TIPC_PUBLISHED)
+            out.push_back({ev.port.ref, ev.port.node});
     }
-    // Connect to the kernel topology server, service {TIPC_TOP_SRV,TIPC_TOP_SRV}.
-    struct sockaddr_tipc topsrv{};
-    topsrv.family                  = AF_TIPC;
-    topsrv.addrtype                = TIPC_ADDR_NAME;
-    topsrv.addr.name.name.type     = TIPC_TOP_SRV;
-    topsrv.addr.name.name.instance = TIPC_TOP_SRV;
-    if (::connect(fd, reinterpret_cast<sockaddr*>(&topsrv), sizeof(topsrv)) < 0) {
+    ::close(fd);
+    return out;
+}
+
+bool TipcTopology::connect_() {
+    fd_ = connect_topology();
+    if (fd_ < 0)
         process_logger().warn(std::string("[TipcTopology] connect(TIPC_TOP_SRV): ") +
                               std::strerror(errno));
-        ::close(fd);
-        return false;
-    }
-    fd_ = fd;
-    return true;
+    return fd_ >= 0;
 }
 
 bool TipcTopology::send_subscr_(const Range& r) {
@@ -106,14 +125,18 @@ void TipcTopology::run_() {
         const uint32_t inst = ev.found_lower;
 
         bool changed = false;
+        uint32_t count = 0;
         {
             std::lock_guard<std::mutex> lk(mu_);
             const uint64_t k = key_(type, inst);
-            if (present) changed = present_.insert(k).second;
-            else         changed = (present_.erase(k) > 0);
+            const TipcPort port{ev.port.ref, ev.port.node};
+            auto& who = present_[k];
+            changed = present ? who.insert(port).second : who.erase(port) > 0;
+            count = static_cast<uint32_t>(who.size());
+            if (who.empty()) present_.erase(k);
         }
         if (changed && cb_) {
-            cb_(TopologyEvent{type, inst, present});
+            cb_(TopologyEvent{type, inst, count > 0, count});
         }
     }
     process_logger().info("[TipcTopology] presence discovery down");
@@ -133,8 +156,8 @@ std::vector<uint32_t> TipcTopology::instances_of(uint32_t type) const {
     std::lock_guard<std::mutex> lk(mu_);
     const uint64_t lo = key_(type, 0);
     const uint64_t hi = key_(type, 0xFFFFFFFFu);
-    for (auto it = present_.lower_bound(lo); it != present_.end() && *it <= hi; ++it) {
-        out.push_back(static_cast<uint32_t>(*it & 0xFFFFFFFFu));
+    for (auto it = present_.lower_bound(lo); it != present_.end() && it->first <= hi; ++it) {
+        out.push_back(static_cast<uint32_t>(it->first & 0xFFFFFFFFu));
     }
     return out;
 }

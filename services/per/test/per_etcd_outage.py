@@ -12,6 +12,8 @@ network namespace (TIPC addresses and ports are per namespace):
  3. etcd goes away: per stays up.
  4. a key changed while per could not see it: the subscriber gets it on return.
  5. the watch is live again.
+ 6. while etcd is away nothing reads as empty or done: reads, writes, watches and
+    snapshots answer "store unavailable", and an earlier snapshot is kept.
 """
 import base64
 import json
@@ -69,7 +71,9 @@ def main():
     per_bin, etcd_bin = map(os.path.abspath, sys.argv[1:3])
     tmp = tempfile.mkdtemp(prefix="per-outage.")
     log = open(f"{tmp}/per.log", "w")
-    env = dict(os.environ, THEIA_NETGRAPH=str(REPO / "services/per/test/per_netgraph.json"))
+    Path(tmp, "per.json").write_text(json.dumps({"nodes": {"per_manager": {"snapshot_dir": f"{tmp}/snap"}}}))
+    env = dict(os.environ, THEIA_NETGRAPH=str(REPO / "services/per/test/per_netgraph.json"),
+               THEIA_CONFIG=f"{tmp}/per.json")
     per = subprocess.Popen([per_bin], stdout=log, stderr=log, env=env, cwd=tmp)
     e = probe = None
 
@@ -97,9 +101,34 @@ def main():
         put(2379, b"v1", b"one")
         pushed(b"one", 30, "etcd started late: the change is delivered")
 
+        def ask(node, op, **kw):
+            r = probe.call(node, op, **kw)
+            return r.get("status", 0), int(r.get("mod_rev", 0)), r.get("message", "")
+
+        rd = dict(target_node="supervisor_ctl", want_digest="")
+        wr = dict(target_node="outage", config=b"x", digest="v1")
+        never = dict(rd, target_node="never_written")
+        check(ask("PerClient", "GetConfig", **never)[:2] == (0, 0), "a key never written: answered, mod_rev 0")
+        st, rev, _ = ask("PerClient", "PutConfig", expect_rev=0, **wr)
+        check(st == 0 and rev > 0, "a write is taken")
+        check(ask("PerClient", "PutConfig", expect_rev=rev + 1000, **wr)[0] == 1, "a wrong revision is a conflict (1)")
+        check(ask("PerManager", "Snapshot", label="outage")[0] == 0, "a snapshot is taken")
+        snap = Path(tmp, "snap/outage.persnap")
+        before = snap.read_bytes()
+
         stop(e)
         time.sleep(3)
         check(per.poll() is None, "per survives the loss of etcd")
+        for node, op, kw in (("PerClient", "GetConfig", rd), ("PerClient", "GetConfig", never),
+                             ("PerClient", "PutConfig", dict(wr, expect_rev=0)),
+                             ("PerClient", "PutConfig", dict(wr, expect_rev=rev)),
+                             ("PerClient", "WatchConfig", dict(rd, subscriber_node="test_sub")),
+                             ("PerManager", "Snapshot", dict(label="outage")),
+                             ("PerManager", "RestoreSnapshot", dict(label="outage")),
+                             ("PerManager", "GetStoreSnapshot", dict(config_type=""))):
+            got = ask(node, op, **kw)
+            check(got[0] == 4, f"etcd away: {op} says unavailable, got={got}")
+        check(snap.read_bytes() == before and len(before) > 9, "the earlier snapshot is kept")
 
         e = etcd(etcd_bin, f"{tmp}/data", 12379)     # where per cannot see it
         put(12379, b"v1", b"two")

@@ -15,7 +15,9 @@
 
 #include "runtime.h"
 
+#include "ExitCode.hh" // platform/runtime — kExitAddressTaken
 #include "Logger.hh"   // platform/runtime — process_logger()
+#include "MachineInstance.hh"   // machine_instance_offset()
 
 #include <algorithm>
 #include <cerrno>
@@ -240,14 +242,9 @@ void Supervisor::request_shutdown() {
 // ingress; once a command runs here it owns the state uncontended.
 // ---------------------------------------------------------------------------
 
-uint32_t Supervisor::ctl_start_child(const std::string& parent_sup,
-                                     const std::string& name,
-                                     const std::vector<std::string>& start_cmd,
-                                     int restart, int shutdown, int type,
-                                     const std::vector<std::string>& modules) {
+uint32_t Supervisor::ctl_start_child(const ExecCommand& c) {
     uint32_t status = 0;
-    do_start_child(parent_sup, name, start_cmd, restart, shutdown, type,
-                   modules, status);
+    do_start_child(c, status);
     return status;
 }
 
@@ -271,8 +268,7 @@ bool Supervisor::ctl_configure_trace(const std::string& target_node,
                                      bool enabled, uint32_t kind) {
     // Validate the target resolves to a real reporting node BEFORE storing, so a
     // typo'd / non-reporting name fails the control reply instead of silently
-    // "succeeding". The Registry is the immutable manifest index — same answer
-    // on any thread. STORE ONLY — SupervisorCtl does the cast.
+    // "succeeding". The Registry gives the same answer on any thread. STORE ONLY — SupervisorCtl does the cast.
     if (!registry_.resolve(target_node).ok) {
         return false;
     }
@@ -577,7 +573,8 @@ SystemInfoData Supervisor::ctl_get_system_info() {
 // path. Updates the watchdog table + fires the saved trace/log re-push on the
 // first beat after a gap (#361).
 void Supervisor::ctl_on_heartbeat(const std::string& node_name, pid_t pid,
-                                  uint64_t seq, uint64_t pg_drops) {
+                                  uint64_t seq, uint64_t pg_drops,
+                                  uint32_t busy_ms, uint32_t busy_limit_ms) {
     auto now = std::chrono::steady_clock::now();
     auto& s = heartbeats_[pid];
     s.last_seen = now;
@@ -591,6 +588,27 @@ void Supervisor::ctl_on_heartbeat(const std::string& node_name, pid_t pid,
                           std::to_string(pg_drops - s.pg_drops) + " pg message(s), " +
                           std::to_string(pg_drops) + " in all: see its log");
     s.pg_drops = pg_drops;
+    // The process beats, but one of its nodes has been in the same handler for long.
+    constexpr uint32_t kBusyWarnMs = 3000;
+    if (busy_limit_ms ? busy_ms > busy_limit_ms : busy_ms >= kBusyWarnMs) {
+        const std::string what = "watchdog: node " + node_name + " (pid " +
+            std::to_string(static_cast<int>(pid)) + ") has been in one handler for " +
+            std::to_string(busy_ms) + " ms";
+        if (busy_limit_ms == 0) {
+            if (s.busy_warned.insert(node_name).second)
+                engine_log().warn(what + "; it has no handler_limit_ms, so it is left running");
+        } else if (watchdog_kill_.count(pid) == 0) {
+            for (auto* w : all_workers(*root_)) {
+                if (w->pid != pid || w->terminating) continue;
+                const std::string msg =
+                    what + ", its limit is " + std::to_string(busy_limit_ms) + "; SIGTERMing";
+                log_warn(msg);
+                emit_event(/*kind=*/8, w, supervisor_of(*w), 0, "", msg);
+                watchdog_stop(*w);
+                break;
+            }
+        }
+    }
     engine_log().debug("heartbeat node=" + node_name + " pid=" +
                        std::to_string(static_cast<int>(pid)) + " seq=" +
                        std::to_string(seq));
@@ -599,6 +617,7 @@ void Supervisor::ctl_on_heartbeat(const std::string& node_name, pid_t pid,
     bool fire_push = (it == last_heartbeat_by_child_.end()) ||
                      (now - it->second > std::chrono::seconds(5));
     last_heartbeat_by_child_[node_name] = now;
+    if (node_name == kSmGateNode) sm_gate_beat_pid_ = pid;
     if (fire_push) {
         push_trace_config_to_child(node_name);
         push_log_level_to_child(node_name);
@@ -675,7 +694,7 @@ void Supervisor::ctl_pg_leave(const std::string& group_name, uint32_t /*group_ty
 // OTP pg:monitor — register (or drop) a watcher for `group_name` and return the
 // current member list. On watch=true the supervisor will cast a fresh
 // PgMembership to {watcher_type, watcher_instance} on every later change.
-void Supervisor::ctl_pg_watch(pid_t pid, const std::string& group_name,
+void Supervisor::ctl_pg_watch(const std::string& group_name,
                               uint32_t watcher_type, uint32_t watcher_instance,
                               bool watch, uint32_t& out_status,
                               uint32_t& out_group_type,
@@ -685,17 +704,12 @@ void Supervisor::ctl_pg_watch(pid_t pid, const std::string& group_name,
     out_group_type = g.group_type;
     out_status = 0;
     if (watch) {
-        PgWatcherRec w;
-        w.pid           = pid;
-        w.tipc_type     = watcher_type;
-        w.tipc_instance = watcher_instance;
-        g.watchers[pid] = w;
-        heartbeats_[pid].last_seen = std::chrono::steady_clock::now();  // watchdog
+        g.watchers.insert({watcher_type, watcher_instance});
         engine_log().debug("pg watch group=" + group_name +
                            " watcher=0x" + std::to_string(watcher_type) +
                            ":" + std::to_string(watcher_instance));
     } else {
-        g.watchers.erase(pid);
+        g.watchers.erase({watcher_type, watcher_instance});
     }
     out_members = pg_member_list_(g);
 }
@@ -712,19 +726,23 @@ Supervisor::pg_member_list_(const PgGroup& g) const {
 void Supervisor::pg_push_to_watchers_(const std::string& group_name) {
     auto it = pg_groups_.find(group_name);
     if (it == pg_groups_.end() || !emit_.push_pg_membership) return;
-    const PgGroup& g = it->second;
+    PgGroup& g = it->second;
     if (g.watchers.empty()) return;
     auto members = pg_member_list_(g);
-    for (const auto& [pid, w] : g.watchers) {
-        emit_.push_pg_membership(w.tipc_type, w.tipc_instance,
-                                 group_name, g.group_type, members);
+    for (auto w = g.watchers.begin(); w != g.watchers.end();) {
+        if (emit_.push_pg_membership(w->first, w->second, group_name, g.group_type, members)) {
+            ++w;
+        } else {
+            engine_log().debug("pg watcher of " + group_name + " is gone: " + std::to_string(w->first) +
+                               ":" + std::to_string(w->second));
+            w = g.watchers.erase(w);
+        }
     }
 }
 
-// Free EVERY group instance held by a dead pid + drop it as a watcher (watchdog
-// SIGTERM path + SIGCHLD reap). The heartbeat IS the liveness signal: a
-// crashed/killed member's instances return to the free-list at once, and its
-// watch is dropped. Surviving watchers get a fresh PgMembership (the {pg_leave}).
+// Free EVERY group instance held by a dead pid (watchdog SIGTERM path + SIGCHLD
+// reap). The heartbeat IS the liveness signal: a crashed/killed member's instances
+// return to the free-list at once. Surviving watchers get a fresh PgMembership (the {pg_leave}).
 void Supervisor::pg_reap_pid(pid_t pid) {
     for (auto& [name, g] : pg_groups_) {
         bool changed = false;
@@ -737,7 +755,6 @@ void Supervisor::pg_reap_pid(pid_t pid) {
                 ++mit;
             }
         }
-        g.watchers.erase(pid);                   // a dead producer stops watching
         if (changed) pg_push_to_watchers_(name); // notify survivors
     }
 }
@@ -833,9 +850,7 @@ void Supervisor::start_worker(WorkerNode& w) {
     // Only Theia FC binaries take --tipc; a child with no TIPC-addressed nodes
     // (e.g. a pure third-party binary) is skipped (its w.nodes is empty).
     if (!w.nodes.empty()) {
-        unsigned machine_idx = 0;
-        if (const char* mi = std::getenv("THEIA_MACHINE_INSTANCE"); mi && *mi)
-            machine_idx = static_cast<unsigned>(std::strtoul(mi, nullptr, 10));
+        const unsigned machine_idx = ::theia::runtime::machine_instance_offset();
         std::string tipc;
         for (const auto& ni : w.nodes) {
             if (ni.tipc_type.empty()) continue;   // address-less node, skip
@@ -1057,10 +1072,14 @@ void Supervisor::start_worker(WorkerNode& w) {
     // a cast can land (same 500ms the SM startup handshake uses). This is
     // the crash-investigation re-apply for FCs that don't beat — the
     // heartbeat-after-gap path (#361) only covers reporting nodes.
-    if (trace_configs_.count(w.name) || log_levels_.count(w.name)) {
-        config_repush_due_[w.name] =
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
-    }
+    // Both are stored under the name they were given for: the process's or a node's.
+    const auto arm = [this](const std::string& name) {
+        if (trace_configs_.count(name) || log_levels_.count(name))
+            config_repush_due_[name] =
+                std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    };
+    arm(w.name);
+    for (const auto& ni : w.nodes) arm(ni.name);
 }
 
 void Supervisor::start_subtree(SupervisorNode& sup) {
@@ -1105,10 +1124,13 @@ void Supervisor::reap_worker(WorkerNode& w,
         while (waitpid(w.pid, &status, 0) < 0 && errno == EINTR) {}
     } else {
         bool reaped = false;
-        while (std::chrono::steady_clock::now() < deadline) {
+        // Look before checking the clock: in a group stop one slow child uses up
+        // the shared deadline, and the others have long exited by then.
+        for (;;) {
             pid_t r = waitpid(w.pid, &status, WNOHANG);
             if (r == w.pid) { reaped = true; break; }
             if (r < 0 && errno != ECHILD && errno != EINTR) break;
+            if (std::chrono::steady_clock::now() >= deadline) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         if (!reaped) {
@@ -1196,6 +1218,16 @@ void Supervisor::on_child_exit(WorkerNode& w, int return_code, pid_t old_pid) {
         // a missing binary doesn't look like a generic crash.
         log_err("child " + w.name + " failed to exec (code 127) — "
                 "check start_cmd and PATH");
+    }
+    if (return_code == ::theia::runtime::kExitAddressTaken) {
+        // It is a second process at an address that is served; the next one would find the
+        // same, until the restart limit takes the whole stack down. Its exit code stays in
+        // the tree; StartChild or RestartChild brings it up again. Nobody else is touched,
+        // whatever the strategy.
+        log_err("child " + w.name + " NOT restarted: its TIPC address is served by another "
+                "process (exit code 78)");
+        cast_node_state(w);
+        return;
     }
     // Tombstone surfacing: when the child died from a fatal signal
     // (rc < 0 in our convention), look for a tombstone file written by
@@ -1397,9 +1429,7 @@ void Supervisor::dispatch(ExecCommand& cmd) {
     ExecReply rep;
     switch (cmd.op) {
         case Op::StartChild:
-            rep.status = ctl_start_child(cmd.parent, cmd.name, cmd.start_cmd,
-                                         cmd.restart, cmd.shutdown, cmd.type,
-                                         cmd.modules);
+            rep.status = ctl_start_child(cmd);
             break;
         case Op::DeleteChild:
             rep.status = ctl_delete_child(cmd.name);
@@ -1417,7 +1447,8 @@ void Supervisor::dispatch(ExecCommand& cmd) {
             rep.status = ctl_terminate_child(cmd.name);
             break;
         case Op::OnHeartbeat:
-            ctl_on_heartbeat(cmd.name, cmd.pid, cmd.seq, cmd.pg_drops);
+            ctl_on_heartbeat(cmd.name, cmd.pid, cmd.seq, cmd.pg_drops,
+                             cmd.busy_ms, cmd.busy_limit_ms);
             break;
         case Op::OnSendTimeout:
             ctl_on_send_timeout(cmd.name, cmd.callee, cmd.iface, cmd.method,
@@ -1433,7 +1464,7 @@ void Supervisor::dispatch(ExecCommand& cmd) {
                          rep.status);
             break;
         case Op::PgWatch:
-            ctl_pg_watch(cmd.pid, cmd.group_name, cmd.pg_member_type,
+            ctl_pg_watch(cmd.group_name, cmd.pg_member_type,
                          cmd.pg_member_instance, cmd.pg_watch,
                          rep.status, rep.pg_group_type, rep.pg_members);
             break;
@@ -1619,6 +1650,7 @@ int Supervisor::run() {
                 check_heartbeats();
             }
             last_heartbeat_ = now;
+            announce_boot_to_sm();
         }
         // 1 Hz snapshot — gives htop-like refresh rate on the GUI side.
         // sample_procs() inside emit_snapshot normalises cpu% by actual
@@ -1631,6 +1663,10 @@ int Supervisor::run() {
 
     // The control surface (SupervisorCtl) is owned + stopped by the FC shell
     // (main.cc), not here. Just bring the children down.
+    std::string added;
+    for (const auto* w : all_workers(*root_)) if (w->added) added += " " + w->name;
+    if (!added.empty())
+        log_info("forgetting the children added at run time:" + added);
     shutdown_subtree(*root_);
     log_info("supervisor exiting");
     // Non-zero exit code if we got here because of escalation: the root
@@ -1640,12 +1676,7 @@ int Supervisor::run() {
 }
 
 void Supervisor::reap() {
-    // Snapshot pid → worker map.
-    auto workers = all_workers(*root_);
-    std::map<pid_t, WorkerNode*> by_pid;
-    for (auto* w : workers) {
-        if (w->pid > 0) by_pid[w->pid] = w;
-    }
+    const auto workers = all_workers(*root_);
 
     while (true) {
         int status = 0;
@@ -1657,15 +1688,20 @@ void Supervisor::reap() {
             log_err("waitpid: " + std::string(std::strerror(errno)));
             return;
         }
-        auto it = by_pid.find(pid);
-        if (it == by_pid.end()) continue;  // not one of ours
+        // Looked up per exit, not from a pid table made before the loop: a child
+        // restarted by on_child_exit() below may be dead already (exec failure,
+        // crash at startup) and is then reaped by this same loop. Its exit must
+        // count, or it stays "running" for ever, neither restarted nor escalated.
+        const auto it = std::find_if(workers.begin(), workers.end(),
+                                     [&](const WorkerNode* w) { return w->pid == pid; });
+        if (it == workers.end()) continue;  // not one of ours
 
         int rc;
         if (WIFEXITED(status))       rc = WEXITSTATUS(status);
         else if (WIFSIGNALED(status)) rc = -WTERMSIG(status);
         else                          rc = -1;
 
-        WorkerNode& w = *it->second;
+        WorkerNode& w = **it;
         const bool was_terminating = w.terminating;
         const pid_t old_pid = w.pid;
         w.pid = -1;  // mark dead before potential re-fork
@@ -2232,7 +2268,7 @@ WorkerNode* Supervisor::find_worker_by_name(const std::string& name) {
 }
 
 // (find_node_by_name removed — node-name → address resolution moved into the
-// immutable Registry, core/registry.*.)
+// Registry, core/registry.*.)
 
 SupervisorNode* Supervisor::find_supervisor_by_name(const std::string& name) {
     std::vector<SupervisorNode*> stack{root_};
@@ -2247,13 +2283,15 @@ SupervisorNode* Supervisor::find_supervisor_by_name(const std::string& name) {
     return nullptr;
 }
 
-pid_t Supervisor::do_start_child(const std::string& parent_sup,
-                                  const std::string& name,
-                                  const std::vector<std::string>& start_cmd,
-                                  int restart, int /*shutdown*/, int type,
-                                  const std::vector<std::string>& modules,
-                                  uint32_t& status) {
-    if (name.empty() || start_cmd.empty()) {
+pid_t Supervisor::do_start_child(const ExecCommand& c, uint32_t& status) {
+    const std::string& name = c.name;
+    // The contract (system/supervisor/package.art): StartChild clears the hold
+    // of a child that TerminateChild(no_restart) stopped.
+    if (WorkerNode* held = find_worker_by_name(name); held && held->held) {
+        status = do_resume_child(name);
+        return held->pid;
+    }
+    if (name.empty() || c.start_cmd.empty()) {
         status = 4;     // invalid_request
         return -1;
     }
@@ -2261,8 +2299,8 @@ pid_t Supervisor::do_start_child(const std::string& parent_sup,
         status = 5;     // already_present
         return -1;
     }
-    SupervisorNode* parent = parent_sup.empty() ? root_
-                                                 : find_supervisor_by_name(parent_sup);
+    SupervisorNode* parent = c.parent.empty() ? root_
+                                                 : find_supervisor_by_name(c.parent);
     if (!parent) {
         status = 1;     // not_found
         return -1;
@@ -2270,24 +2308,34 @@ pid_t Supervisor::do_start_child(const std::string& parent_sup,
     // Build the child Node. For now only worker children are
     // supported (type=0); supervisor-children would need a full nested
     // sub-tree and are deferred.
-    if (type != 0) {
+    if (c.type != 0) {
         status = 4;     // invalid_request
         return -1;
     }
 
     WorkerNode w;
     w.name      = name;
-    w.start_cmd = start_cmd;
-    w.modules   = modules;
-    switch (restart) {
+    w.start_cmd = c.start_cmd;
+    w.modules   = c.modules;
+    w.env       = c.env;
+    w.nodes     = c.nodes;
+    w.added     = true;
+    switch (c.restart) {
         case 1:  w.restart = RestartType::Transient; break;
         case 2:  w.restart = RestartType::Temporary; break;
         default: w.restart = RestartType::Permanent; break;
     }
+    // ms, or a sentinel; 0 = not given, keeps the default.
+    if (c.shutdown > 0)        w.shutdown = Shutdown::timeout(c.shutdown);
+    else if (c.shutdown == -1) w.shutdown = Shutdown::brutal_kill();
+    else if (c.shutdown == -2) w.shutdown = Shutdown::infinity();
 
     auto node = Node::make_worker(std::move(w));
     Node* node_ptr = node.get();
     parent->children.push_back(std::move(node));
+    registry_.rebuild(*root_node_);
+    log_info("child " + name + " is added at run time: it is not in the manifest, so a "
+             "restarted supervisor does not know it, and who added it must add it again");
 
     // Spawn immediately. OTP semantics: start_child returns once the
     // start function returns.
@@ -2308,6 +2356,7 @@ uint32_t Supervisor::do_delete_child(const std::string& name) {
                 if (c->worker.name != name) continue;
                 if (c->worker.pid > 0) return 4;    // running — cannot delete
                 s->children.erase(it);
+                registry_.rebuild(*root_node_);
                 return 0;
             } else {
                 if (c->sup.name == name) {
@@ -2359,6 +2408,7 @@ uint32_t Supervisor::do_restart_child(const std::string& name) {
         }
         return 1;     // not_found (neither worker nor supervisor)
     }
+    w->held = false;   // started again on request: its restart policy applies again
     if (w->pid > 0) {
         stop_worker(*w);
     }
@@ -2525,14 +2575,34 @@ void Supervisor::do_get_system_info(SystemInfoData& info) {
 // Convention: a worker is "watched" once it has sent at least one
 // HeartbeatReport. Bash daemons / passive children that never report
 // stay exempt. The grace period is hardcoded here (3 × the expected
-// 1 Hz period, i.e. 3s without a beat = wedged). The manifest carries
+// 1 Hz period, i.e. 3s without a beat = dead or stopped.
+// A beat alone does not say that the handlers return: see handler_busy_ms in
+// ctl_on_heartbeat). The manifest carries
 // watchdog_max_missed on the supervisor's .art node; param-from-art
 // plumbing is a follow-up.
 // ---------------------------------------------------------------------------
 
+void Supervisor::watchdog_stop(const WorkerNode& w) {
+    ::kill(w.pid, SIGTERM);
+    const int ms = w.shutdown.kind == Shutdown::kTimeout ? w.shutdown.timeout_ms : 5000;
+    watchdog_kill_.emplace(w.pid, std::chrono::steady_clock::now() +
+                                      std::chrono::milliseconds(ms));
+}
+
 void Supervisor::check_heartbeats() {
     using namespace std::chrono;
     const auto now = steady_clock::now();
+    for (auto it = watchdog_kill_.begin(); it != watchdog_kill_.end(); ) {
+        const WorkerNode* w = nullptr;
+        for (const auto* x : all_workers(*root_)) if (x->pid == it->first) w = x;
+        if (w && now < it->second) { ++it; continue; }
+        if (w) {
+            log_warn("watchdog: " + w->name + " (pid=" + std::to_string(it->first) +
+                     ") did not end on SIGTERM; SIGKILLing");
+            ::killpg(it->first, SIGKILL);
+        }
+        it = watchdog_kill_.erase(it);
+    }
     constexpr milliseconds kMaxAge{3000};  // 3s = 3 missed beats at 1Hz
 
     // Drop entries for pids that aren't alive any more (avoids growing
@@ -2571,7 +2641,7 @@ void Supervisor::check_heartbeats() {
                     << " ms ago); SIGTERMing";
                 log_warn(msg.str());
                 emit_event(/*kind=*/8, w, supervisor_of(*w), 0, "", msg.str());
-                ::kill(w->pid, SIGTERM);   // SIGCHLD reap + restart strategy
+                watchdog_stop(*w);         // SIGCHLD reap + restart strategy
             } else {
                 // Sidecar pg member missed its keepalive — evict it from pg (no
                 // worker to SIGTERM). The shrunk membership push tells watchers.
@@ -2589,13 +2659,12 @@ void Supervisor::check_heartbeats() {
     }
 }
 
-// Is this pid a member or watcher of ANY pg group? (Keeps a sidecar's watchdog
+// Is this pid a member of ANY pg group? (Keeps a sidecar's watchdog
 // entry alive even though it isn't in the worker tree.)
 bool Supervisor::pg_has_pid(pid_t pid) const {
     for (const auto& [name, g] : pg_groups_) {
         for (const auto& [inst, mrec] : g.members)
             if (mrec.pid == pid) return true;
-        if (g.watchers.count(pid)) return true;   // a producer monitoring it
     }
     return false;
 }
@@ -2771,7 +2840,7 @@ void Supervisor::apply_trace_config(const std::string& target_node,
 }
 
 // (resolve_trace_target removed — name→address resolution now lives in the
-// immutable Registry (core/registry.*), built once from the manifest. The old
+// Registry (core/registry.*). The old
 // tree-walking resolver is gone; SupervisorCtl resolves off registry() and the
 // configure-* validation does too. The Registry encodes the SAME worker-name →
 // first-reporting-node / node-name → own-address rules.)
@@ -2835,8 +2904,49 @@ void Supervisor::push_log_level_to_child(const std::string& child_name) {
               log_level_name(it->second) + "' on '" + child_name + "'");
 }
 
-// (send_sm_ready removed — the SM startup handshake is not part of this e2e
-// and is being re-homed. The supervisor no longer casts SystemBoot/
-// StartupComplete to the sm gate; whoever owns boot sequencing drives it.)
+std::string Supervisor::first_not_alive() {
+    for (const WorkerNode* w : all_workers(*root_)) {
+        if (!w->run_on_start || w->held) continue;
+        if (w->pid <= 0) {
+            // A task that ran and ended well is done, not missing.
+            if (w->restart != RestartType::Permanent && w->last_exit_code == 0 &&
+                w->last_start != std::chrono::steady_clock::time_point{}) continue;
+            return w->name;
+        }
+        // A process with reporting nodes is alive when it beats, not when it forked.
+        const bool reports = std::any_of(w->nodes.begin(), w->nodes.end(),
+                                         [](const NodeInfo& n) { return n.reporting; });
+        if (reports && heartbeats_.count(w->pid) == 0) return w->name;
+    }
+    return "";
+}
+
+void Supervisor::announce_boot_to_sm() {
+    if (!emit_.sm_boot || sm_gate_beat_pid_ <= 0) return;
+    // The gate's beat proves it listens; its process must still be the live one.
+    bool live = false;
+    for (const auto* w : all_workers(*root_)) live |= w->pid == sm_gate_beat_pid_;
+    if (!live) return;
+
+    const auto now = std::chrono::steady_clock::now();
+    if (sm_booted_pid_ != sm_gate_beat_pid_) {
+        emit_.sm_boot(false);
+        sm_booted_pid_       = sm_gate_beat_pid_;
+        sm_booted_at_        = now;
+        sm_startup_complete_ = false;
+        sm_startup_late_     = false;
+        log_info("sm: SystemBoot sent");
+    }
+    if (sm_startup_complete_) return;
+    const std::string missing = first_not_alive();
+    if (missing.empty()) {
+        emit_.sm_boot(true);
+        sm_startup_complete_ = true;
+        log_info("sm: StartupComplete sent, every boot component is alive");
+    } else if (!sm_startup_late_ && now - sm_booted_at_ > std::chrono::seconds(30)) {
+        sm_startup_late_ = true;
+        log_warn("sm: startup not complete after 30 s, still waiting for " + missing);
+    }
+}
 
 }  // namespace supervisor

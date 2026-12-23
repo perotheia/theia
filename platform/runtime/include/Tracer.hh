@@ -41,6 +41,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "MachineInstance.hh" // stack_instance_offset
 #include "TheiaMsgHeader.hh"  // theia::runtime::TheiaMsgHeader + msg-type consts
 #include "RemoteCodec.hh"     // hash_msg_type_ (derives kRecordServiceId)
 
@@ -141,7 +142,10 @@ public:
     // two names; never share a TIPC name between socket types (the same rule
     // LogStreamPump's watcher socket follows).
     static constexpr uint32_t kCollectorTipcType     = 0x80010113u;
-    static constexpr uint32_t kCollectorTipcInstance = 0u;
+    // One collector per STACK: instance N in an isolated stack N (`theia start
+    // --instance N`), else 0. With a fixed 0, TIPC dealt the records of all stacks on
+    // a host out to all their collectors in turn. The pump binds the same value.
+    static uint32_t collector_instance() noexcept { return stack_instance_offset(); }
 
     // service_id the collector's in_records registers: djb2_low16 of the
     // nanopb C type name. The runtime submits under THAT name (the on-wire
@@ -200,7 +204,7 @@ private:
         addr_.family                  = AF_TIPC;
         addr_.addrtype                = TIPC_ADDR_NAME;
         addr_.addr.name.name.type     = kCollectorTipcType;
-        addr_.addr.name.name.instance = kCollectorTipcInstance;
+        addr_.addr.name.name.instance = collector_instance();
         addr_.scope                   = TIPC_NODE_SCOPE;
     }
     ~TraceSubmitter() { if (fd_ >= 0) ::close(fd_); }
@@ -224,7 +228,7 @@ private:
 class Tracer {
 public:
     explicit Tracer(const char* node_name)
-        : name_(node_name),
+        : name_(node_name ? node_name : ""),
           start_tp_(std::chrono::steady_clock::now()) {}
 
     bool enabled() const noexcept {
@@ -364,7 +368,7 @@ public:
         // target's kNodeName); inbound/local events pass nullptr → "".
         std::string rec;
         rec.reserve(64 + payload_len);
-        pb_string(rec, 1, name_, name_ ? std::strlen(name_) : 0);
+        pb_string(rec, 1, name_.data(), name_.size());
         if (dst && dst[0])
             pb_string(rec, 2, dst, std::strlen(dst));
         if (msg_type_name)
@@ -389,7 +393,7 @@ public:
         TraceSubmitter::instance().submit(rec);
     }
 
-    const char* node_name() const noexcept { return name_; }
+    const char* node_name() const noexcept { return name_.c_str(); }
 
 private:
     // ── proto3 wire encoders (just the field types TraceRecord needs) ──
@@ -425,7 +429,9 @@ private:
         pb_len_delim(out, field, reinterpret_cast<const char*>(b), len);
     }
 
-    const char*                                    name_;
+    // A copy: a Tracer lives as long as the process, the caller's string may not (a node
+    // in a library that is unloaded).
+    std::string                                    name_;
     std::atomic<bool>                              enabled_{false};
     std::atomic<bool>                              reporting_{false};
     std::atomic<uint32_t>                          kind_mask_{0};  // 0 = all kinds (#403)

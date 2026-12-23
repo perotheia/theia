@@ -111,18 +111,6 @@ int main(int argc, char** argv) {
         NmDaemon::kTipcType, NmDaemon::kTipcInstance,
         nm_daemon_type, nm_daemon_inst);
     nm_daemon.set_tipc_instance(nm_daemon_inst);
-    nm_daemon.start_statem(timers);
-    {
-        char _tipc[96];
-        std::snprintf(_tipc, sizeof(_tipc),
-                      "up — TIPC type=0x%x instance=%u; statem initial=NETWORK_OFF",
-                      nm_daemon_type, nm_daemon_inst);
-        nm_daemon.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(nm_daemon.native_handle(),
-        "nm_daemon", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* nm_daemon_cfg = config_mux.bind_node(
             nm_daemon, nm_daemon_type,
@@ -158,20 +146,6 @@ int main(int argc, char** argv) {
         nm_daemon.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
-    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
-    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
-    // per node, own timer thread (1s default = the supervisor's check cadence).
-    {
-        auto nm_daemon_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("nm_daemon");
-        if (nm_daemon_hb->open()) {
-            nm_daemon_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(nm_daemon_hb));
-        } else {
-            nm_daemon.log().warn("heartbeat publisher open failed; "
-                                     "supervisor watchdog will not see beats");
-        }
-    }
 
 
     NmPoller nm_poller;
@@ -195,17 +169,6 @@ int main(int argc, char** argv) {
         NmPoller::kTipcType, NmPoller::kTipcInstance,
         nm_poller_type, nm_poller_inst);
     nm_poller.set_tipc_instance(nm_poller_inst);
-    nm_poller.start();
-    {
-        char _tipc[64];
-        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
-                      nm_poller_type, nm_poller_inst);
-        nm_poller.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(nm_poller.native_handle(),
-        "nm_poller", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* nm_poller_cfg = config_mux.bind_node(
             nm_poller, nm_poller_type,
@@ -235,20 +198,6 @@ int main(int argc, char** argv) {
         nm_poller.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
-    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
-    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
-    // per node, own timer thread (1s default = the supervisor's check cadence).
-    {
-        auto nm_poller_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("nm_poller");
-        if (nm_poller_hb->open()) {
-            nm_poller_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(nm_poller_hb));
-        } else {
-            nm_poller.log().warn("heartbeat publisher open failed; "
-                                     "supervisor watchdog will not see beats");
-        }
-    }
 
 
     NmCfgGate nm_cfg_gate;
@@ -272,17 +221,6 @@ int main(int argc, char** argv) {
         NmCfgGate::kTipcType, NmCfgGate::kTipcInstance,
         nm_cfg_gate_type, nm_cfg_gate_inst);
     nm_cfg_gate.set_tipc_instance(nm_cfg_gate_inst);
-    nm_cfg_gate.start();
-    {
-        char _tipc[64];
-        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
-                      nm_cfg_gate_type, nm_cfg_gate_inst);
-        nm_cfg_gate.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(nm_cfg_gate.native_handle(),
-        "nm_cfg_gate", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* nm_cfg_gate_cfg = config_mux.bind_node(
             nm_cfg_gate, nm_cfg_gate_type,
@@ -331,20 +269,6 @@ int main(int argc, char** argv) {
         nm_cfg_gate.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
-    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
-    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
-    // per node, own timer thread (1s default = the supervisor's check cadence).
-    {
-        auto nm_cfg_gate_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("nm_cfg_gate");
-        if (nm_cfg_gate_hb->open()) {
-            nm_cfg_gate_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(nm_cfg_gate_hb));
-        } else {
-            nm_cfg_gate.log().warn("heartbeat publisher open failed; "
-                                     "supervisor watchdog will not see beats");
-        }
-    }
 
 
     NmCfgTxn nm_cfg_txn;
@@ -368,18 +292,6 @@ int main(int argc, char** argv) {
         NmCfgTxn::kTipcType, NmCfgTxn::kTipcInstance,
         nm_cfg_txn_type, nm_cfg_txn_inst);
     nm_cfg_txn.set_tipc_instance(nm_cfg_txn_inst);
-    nm_cfg_txn.start_statem(timers);
-    {
-        char _tipc[96];
-        std::snprintf(_tipc, sizeof(_tipc),
-                      "up — TIPC type=0x%x instance=%u; statem initial=STEADY",
-                      nm_cfg_txn_type, nm_cfg_txn_inst);
-        nm_cfg_txn.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(nm_cfg_txn.native_handle(),
-        "nm_cfg_txn", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* nm_cfg_txn_cfg = config_mux.bind_node(
             nm_cfg_txn, nm_cfg_txn_type,
@@ -409,12 +321,142 @@ int main(int argc, char** argv) {
         nm_cfg_txn.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
+
+
+
+    // A second process at an address that is served: end here, before any node runs. The
+    // supervisor does not restart this exit code.
+    if (config_mux.address_taken()) return ::theia::runtime::kExitAddressTaken;
+
+
+
+    nm_daemon.start_statem(timers);
+    {
+        char _tipc[96];
+        std::snprintf(_tipc, sizeof(_tipc),
+                      "up — TIPC type=0x%x instance=%u; statem initial=NETWORK_OFF",
+                      nm_daemon_type, nm_daemon_inst);
+        nm_daemon.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(nm_daemon.native_handle(),
+        "nm_daemon", std::getenv("THEIA_NODE_CFG"));
+
+    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
+    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
+    // per node, own timer thread (1s default = the supervisor's check cadence).
+    {
+        auto nm_daemon_hb = std::make_unique<
+            ::theia::runtime::HeartbeatPublisher>("nm_daemon");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        nm_daemon_hb->watch_handler([&nm_daemon] { return nm_daemon.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("nm_daemon").u32("handler_limit_ms", 0));
+        if (nm_daemon_hb->open()) {
+            nm_daemon_hb->start(/*period_ms=*/1000);
+            heartbeats.push_back(std::move(nm_daemon_hb));
+        } else {
+            nm_daemon.log().warn("heartbeat publisher open failed; "
+                                     "supervisor watchdog will not see beats");
+        }
+    }
+
+
+
+    nm_poller.start();
+    {
+        char _tipc[64];
+        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
+                      nm_poller_type, nm_poller_inst);
+        nm_poller.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(nm_poller.native_handle(),
+        "nm_poller", std::getenv("THEIA_NODE_CFG"));
+
+    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
+    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
+    // per node, own timer thread (1s default = the supervisor's check cadence).
+    {
+        auto nm_poller_hb = std::make_unique<
+            ::theia::runtime::HeartbeatPublisher>("nm_poller");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        nm_poller_hb->watch_handler([&nm_poller] { return nm_poller.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("nm_poller").u32("handler_limit_ms", 0));
+        if (nm_poller_hb->open()) {
+            nm_poller_hb->start(/*period_ms=*/1000);
+            heartbeats.push_back(std::move(nm_poller_hb));
+        } else {
+            nm_poller.log().warn("heartbeat publisher open failed; "
+                                     "supervisor watchdog will not see beats");
+        }
+    }
+
+
+
+    nm_cfg_gate.start();
+    {
+        char _tipc[64];
+        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
+                      nm_cfg_gate_type, nm_cfg_gate_inst);
+        nm_cfg_gate.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(nm_cfg_gate.native_handle(),
+        "nm_cfg_gate", std::getenv("THEIA_NODE_CFG"));
+
+    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
+    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
+    // per node, own timer thread (1s default = the supervisor's check cadence).
+    {
+        auto nm_cfg_gate_hb = std::make_unique<
+            ::theia::runtime::HeartbeatPublisher>("nm_cfg_gate");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        nm_cfg_gate_hb->watch_handler([&nm_cfg_gate] { return nm_cfg_gate.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("nm_cfg_gate").u32("handler_limit_ms", 0));
+        if (nm_cfg_gate_hb->open()) {
+            nm_cfg_gate_hb->start(/*period_ms=*/1000);
+            heartbeats.push_back(std::move(nm_cfg_gate_hb));
+        } else {
+            nm_cfg_gate.log().warn("heartbeat publisher open failed; "
+                                     "supervisor watchdog will not see beats");
+        }
+    }
+
+
+
+    nm_cfg_txn.start_statem(timers);
+    {
+        char _tipc[96];
+        std::snprintf(_tipc, sizeof(_tipc),
+                      "up — TIPC type=0x%x instance=%u; statem initial=STEADY",
+                      nm_cfg_txn_type, nm_cfg_txn_inst);
+        nm_cfg_txn.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(nm_cfg_txn.native_handle(),
+        "nm_cfg_txn", std::getenv("THEIA_NODE_CFG"));
+
     // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
     // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
     // per node, own timer thread (1s default = the supervisor's check cadence).
     {
         auto nm_cfg_txn_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("nm_cfg_txn");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        nm_cfg_txn_hb->watch_handler([&nm_cfg_txn] { return nm_cfg_txn.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("nm_cfg_txn").u32("handler_limit_ms", 0));
         if (nm_cfg_txn_hb->open()) {
             nm_cfg_txn_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(nm_cfg_txn_hb));

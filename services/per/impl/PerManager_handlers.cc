@@ -56,7 +56,7 @@ void mkdir_p(const std::string& dir) {
 }
 
 // Status codes on PerReply: 0 ok, 2 invalid arg, 3 not implemented (needs etcd).
-constexpr uint32_t kOk = 0, kInvalid = 2, kNotImpl = 3;
+constexpr uint32_t kOk = 0, kInvalid = 2, kNotImpl = 3, kUnavailable = 4;
 
 }  // namespace
 
@@ -145,18 +145,22 @@ PerReply PerManager::handle_call(
         return rep;
     }
     uint32_t migrated = 0, skipped = 0, conflicts = 0;
-    for (auto& [node, val] : store->scan()) {
+    std::vector<std::pair<std::string, StoreValue>> all;
+    bool available = store->scan(all);
+    for (auto& [node, val] : all) {
         if (val.digest != from) { ++skipped; continue; }
         auto out = MigrationRegistry::instance().migrate(from, to, val.config);
         if (!out) { ++skipped; continue; }   // shouldn't happen (path checked)
         // CAS on the value's current rev — if someone Put it meanwhile, skip
         // (the next MigrateBulk run, or lazy read, catches it).
         const int64_t nr = store->put(node, *out, to, val.mod_rev);
+        if (nr == Store::kUnavailable) { available = false; break; }
         if (nr == 0) ++conflicts; else ++migrated;
     }
 
-    rep.status = kOk;
-    set_str(rep.message, "migrated " + std::to_string(migrated) +
+    rep.status = available ? kOk : kUnavailable;
+    set_str(rep.message, std::string(available ? "" : "store unavailable, not finished: ") +
+                         "migrated " + std::to_string(migrated) +
                          ", skipped " + std::to_string(skipped) +
                          ", conflicts " + std::to_string(conflicts));
     this->log().info(std::string("MigrateBulk ") + from + "->" + to +
@@ -187,8 +191,10 @@ PerReply PerManager::handle_call(
     const std::string path = snapshot_path(req.label);
     const long n = write_config_snapshot(*store, path);
     if (n < 0) {
-        rep.status = kInvalid;
-        set_str(rep.message, "snapshot write failed: " + path);
+        rep.status = n == kSnapStoreUnavailable ? kUnavailable : kInvalid;
+        set_str(rep.message, n == kSnapStoreUnavailable
+                                 ? "store unavailable, no snapshot taken"
+                                 : "snapshot write failed: " + path);
         this->log().warn(std::string("Snapshot '") + req.label +
                          "' -> write FAILED (" + path + ")");
         return rep;
@@ -213,8 +219,10 @@ PerReply PerManager::handle_call(
     const std::string path = snapshot_path(req.label);
     const long n = restore_config_snapshot(*store, path);
     if (n < 0) {
-        rep.status = kInvalid;
-        set_str(rep.message, "restore failed (missing/bad): " + path);
+        rep.status = n == kSnapStoreUnavailable ? kUnavailable : kInvalid;
+        set_str(rep.message, (n == kSnapStoreUnavailable
+                                 ? "store unavailable, restore not finished: "
+                                 : "restore failed (missing/bad): ") + path);
         this->log().warn(std::string("RestoreSnapshot '") + req.label +
                          "' -> FAILED (" + path + ")");
         return rep;
@@ -239,13 +247,20 @@ PerStoreSnapshot PerManager::handle_call(
     PerStoreSnapshot rep{};
     Store* store = shared_store();
     if (!store) {
+        rep.status = kUnavailable;
         this->log().warn("GetStoreSnapshot: store not ready -> 0 rows");
         return rep;
     }
     const std::string filter = req.config_type;   // "" = all rows
     const pb_size_t cap =
         static_cast<pb_size_t>(sizeof(rep.rows) / sizeof(rep.rows[0]));
-    for (auto& [node, val] : store->scan()) {
+    std::vector<std::pair<std::string, StoreValue>> all;
+    if (!store->scan(all)) {
+        rep.status = kUnavailable;
+        this->log().warn("GetStoreSnapshot: store unavailable");
+        return rep;
+    }
+    for (auto& [node, val] : all) {
         if (!filter.empty() && node != filter) continue;
         if (rep.rows_count >= cap) break;          // fixed array full; truncate
         auto& row = rep.rows[rep.rows_count++];

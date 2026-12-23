@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 
 namespace theia {
 namespace runtime {
@@ -46,6 +47,16 @@ bool resolve_node_tipc(const char* node_name,
 // sup_link.hpp already assumes (LOCAL=0-relative, for_instance(N) reaches board
 // N; PG members targeting :0 deterministically reach the master).
 unsigned machine_instance_offset() noexcept;
+
+// N in a process of an ISOLATED stack (`theia start --instance N`: a second stack on one
+// host), else 0. There EVERY node is bound at its declared instance + N, so a peer's
+// declared address needs the same shift: RemoteRef::connect() and cast() to a netgraph
+// address add it. On machine N of a rig this is 0: the declared instance may then mean
+// another machine, which only the caller knows (connect_instance()).
+inline uint32_t stack_instance_offset() noexcept {
+    const char* v = std::getenv("THEIA_PG_SUPERVISOR_INSTANCE");
+    return v ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 0u;
+}
 
 }  // namespace runtime
 }  // namespace theia

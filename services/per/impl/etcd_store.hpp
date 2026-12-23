@@ -51,6 +51,7 @@ inline const std::string& config_prefix() {
 
 // One value read back from the store.
 struct StoreValue {
+    bool        available{true};   // false: the store did not answer, so found says nothing
     bool        found{false};
     std::string config;     // serialized <Node>Config (binary proto bytes)
     std::string digest;     // schema digest the bytes are encoded under
@@ -72,7 +73,9 @@ public:
     virtual ~Store() = default;
     virtual StoreValue get(const std::string& target_node) = 0;
     // Put with optional CAS (expect_rev != 0 must match current). Returns the
-    // new mod_rev on success, or 0 on a CAS conflict.
+    // new mod_rev on success, 0 on a CAS conflict, kUnavailable when the store
+    // did not answer.
+    static constexpr int64_t kUnavailable = -1;
     virtual int64_t put(const std::string& target_node,
                         const std::string& config, const std::string& digest,
                         int64_t expect_rev) = 0;
@@ -92,8 +95,9 @@ public:
     virtual bool is_watched() const = 0;
     // Every stored config: (target_node, value). For MigrateBulk's keyspace
     // walk. The list is a snapshot (etcd range read / map copy); the caller
-    // re-puts each migrated value with CAS on its mod_rev.
-    virtual std::vector<std::pair<std::string, StoreValue>> scan() = 0;
+    // re-puts each migrated value with CAS on its mod_rev. False when the store
+    // did not answer: an empty list then does not mean an empty store.
+    virtual bool scan(std::vector<std::pair<std::string, StoreValue>>& out) = 0;
 };
 
 // Build the etcd-backed store (connects to `endpoint`, e.g. "127.0.0.1:2379").

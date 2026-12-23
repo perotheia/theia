@@ -1,0 +1,13 @@
+// ci seed: the node of a process that every plugin attaches to. A plugin imports it for its address.
+package system.host_port
+
+import system.common.*
+
+node atomic HostPort {
+    tipc type=0xD0500009 instance=0
+    reporting = true
+    ports {
+        server   door    provides HostDoor
+        receiver changes requires Changes
+    }
+}

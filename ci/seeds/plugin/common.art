@@ -1,0 +1,12 @@
+// ci seed: what all plugins of one system share (theia init --kind plugin --shared).
+package system.common
+
+enum Why { WHY_UNKNOWN = 0  WHY_OK = 1 }
+
+message Stamp       { string start [max_size:16]  uint64 revision }
+message AttachReq   { uint32 plugin  string name [max_size:32] }
+message AttachReply { Why why }
+message Changed     { uint32 plugin  Stamp stamp }
+
+interface clientServer   HostDoor { operation Attach(in r: AttachReq) returns AttachReply }
+interface senderReceiver Changes  { data Changed changed }

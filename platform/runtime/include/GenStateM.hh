@@ -440,7 +440,7 @@ void arm_state_timeout_(GenStateM<Derived, StateT, DataT>& server,
         static_cast<int>(timeout_ms),
         [&server, for_state, cookie]() {
             post_state_timeout_msg(server, for_state, cookie);
-        });
+        }, &server);
 }
 
 template <typename Derived, typename StateT, typename DataT>

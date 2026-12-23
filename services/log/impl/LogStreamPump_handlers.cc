@@ -54,7 +54,7 @@ void LogStreamPump::do_loop() {
             // Blocks tailing files + fanning out (broadcast_members to the watched
             // consumers) until the last consumer leaves the LogRecord group, then
             // returns here to idle — no file I/O when nobody's logcat'ing.
-            LogHub::instance().tail_loop();
+            LogHub::instance().tail_loop([this] { return stop_requested(); });
         } else {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }

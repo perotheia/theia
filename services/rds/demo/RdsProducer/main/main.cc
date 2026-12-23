@@ -308,6 +308,9 @@ int main(int argc, char** argv) {
     }  // end if (cam_right_enabled) — PASS 1 (mux wiring)
 
 
+    // A second process at an address that is served: end here, before any node runs. The
+    // supervisor does not restart this exit code.
+    if (config_mux.address_taken()) return ::theia::runtime::kExitAddressTaken;
     // The mux is now WIRED for every node (bind_node + register_* + pg_attach)
     // but no node thread runs yet. Start pumping BEFORE any node.start() so a
     // node's init()/1 can issue blocking pg_join / pg_watch / supervisor CALLs
@@ -338,6 +341,11 @@ int main(int argc, char** argv) {
     {
         auto cam_left_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("cam_left");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        cam_left_hb->watch_handler([&cam_left] { return cam_left.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("cam_left").u32("handler_limit_ms", 0));
         if (cam_left_hb->open()) {
             cam_left_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(cam_left_hb));
@@ -372,6 +380,11 @@ int main(int argc, char** argv) {
     {
         auto cam_right_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("cam_right");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        cam_right_hb->watch_handler([&cam_right] { return cam_right.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("cam_right").u32("handler_limit_ms", 0));
         if (cam_right_hb->open()) {
             cam_right_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(cam_right_hb));

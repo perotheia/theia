@@ -338,6 +338,9 @@ message SystemInfo {
     string  machine_name [max_size:64]
     // 15 — the deployed release/software version (UCM), for GetSystemInfo readout.
     string  release_version [max_size:48]
+    // 16 — the supervisor whose process groups this stack's nodes join: N in an
+    // isolated stack (`theia start --instance N`), 0 on every machine of a rig.
+    uint32  pg_supervisor_instance
 }
 
 message ChildSelector {
@@ -359,6 +362,10 @@ message ChildSelector {
 // type:    0=worker (default), 1=supervisor.
 // shutdown: positive milliseconds, OR one of the sentinels -1=brutal_kill,
 //           -2=infinity.
+//
+// A child added this way lives in the supervisor's tree only. A restarted supervisor has
+// forgotten it, and it ends with the supervisor. Who added it adds it again each time the
+// supervisor's address appears; status 5 means that it is there already.
 message ChildSpec {
     string  name
     string  parent_supervisor   // name of the SupervisorNode to add into
@@ -367,6 +374,22 @@ message ChildSpec {
     sint32  shutdown            // ms or sentinel
     uint32  type                // 0=worker / 1=supervisor
     repeated string modules     // informational
+    repeated ChildEnv env       // set in the child, over the supervisor's own environment
+    repeated ChildNode nodes [max_count:8]  // what tracing and log levels by name need
+}
+
+message ChildEnv {
+    string  name
+    string  value  [max_size:256]
+}
+
+// One node of a child, as the manifest's `nodes` has it. The child gets the address as
+// --tipc, with this machine's index added to the instance.
+message ChildNode {
+    string  name
+    uint32  tipc_type
+    uint32  tipc_instance
+    bool    silent              // `reporting = false` in its .art: sends no heartbeat
 }
 
 message StartChildRequest {
@@ -589,6 +612,10 @@ message HeartbeatReport {
     uint64  monotonic_ns
     uint64  pg_drops            // pg / cast messages this process dropped so far (too big
                                 // to encode, truncated, undecodable: runtime PgDrops.hh)
+    uint32  handler_busy_ms     // how long the node's current handler has been running;
+                                // 0 = none runs, or a node without a mailbox
+    uint32  handler_limit_ms    // the node's own limit (param handler_limit_ms): past it
+                                // the supervisor restarts the process. 0 = warn only
 }
 
 // Emitted by a node when its outbound call/cast/send_request did not

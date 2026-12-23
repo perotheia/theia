@@ -25,6 +25,7 @@
 #include "NodeRef.hh"          // theia::runtime::cast(self, msg, TipcAddr)
 #include "TheiaMsgHeader.hh"   // PgMembership RDM-push frame header
 #include "platform_runtime/runtime.pb.h"  // TraceControlPush / LogLevelPush
+#include "system/services/sm/sm.pb.h"     // SystemBoot / StartupComplete / RetryStartup
 
 #include <cstdio>
 #include <cstring>
@@ -38,16 +39,30 @@
 #include <algorithm>          // std::min (GetTree pagination clamp)
 #include <pb_encode.h>
 
+// sm's lifecycle events, cast by the Execution Management part below.
+THEIA_DECLARE_REMOTE_CODEC(system_services_sm_SystemBoot)
+THEIA_DECLARE_REMOTE_CODEC(system_services_sm_StartupComplete)
+THEIA_DECLARE_REMOTE_CODEC(system_services_sm_RetryStartup)
+
 namespace ara::exec {
 
 namespace {
 
 // The engine handle (process-global, published by SupervisorWorker once it
-// constructs the engine). nullptr before then — every caller null-checks.
+// constructs the engine). This node serves its address a moment before that, so the
+// first request waits: a process started beside the supervisor calls as soon as the address
+// is there. nullptr when the engine never came or is gone — every caller null-checks.
 // Handlers hand typed ExecCommands to engine()->enqueue()/call(); they never
 // touch engine state directly.
 ::supervisor::Supervisor* engine() {
-    return ::supervisor::supervisor_instance();
+    static bool waited = false;   // node thread only
+    auto* e = ::supervisor::supervisor_instance();
+    for (int i = 0; !e && !waited && i < 500; ++i) {
+        ::usleep(10000);
+        e = ::supervisor::supervisor_instance();
+    }
+    waited = true;
+    return e;
 }
 
 // A default ExecCommand with just the op set — avoids brace-init's
@@ -201,23 +216,23 @@ void fwd_snapshot_end(uint64_t gen) {
 // NAME; we resolve the child's address (engine read) and cast the runtime
 // message from g_ctl (the runtime-backed node) — the worker runnable never
 // touches transport. Same wire the child's register_cast<Msg> decodes.
+// Returns whether the child took it (false: it does not run, or not yet).
 template <typename Msg>
-void resolve_and_cast(const std::string& child, const Msg& m) {
-    if (!g_ctl) return;
+bool resolve_and_cast(const std::string& child, const Msg& m) {
+    if (!g_ctl) return false;
     auto* eng = ::supervisor::supervisor_instance();
-    if (!eng) return;
-    // Resolve straight off the engine's immutable Registry (the manifest index)
-    // — no command-queue hop: the name→address map is fixed at load and safe to
-    // read from any thread. Then cast from g_ctl (this runtime-backed thread);
+    if (!eng) return false;
+    // Resolve straight off the engine's Registry — no command-queue hop: it is safe
+    // to read from any thread. Then cast from g_ctl (this runtime-backed thread);
     // the worker runnable can't touch transport.
     const auto addr = eng->registry().resolve(child);
-    if (!addr.ok) return;
+    if (!addr.ok) return false;
     // Short connect budget: a trace/log push to a child that ISN'T listening
     // (down / not yet up) must NOT stall this control thread for the 3s connect
     // default — that wedges the whole SupervisorCtl surface. 250ms is plenty for
     // a live local peer; a dead one fails fast. The store already happened, and
     // the heartbeat-after-gap re-push re-applies once the child is back.
-    ::theia::runtime::cast(*g_ctl, m,
+    return ::theia::runtime::cast(*g_ctl, m,
                            ::theia::runtime::TipcAddr{addr.type, addr.instance},
                            /*dst_name=*/nullptr, /*connect_timeout_ms=*/250);
 }
@@ -228,40 +243,48 @@ void resolve_and_cast(const std::string& child, const Msg& m) {
 // the node's single resolved address). This is `tdb trace --instance 2,3,4` landing
 // on exactly those clones. Direct-to-supervisor, no log[trace] proxy.
 template <typename Msg>
-void resolve_and_cast_instances(const std::string& child, const Msg& m,
+bool resolve_and_cast_instances(const std::string& child, const Msg& m,
                                 const uint32_t* instances, size_t count) {
-    if (!g_ctl || count == 0) return;
+    if (!g_ctl || count == 0) return false;
     auto* eng = ::supervisor::supervisor_instance();
-    if (!eng) return;
+    if (!eng) return false;
     const auto addr = eng->registry().resolve(child);
-    if (!addr.ok) return;                 // unknown node → nothing to target
+    if (!addr.ok) return false;           // unknown node → nothing to target
+    bool all = true;
     for (size_t i = 0; i < count; ++i) {
-        ::theia::runtime::cast(*g_ctl, m,
+        all &= ::theia::runtime::cast(*g_ctl, m,
             ::theia::runtime::TipcAddr{addr.type, instances[i]},
             /*dst_name=*/nullptr, /*connect_timeout_ms=*/250);
     }
+    return all;
+}
+
+// What the caller of ConfigureTrace / ConfigureLogLevel reads. The setting is stored
+// either way and reaches a child that is down with its first beat.
+const char* applied(bool sent, const char* yes) {
+    return sent ? yes : "stored; the node does not take it now, it gets it when it starts";
 }
 
 // Typed entry points — the handlers pass the message straight off the wire.
-void ctl_set_trace(const std::string& child,
+bool ctl_set_trace(const std::string& child,
                    const platform_runtime_TraceControlPush& m) {
-    resolve_and_cast(child, m);
+    return resolve_and_cast(child, m);
 }
-void ctl_set_log_level(const std::string& child,
+bool ctl_set_log_level(const std::string& child,
                        const platform_runtime_LogLevelPush& m) {
-    resolve_and_cast(child, m);
+    return resolve_and_cast(child, m);
 }
 // Per-instance variants: push to exactly the listed instances (empty → caller uses
 // the single-address ctl_set_trace above).
-void ctl_set_trace(const std::string& child,
+bool ctl_set_trace(const std::string& child,
                    const platform_runtime_TraceControlPush& m,
                    const uint32_t* instances, size_t count) {
-    resolve_and_cast_instances(child, m, instances, count);
+    return resolve_and_cast_instances(child, m, instances, count);
 }
-void ctl_set_log_level(const std::string& child,
+bool ctl_set_log_level(const std::string& child,
                        const platform_runtime_LogLevelPush& m,
                        const uint32_t* instances, size_t count) {
-    resolve_and_cast_instances(child, m, instances, count);
+    return resolve_and_cast_instances(child, m, instances, count);
 }
 
 // Ordinal entry points — the engine (protobuf-free) passes plain values; we
@@ -278,11 +301,23 @@ void ctl_set_log_level(const std::string& child, uint32_t level) {
     resolve_and_cast(child, m);
 }
 
+// Execution Management → State Management, on sm's gate like any lifecycle event.
+// The FSM ignores an event its state has no rule for, so RetryStartup acts only
+// when the startup came after sm's 30 s and sm is in DEGRADED.
+void ctl_sm_boot(bool complete) {
+    if (!complete) {
+        resolve_and_cast(::supervisor::kSmGateNode, system_services_sm_SystemBoot{});
+        return;
+    }
+    resolve_and_cast(::supervisor::kSmGateNode, system_services_sm_RetryStartup{});
+    resolve_and_cast(::supervisor::kSmGateNode, system_services_sm_StartupComplete{});
+}
+
 // OTP pg:monitor — cast a PgMembership to ONE watcher's EXPLICIT address (not a
 // node name; the watcher gave its bound addr in PgWatch). Builds the nanopb
 // PgMembership from the flat member array the engine handed us. Same 250ms
 // fast-fail connect budget as resolve_and_cast.
-void ctl_push_pg_membership(uint32_t watcher_type, uint32_t watcher_instance,
+bool ctl_push_pg_membership(uint32_t watcher_type, uint32_t watcher_instance,
                             const char* group_name, uint32_t group_type,
                             const uint32_t* members_flat, uint32_t count) {
     PgMembership m{};
@@ -302,9 +337,9 @@ void ctl_push_pg_membership(uint32_t watcher_type, uint32_t watcher_instance,
     // (the watcher's PgClient dispatch_frame_ routes it by kMembershipSid).
     uint8_t pb[2048];
     pb_ostream_t os = pb_ostream_from_buffer(pb, sizeof(pb));
-    if (!pb_encode(&os, system_supervisor_PgMembership_fields, &m)) return;
-    int fd = ::socket(AF_TIPC, SOCK_RDM, 0);
-    if (fd < 0) return;
+    if (!pb_encode(&os, system_supervisor_PgMembership_fields, &m)) return true;
+    int fd = ::socket(AF_TIPC, SOCK_RDM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return true;
     struct sockaddr_tipc a{};
     a.family                  = AF_TIPC;
     a.addrtype                = TIPC_ADDR_NAME;
@@ -322,9 +357,11 @@ void ctl_push_pg_membership(uint32_t watcher_type, uint32_t watcher_instance,
     std::string frame(sizeof(hdr) + os.bytes_written, '\0');
     std::memcpy(&frame[0], &hdr, sizeof(hdr));
     std::memcpy(&frame[sizeof(hdr)], pb, os.bytes_written);
-    (void)::sendto(fd, frame.data(), frame.size(), MSG_NOSIGNAL | MSG_DONTWAIT,
-                   reinterpret_cast<struct sockaddr*>(&a), sizeof(a));
+    const bool gone = ::sendto(fd, frame.data(), frame.size(), MSG_NOSIGNAL | MSG_DONTWAIT,
+                               reinterpret_cast<struct sockaddr*>(&a), sizeof(a)) < 0 &&
+                      errno == EHOSTUNREACH;   // the name table has no such address
     ::close(fd);
+    return !gone;
 }
 
 }  // namespace
@@ -347,6 +384,7 @@ void SupervisorCtl::init(SupervisorCtlState& /*s*/) {
     fwd.set_log_level     = [](const char* c, uint32_t l) {
         ctl_set_log_level(c, l);
     };
+    fwd.sm_boot           = &ctl_sm_boot;
     fwd.push_pg_membership = &ctl_push_pg_membership;   // OTP pg:monitor push
     ::supervisor::set_emit_forwarder(fwd);
 }
@@ -367,6 +405,8 @@ void SupervisorCtl::handle_cast(const HeartbeatReport& msg,
     c.pid  = static_cast<pid_t>(msg.pid);
     c.seq  = msg.seq;
     c.pg_drops = msg.pg_drops;
+    c.busy_ms       = msg.handler_busy_ms;
+    c.busy_limit_ms = msg.handler_limit_ms;
     e->enqueue(std::move(c));
 }
 
@@ -442,7 +482,6 @@ PgMembership SupervisorCtl::handle_call(const PgWatchReq& req,
     ::supervisor::ExecCommand c;
     c.op                 = Op::PgWatch;
     c.name               = s(req.node_name);
-    c.pid                = static_cast<pid_t>(::getpid());  // watcher's process — for reap; overwritten below if probe
     c.group_name         = s(req.group_name);
     c.pg_member_type     = req.watcher_type;       // where to push updates
     c.pg_member_instance = req.watcher_instance;
@@ -562,6 +601,19 @@ ControlReply SupervisorCtl::handle_call(
         c.name      = name;
         c.start_cmd = std::move(cmd);
         c.modules   = std::move(mods);
+        for (pb_size_t i = 0; i < spec.env_count; ++i)
+            c.env[s(spec.env[i].name)] = s(spec.env[i].value);
+        for (pb_size_t i = 0; i < spec.nodes_count; ++i) {
+            const auto& n = spec.nodes[i];
+            ::supervisor::NodeInfo ni;
+            char type[16];
+            std::snprintf(type, sizeof(type), "0x%08X", n.tipc_type);
+            ni.name          = s(n.name);
+            ni.reporting     = !n.silent;
+            ni.tipc_type     = type;
+            ni.tipc_instance = std::to_string(n.tipc_instance);
+            c.nodes.push_back(std::move(ni));
+        }
         c.restart   = static_cast<int>(spec.restart);
         c.shutdown  = spec.shutdown;
         c.type      = static_cast<int>(spec.type);
@@ -650,6 +702,7 @@ SystemInfo SupervisorCtl::handle_call(
     std::snprintf(m.release_version, sizeof(m.release_version), "%s",
                   info.release_version.c_str());
     m.start_timestamp_ms = info.start_timestamp_ms;
+    m.pg_supervisor_instance = ::theia::runtime::stack_instance_offset();
     return m;
 }
 
@@ -712,11 +765,11 @@ ControlReply SupervisorCtl::handle_call(
     // engine's restart re-push calls (by ordinal). With instances[] set, target
     // exactly those clones (a cloned node); empty = the node's single address.
     if (cfg.instances_count > 0) {
-        ctl_set_trace(target, cfg.trace_ctrl, cfg.instances, cfg.instances_count);
-        set_reply(rep, 0, target, "trace config applied (per-instance)");
+        const bool ok = ctl_set_trace(target, cfg.trace_ctrl, cfg.instances, cfg.instances_count);
+        set_reply(rep, 0, target, applied(ok, "trace config applied (per-instance)"));
     } else {
-        ctl_set_trace(target, cfg.trace_ctrl);
-        set_reply(rep, 0, target, "trace config applied");
+        const bool ok = ctl_set_trace(target, cfg.trace_ctrl);
+        set_reply(rep, 0, target, applied(ok, "trace config applied"));
     }
     return rep;
 }
@@ -802,11 +855,11 @@ ControlReply SupervisorCtl::handle_call(
     // Push live FROM THIS thread — resolve (loop) + cast (here), cfg.log_level
     // verbatim. instances[] set → target those clones; empty → single address.
     if (cfg.instances_count > 0) {
-        ctl_set_log_level(target, cfg.log_level, cfg.instances, cfg.instances_count);
-        set_reply(rep, 0, target, "log level applied (per-instance)");
+        const bool ok = ctl_set_log_level(target, cfg.log_level, cfg.instances, cfg.instances_count);
+        set_reply(rep, 0, target, applied(ok, "log level applied (per-instance)"));
     } else {
-        ctl_set_log_level(target, cfg.log_level);
-        set_reply(rep, 0, target, "log level applied");
+        const bool ok = ctl_set_log_level(target, cfg.log_level);
+        set_reply(rep, 0, target, applied(ok, "log level applied"));
     }
     return rep;
 }

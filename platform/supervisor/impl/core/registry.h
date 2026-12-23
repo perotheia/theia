@@ -6,12 +6,11 @@
 //     thread.
 //   - IMMUTABLE topology declared by the manifest (each worker's per-art-node
 //     NodeInfo: name, reporting flag, TIPC address). This NEVER changes after
-//     load — hot-added children carry no NodeInfo, so they're never resolve
-//     targets.
+//     load; a child added at run time (StartChild) brings its own.
 //
-// Registry captures that immutable facet. It's built ONCE from the Manifest and
-// answers "name → TIPC address" with a pure const lookup — no lock, no command
-// queue, no loop-thread hop. SupervisorCtl resolves a trace/log target straight
+// Registry captures that facet. It is built from the tree, again when a child is added
+// or deleted, and answers "name → TIPC address" from any thread — no command queue, no
+// loop-thread hop. SupervisorCtl resolves a trace/log target straight
 // off it from its own thread.
 
 #pragma once
@@ -20,6 +19,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
@@ -62,8 +62,7 @@ struct ResolvedAddr {
     bool     ok{false};
 };
 
-// Immutable name → address index, built once from the manifest tree. Read-only
-// after construction: every method is const and lock-free.
+// Name → address index of the tree.
 //
 // Resolves EITHER a worker name ("p1", "sm") → that worker's first reporting
 // node, OR a node-type name ("DriverNode", "SmGate") → that node's own address.
@@ -72,15 +71,18 @@ struct ResolvedAddr {
 class Registry {
 public:
     // Build from a manifest tree (a const walk; does not consume it).
-    explicit Registry(const Node& root);
+    explicit Registry(const Node& root) { rebuild(root); }
+
+    // Index the tree as it is now (loop thread).
+    void rebuild(const Node& root);
 
     // name → address. ok=false if unknown / non-reporting / no reporting node.
     ResolvedAddr resolve(const std::string& name) const;
 
 private:
     // Worker name → its first reporting node's address; node name → its own.
-    // Both built once in the ctor (manifest TIPC strings parsed to numbers
-    // there), then read-only. ResolvedAddr is the stored value verbatim.
+    // The TIPC strings are parsed to numbers in rebuild().
+    mutable std::mutex mu_;
     std::unordered_map<std::string, ResolvedAddr> by_worker_;
     std::unordered_map<std::string, ResolvedAddr> by_node_;
 };

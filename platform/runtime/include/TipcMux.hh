@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "ExitCode.hh"     // kExitAddressTaken
 #include "GenServer.hh"
 #include "NodeRef.hh"
 #include "PgDrops.hh"      // never-silent drops (decode failures)
@@ -28,6 +29,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -70,6 +72,19 @@ struct NodeBinding {
     std::unordered_map<uint16_t, InboundEntry> entries;
 };
 
+// What unbind() hands back: destroy it after the node is stopped and gone. Until then a
+// queued call may still answer on a caller's connection, and the node's process-group
+// thread may still read the binding. The destructor closes the connections.
+struct Unbound {
+    std::unique_ptr<NodeBinding> binding;   // nullptr: nothing was unbound
+    std::vector<int>             callers;
+    Unbound() = default;
+    Unbound(Unbound&&) = default;
+    Unbound& operator=(Unbound&&) = delete;
+    ~Unbound();
+    explicit operator bool() const noexcept { return binding != nullptr; }
+};
+
 class TipcMux {
 public:
     TipcMux();
@@ -82,6 +97,17 @@ public:
     // per-message-type dispatch entries.
     NodeBinding* bind_node(GenServerBase& node,
                             uint32_t tipc_type, uint32_t tipc_instance);
+
+    // The same in two steps, for a node bound on a RUNNING mux: add_node(), register_*(), then
+    // open(). bind_node() publishes the address first, so on a running mux a message can come
+    // before its handler is registered and is dropped. open() returns false if the address
+    // cannot be bound; the binding then still has to go through unbind().
+    NodeBinding* add_node(GenServerBase& node, uint32_t tipc_type, uint32_t tipc_instance);
+    bool open(NodeBinding* b);
+
+    // True once a bind was refused because another process of this machine has the address. A
+    // process that finds so ends with kExitAddressTaken: it is a second one.
+    bool address_taken() const noexcept { return address_taken_.load(); }
 
     // Bind a listening socket WITHOUT a GenServerBase — for a GenRunnable
     // (no mailbox). The returned binding's `node` is nullptr; only the
@@ -97,6 +123,12 @@ public:
     // ComDaemon's binding) without threading the pointer through main.cc.
     // Returns nullptr if no node is bound at (type, instance).
     NodeBinding* binding_for(uint32_t tipc_type, uint32_t tipc_instance);
+
+    // Withdraw an address on a running mux. When this returns, the address has left the name
+    // table and nothing more is dispatched to the node. Then, in this order: stop the node
+    // (stop_within), TimerService::cancel_all, delete it, let the Unbound go. Refused with a
+    // line on the mux's own thread, which it would wait for.
+    Unbound unbind(NodeBinding* b);
 
     // Register a remote handle_cast handler for typed message Msg on
     // the given binding. Sender stamps service_id = djb2_low16("Msg");
@@ -317,8 +349,9 @@ public:
     // below via process_mux().
     void watch_reply_fd(
         int fd,
-        std::function<void(uint32_t, const uint8_t*, uint16_t)> sink) {
-        watch_fd_for_replies_(fd, std::move(sink));
+        std::function<void(uint32_t, const uint8_t*, uint16_t)> sink,
+        std::function<void()> on_closed = nullptr) {
+        watch_fd_for_replies_(fd, std::move(sink), std::move(on_closed));
     }
 
     // Unregister a reply fd watched via watch_reply_fd() — drop it from epoll
@@ -335,13 +368,25 @@ public:
 private:
     void loop_();
     int  bind_listen_(uint32_t type, uint32_t instance);
+    NodeBinding* bind_(GenServerBase* node, uint32_t type, uint32_t instance);
+    std::atomic<bool>               address_taken_{false};
     void add_to_epoll_(int fd, uint32_t event_mask);
     void watch_fd_for_replies_(int fd,
-        std::function<void(uint32_t, const uint8_t*, uint16_t)> sink);
+        std::function<void(uint32_t, const uint8_t*, uint16_t)> sink,
+        std::function<void()> on_closed = nullptr);
 
+    struct ReplySink {
+        std::function<void(uint32_t, const uint8_t*, uint16_t)> reply;
+        std::function<void()> on_closed;   // the peer closed; runs once, under mu_
+    };
+
+    struct UnbindReq { NodeBinding* b; std::promise<Unbound> done; };
+    std::vector<UnbindReq*>         unbinds_;   // under mu_; the loop thread serves them, it
+    void serve_unbinds_();                      // uses a binding without the lock
     std::atomic<bool>               running_{false};
     std::thread                     thread_;
     int                             epoll_fd_ = -1;
+    int                             wake_fd_  = -1;   // stop() ends the epoll wait with it
     std::mutex                      mu_;
     std::vector<std::unique_ptr<NodeBinding>>  bindings_;
     std::unordered_map<int, NodeBinding*>      listen_fd_to_binding_;
@@ -349,7 +394,7 @@ private:
     std::unordered_map<int, NodeBinding*>      client_fd_to_binding_;
     // outbound client fd → reply sink (for our own RemoteRef replies).
     std::unordered_map<int,
-        std::function<void(uint32_t, const uint8_t*, uint16_t)>> reply_sinks_;
+        ReplySink> reply_sinks_;
 };
 
 // ---- process-wide TipcMux accessor ---------------------------------------

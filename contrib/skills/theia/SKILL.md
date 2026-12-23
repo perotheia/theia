@@ -25,6 +25,7 @@ Read this page to orient. For a specific task, load the matching reference:
 | Writing or editing `.art` files | [references/art-lang-grammar.md](references/art-lang-grammar.md) |
 | Writing or editing a deploy rig (`manifest/<rig>/rig.py`): the DeploymentLayer / Append-Remove monoid algebra | [references/manifest-py-syntax.md](references/manifest-py-syntax.md) |
 | Generating / regenerating an application C++ (lib/main/impl) | [references/artheia-gen-fc.md](references/artheia-gen-fc.md) |
+| Writing a process in **Go** (`artheia gen-go`, `theia init --with-go`): the runtime, its rules, what is not supported | [references/go.md](references/go.md) |
 | Regenerating the system: .art → manifests (stages 1–2) | [references/artheia-gen-system.md](references/artheia-gen-system.md) |
 | Bazel build: rig extension, FC daemons, bundles | [references/build-system.md](references/build-system.md) |
 | Provisioning & orchestration: the `theia manifest → dist → orchestrate` handoff flow (Ansible, per-machine `.deb`), **and the fleet path — the colony web API** (S3-exclusive, GS-driven provision/orchestrate/cleanup; role-keyed master/zonal) | [references/provision-orchestrate.md](references/provision-orchestrate.md) |
@@ -163,6 +164,13 @@ A **package** is the layer between the runtime and a workspace (the ROS
 imports and links. `theia init` has two kinds:
 
 - `theia init` **(`--kind ws`, default)** — a consuming **workspace** (above).
+- `theia init --kind plugin --name <X> --id <N>` — a **plugin**: a process and a node in a
+  shared library that another, running process loads (references/artheia-gen-fc.md,
+  `--library`). One command writes and generates all of it; the same command again after a
+  change of the model. `--shared FILE.art`, more than once: packages of the
+  system that a plugin imports (what plugins tell and ask the processes they serve, and those
+  processes' nodes). The plugin's process gets a port for each interface and the address of each
+  node that serves one; `.theia` remembers the files and every run reads them anew.
 - `theia init --kind package --name <X>` — a **package** repo.
 
 A package repo holds **TWO `.art` packages in TWO dirs**, modelling the
@@ -284,6 +292,24 @@ AUTOSAR-named interface contract but no process:
 - **`GenServer`** — sync-first mailbox actor: `handle_call` (request→reply),
   `handle_cast` (fire-and-forget), `handle_info` (unrouted TIPC frame /
   internal signal; default is CRITICAL+abort — drift is a bug).
+  Four things about time and peers:
+  - The heartbeat has a thread of its own; it also reports how long the current
+    handler (or `init`) has been running. The supervisor warns once when that passes
+    3 s. With `"handler_limit_ms": N` in the node's section of `config/<process>.json`
+    it restarts the process when a handler runs longer than N (SIGTERM, then SIGKILL
+    after the child's shutdown time). Set it above the longest honest handler; a
+    blocking `call()` inside a handler counts. GenRunnables are not covered.
+  - A process whose TIPC address another process of the machine already serves does not
+    share it: it logs "address {type, instance} is taken" and ends with exit code 78. The
+    supervisor leaves any child that ends with 78 stopped, whatever its restart type, also
+    a program that is not Theia's: use 78 for "restarting will not help", nothing else.
+  - `ref.monitor(*this)` on a `RemoteRef` tells the node when the peer's process goes
+    away: `handle_info("down:<peer>", s)`, once per connection, at once if it is not
+    connected. `ref.connect()` again to reconnect. Calls in flight then return `Error`
+    at once, not `Timeout`. A peer that hangs is still a `Timeout`.
+  - `cast(*this, msg, netgraph::<peer>)` opens a connection per message, so there is
+    nothing to monitor: it returns false when the peer is absent. To follow a peer's
+    presence without a ref use `TipcTopology`.
 - **`GenStateM`** — finite state machine (Erlang `gen_statem` shape);
   per-state event handlers + timeouts.
 - **`GenRunnable`** — a free worker thread: `do_start` / `do_loop` /
@@ -310,6 +336,11 @@ per FC binary + per vendor app), owning Function-Group state. It exposes a
 `DeleteChild`, `ConfigureTrace`, `ConfigureLogLevel`) as a `gen_server`
 node on the standard Theia transport (nanopb `ControlRequest`), runs a
 **heartbeat watchdog**.
+
+A process that is not in the manifest: `StartChild` with its `nodes` and `env` makes it the
+equal of one that is (addresses, tracing and log level by name, restart). The supervisor
+does not store it. Who adds it calls again each time the supervisor's address appears;
+status 5 = it is there already. `tdb --proto DIR` decodes its messages.
 
 The `com` FC bridges theia↔gRPC to external tools (`supdbg`, `supervisor-gui`, `rf-theia`).
 

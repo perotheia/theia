@@ -1,4 +1,5 @@
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load(":runtime_id.bzl", "runtime_headers_id")
 load(":nanopb.bzl", "nanopb_codec")
 
 """platform/runtime — host-runtime abstraction for applications + services.
@@ -158,4 +159,109 @@ cc_test(
     srcs = ["test/test_pg_drops.cc"],
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = [":runtime"],
+)
+
+# Close-on-exec: a helper that outlives its parent does not keep the address published.
+# A trace record names a node whose name string is gone. Both compile against older code.
+[cc_test(
+    name = t,
+    srcs = ["test/%s.cc" % t, "test/own_net.hh", "test/test_codecs.hh"],
+    includes = ["test"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = [":runtime", ":test_protos"],
+) for t in ["test_cloexec", "test_trace_name", "test_late_node", "test_address_taken"]]
+
+# ---- Nodes from shared libraries (library/NodeLibrary.hh) -------------------------------
+#
+# A process that loads such libraries depends on :node_library; it then holds the whole runtime
+# and exports it. A library depends on :node_library_headers, never on :runtime: a second copy
+# of the runtime would have a mux and a logger of its own. Compile it with -fno-gnu-unique, or
+# it stays in the process after the unload.
+
+_RUNTIME_HEADERS = glob(["include/*.hh"]) + ["proto/platform_runtime/runtime.pb.h"]
+
+runtime_headers_id(
+    name = "headers_id",
+    hdrs = _RUNTIME_HEADERS + ["library/RuntimeId.hh", "@nanopb//:pb.h"],
+    out = "library/theia_runtime_headers_id.hh",
+)
+
+cc_library(
+    name = "node_library_headers",
+    hdrs = _RUNTIME_HEADERS + ["library/RuntimeId.hh", "library/theia_runtime_headers_id.hh"],
+    includes = ["include", "library", "proto"],
+    deps = ["@nanopb"],
+)
+
+cc_library(
+    name = "node_library",
+    srcs = ["library/NodeLibrary.cc"],
+    hdrs = ["library/NodeLibrary.hh", "library/RuntimeId.hh", "library/theia_runtime_headers_id.hh"],
+    copts = ["-Wall", "-Wextra", "-std=c++17", "-fPIC"],
+    includes = ["library"],
+    linkopts = ["-rdynamic", "-ldl"],
+    deps = [":runtime"],
+)
+
+# A process that does nothing but load node libraries, on commands from its standard input.
+# To try a library, and for tests: it is built before the library and knows nothing of it.
+cc_binary(
+    name = "node_host",
+    srcs = ["library/node_host.cc"],
+    copts = ["-Wall", "-Wextra", "-std=c++17"],
+    deps = [":node_library"],
+)
+
+# Test: one library, and the same one built against two other runtimes: GenServer with one
+# field more, which links and loads; and a function more, which this process does not export.
+[genrule(
+    name = "other_headers_" + v,
+    srcs = _RUNTIME_HEADERS + ["library/RuntimeId.hh"],
+    outs = ["other_%s/%s" % (v, h.rpartition("/")[2] if h.endswith(".hh") else "platform_runtime/runtime.pb.h")
+            for h in _RUNTIME_HEADERS + ["library/RuntimeId.hh"]],
+    cmd = "for f in $(SRCS); do case $$f in *.pb.h) d=platform_runtime/;; *) d=;; esac; " +
+          "sed '%s' $$f > $(RULEDIR)/other_%s/$$d$$(basename $$f); done" % (edit, v),
+) for v, edit in [
+    ("field", "s/^    std::atomic<bool>      running_{false};/    uint64_t one_more_[8]{}; &/"),
+    ("function", "s/^GenServerBase\\*& this_node() noexcept;/& int one_more();/; s/^        this_node() = this;/& one_more();/"),
+]]
+
+[runtime_headers_id(
+    name = "other_id_" + v,
+    hdrs = [":other_headers_" + v],
+    out = "other_%s/theia_runtime_headers_id.hh" % v,
+) for v in ["field", "function"]]
+
+[cc_library(
+    name = "other_library_headers_" + v,
+    hdrs = [":other_headers_" + v, "other_%s/theia_runtime_headers_id.hh" % v],
+    includes = ["other_" + v],
+    deps = ["@nanopb"],
+) for v in ["field", "function"]]
+
+[cc_binary(
+    name = "liblate_%s.so" % v,
+    testonly = True,
+    srcs = ["test/late_lib.cc", "test/test_codecs.hh"],
+    copts = ["-std=c++17", "-fno-gnu-unique", '-DTHEIA_CONSUMER_ID=\\"qt-6.5\\"'] + flags,
+    includes = ["test"],
+    linkshared = True,
+    deps = [hdrs, ":test_protos"],
+) for v, hdrs, flags in [
+    ("same", ":node_library_headers", []),
+    ("field", ":other_library_headers_field", []),
+    ("function", ":other_library_headers_function", []),
+    ("nonote", ":node_library_headers", ["-DNO_NOTE"]),
+]]
+
+cc_test(
+    name = "test_node_library",
+    srcs = ["test/test_node_library.cc", "test/own_net.hh", "test/test_codecs.hh"],
+    args = ["$(rootpath :liblate_%s.so)" % v for v in ["same", "field", "function", "nonote"]] +
+           ["$(rootpaths :runtime)"],   # the host must export all of it
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = [":liblate_%s.so" % v for v in ["same", "field", "function", "nonote"]] + [":runtime"],
+    includes = ["test"],
+    linkstatic = True,
+    deps = [":node_library", ":test_protos"],
 )

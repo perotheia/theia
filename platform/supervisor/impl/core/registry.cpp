@@ -3,6 +3,7 @@
 #include "registry.h"
 
 #include "Logger.hh"   // platform/runtime — process_logger()
+#include "MachineInstance.hh"   // machine_instance_offset()
 
 #include <stdexcept>
 #include <string>
@@ -34,7 +35,10 @@ ResolvedAddr parse_addr(const NodeInfo& ni) {
     ResolvedAddr a;
     try {
         a.type     = static_cast<uint32_t>(std::stoul(ni.tipc_type, nullptr, 0));
-        a.instance = static_cast<uint32_t>(std::stoul(ni.tipc_instance, nullptr, 0));
+        // Where the child is BOUND: the declared instance + this supervisor's machine
+        // index, the same shift start_worker() puts into the child's --tipc.
+        a.instance = static_cast<uint32_t>(std::stoul(ni.tipc_instance, nullptr, 0)) +
+                     ::theia::runtime::machine_instance_offset();
         a.ok       = true;
     } catch (...) {
         ::theia::runtime::process_logger().warn(
@@ -47,11 +51,12 @@ ResolvedAddr parse_addr(const NodeInfo& ni) {
 
 }  // namespace
 
-Registry::Registry(const Node& root) {
+void Registry::rebuild(const Node& root) {
+    decltype(by_worker_) by_worker;
+    decltype(by_node_)   by_node;
     // Depth-first over the supervision tree, indexing every worker's NodeInfo.
     // Workers map to their FIRST reporting node; each reporting node maps to its
-    // own address. (Hot-added children have no NodeInfo, so they never appear —
-    // exactly why this index is safe to freeze at load time.)
+    // own address.
     std::vector<const Node*> stack{&root};
     while (!stack.empty()) {
         const Node* n = stack.back();
@@ -63,11 +68,11 @@ Registry::Registry(const Node& root) {
                 if (!ni.reporting) continue;       // non-reporting: not a target
                 ResolvedAddr a = parse_addr(ni);
                 // node-type name → its own address.
-                by_node_.emplace(ni.name, a);
+                by_node.emplace(ni.name, a);
                 // worker name → its FIRST reporting node (coarse "trace this
                 // process" intent). Only the first wins.
                 if (!worker_mapped) {
-                    by_worker_.emplace(w.name, a);
+                    by_worker.emplace(w.name, a);
                     worker_mapped = true;
                 }
             }
@@ -75,9 +80,13 @@ Registry::Registry(const Node& root) {
             for (const auto& c : n->sup.children) stack.push_back(c.get());
         }
     }
+    std::lock_guard<std::mutex> lk(mu_);
+    by_worker_.swap(by_worker);
+    by_node_.swap(by_node);
 }
 
 ResolvedAddr Registry::resolve(const std::string& name) const {
+    std::lock_guard<std::mutex> lk(mu_);
     // Worker name takes precedence (matches the old resolve order: try worker
     // first, then node-type).
     if (auto it = by_worker_.find(name); it != by_worker_.end()) {

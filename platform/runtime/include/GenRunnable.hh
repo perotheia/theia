@@ -60,6 +60,9 @@
 #include "platform_runtime/runtime.pb.h"  // LogLevelPush / TraceControlPush
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -90,12 +93,20 @@ public:
     void stop(const std::string& reason = "normal") {
         if (!running_.exchange(false)) return;  // running_ false ⇒ stop_requested()
         terminate_reason_ = reason;
+        { std::lock_guard<std::mutex> lk(stop_mu_); }   // not between wait_stop's check and its wait
+        stop_cv_.notify_all();
         static_cast<Derived*>(this)->do_stop();
         if (worker_.joinable()) worker_.join();
     }
 
     // The single stop signal. do_loop() polls this to exit cooperatively.
     bool stop_requested() const { return !running_.load(); }
+
+    // Sleep in do_loop() for up to `d`; stop() ends it at once. Returns stop_requested().
+    bool wait_stop(std::chrono::milliseconds d) {
+        std::unique_lock<std::mutex> lk(stop_mu_);
+        return stop_cv_.wait_for(lk, d, [this] { return stop_requested(); });
+    }
 
     // Whether this runnable is alive (started, not yet stopped). Inverse of
     // stop_requested(); offered for readability inside do_loop().
@@ -159,6 +170,8 @@ private:
     void mark_reporting_() { reporting_ = reporting_of_<Derived>(0); }
 
     std::atomic<bool>  running_{false};
+    std::mutex              stop_mu_;
+    std::condition_variable stop_cv_;
     bool               reporting_{false};
     std::thread        worker_;
     std::string        terminate_reason_{"normal"};

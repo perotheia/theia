@@ -124,6 +124,7 @@ bool PerLink::get_snapshot(const std::string& config_type,
     if (result.tag != theia::runtime::CallTag::Reply) return false;
 
     const auto& snap = result.reply;
+    if (snap.status != 0) return false;   // the store did not answer
     out.clear();
     for (pb_size_t i = 0; i < snap.rows_count; ++i) {
         const auto& r = snap.rows[i];

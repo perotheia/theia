@@ -47,16 +47,15 @@ public:
 
     bool is_watched() const override { return false; }
 
-    std::vector<std::pair<std::string, StoreValue>> scan() override {
+    bool scan(std::vector<std::pair<std::string, StoreValue>>& out) override {
         std::lock_guard<std::mutex> lk(mu_);
-        std::vector<std::pair<std::string, StoreValue>> out;
         out.reserve(kv_.size());
         for (const auto& e : kv_) {
             StoreValue v = e.second;
             v.found = true;
             out.emplace_back(e.first, std::move(v));
         }
-        return out;
+        return true;
     }
 
 private:

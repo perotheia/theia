@@ -29,6 +29,8 @@
 #include <functional>
 #include <future>
 #include <map>
+#include <set>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -256,6 +258,8 @@ struct ExecCommand {
     std::string              parent;        // StartChild parent supervisor
     std::vector<std::string> start_cmd;     // StartChild argv
     std::vector<std::string> modules;       // StartChild modules
+    std::map<std::string, std::string> env; // StartChild environment
+    std::vector<NodeInfo>    nodes;         // StartChild: the nodes in the child
     int                      restart{0};    // StartChild
     int                      shutdown{0};   // StartChild
     int                      type{0};       // StartChild
@@ -264,6 +268,8 @@ struct ExecCommand {
     pid_t                    pid{-1};       // OnHeartbeat
     uint64_t                 seq{0};        // OnHeartbeat
     uint64_t                 pg_drops{0};   // OnHeartbeat: the node's dropped pg messages
+    uint32_t                 busy_ms{0};       // OnHeartbeat: its current handler's run time
+    uint32_t                 busy_limit_ms{0}; // OnHeartbeat: the node's limit for it (0 = none)
 
     std::string              callee;        // OnSendTimeout
     std::string              iface;         // OnSendTimeout
@@ -295,6 +301,9 @@ struct ExecCommand {
 // The outbound emit surface. The FC shell installs these (each forwards to
 // SupervisorCtl's matching `events` broadcast sender); the engine calls them
 // from the loop thread. Any unset callback is a quiet no-op (best-effort).
+// State Management's front node: where its lifecycle events go.
+inline constexpr const char* kSmGateNode = "sm_gate";
+
 struct EmitSink {
     std::function<void(const EventData&)>     on_event;
     std::function<void(const HealthData&)>    on_health;
@@ -314,12 +323,16 @@ struct EmitSink {
                        bool /*enabled*/)>            set_trace;
     std::function<void(const std::string& /*child*/, uint32_t /*level*/)>
                                                      set_log_level;
+    // Execution Management tells State Management where the boot stands:
+    // false = the machine is booting (SystemBoot), true = every boot component is
+    // alive (StartupComplete). Control casts it to sm's gate.
+    std::function<void(bool /*complete*/)>           sm_boot;
     // OTP pg:monitor — push a group's current membership to ONE watcher. The
     // engine owns the group registry but does NOT encode/socket; SupervisorCtl
     // builds a system_supervisor_PgMembership and casts it to {watcher_type,
     // watcher_instance}. Called on every join/leave/reap for each watcher of the
-    // affected group, and once (initially) from the PgWatch CALL handler.
-    std::function<void(uint32_t /*watcher_type*/, uint32_t /*watcher_instance*/,
+    // affected group. False: nobody serves that address any more.
+    std::function<bool(uint32_t /*watcher_type*/, uint32_t /*watcher_instance*/,
                        const std::string& /*group_name*/, uint32_t /*group_type*/,
                        const std::vector<std::pair<uint32_t,uint32_t>>& /*members*/)>
                                                      push_pg_membership;
@@ -393,22 +406,16 @@ public:
     //      the old ControlReply.status convention.
 
     // StartChild: hot-add + spawn. status out; returns nothing else needed.
-    uint32_t ctl_start_child(const std::string& parent_sup,
-                             const std::string& name,
-                             const std::vector<std::string>& start_cmd,
-                             int restart, int shutdown, int type,
-                             const std::vector<std::string>& modules);
+    uint32_t ctl_start_child(const ExecCommand& c);
     uint32_t ctl_delete_child(const std::string& name);
     uint32_t ctl_restart_child(const std::string& name);
     uint32_t ctl_terminate_child(const std::string& name);
     uint32_t ctl_suspend_child(const std::string& name);
     uint32_t ctl_resume_child(const std::string& name);
 
-    // The immutable name → TIPC address index, built once from the manifest.
-    // Read-only and lock-free: SupervisorCtl resolves a trace/log target off it
-    // DIRECTLY from its own thread (no command-queue hop) — the data it reads
-    // (per-node TIPC addresses) is fixed at load and never mutated by fork/reap
-    // or hot-add/delete. See registry.h.
+    // The name → TIPC address index: the manifest's nodes and those of the children
+    // added since. SupervisorCtl resolves a trace/log target off it DIRECTLY from its
+    // own thread (no command-queue hop). See registry.h.
     const Registry& registry() const { return registry_; }
 
     // ConfigureTrace / ConfigureLogLevel — STORE the config only (survives
@@ -451,7 +458,8 @@ public:
 
     // HeartbeatReport ingress (SupervisorCtl::handle_cast posts this).
     void ctl_on_heartbeat(const std::string& node_name, pid_t pid,
-                          uint64_t seq, uint64_t pg_drops = 0);
+                          uint64_t seq, uint64_t pg_drops = 0,
+                          uint32_t busy_ms = 0, uint32_t busy_limit_ms = 0);
     // SendTimeoutReport ingress → a kind=7 supervision event.
     void ctl_on_send_timeout(const std::string& caller, const std::string& callee,
                              const std::string& iface, const std::string& method,
@@ -498,9 +506,8 @@ private:
 
     std::unique_ptr<Node>            root_node_;
     SupervisorNode*                  root_;
-    // Immutable name → TIPC address index, built once from root_node_ in the
-    // ctor. Read-only thereafter; resolve() is lock-free and safe from any
-    // thread (the manifest topology never changes). See registry.h.
+    // Name → TIPC address index of root_node_, rebuilt when a child is added or
+    // deleted; resolve() is safe from any thread. See registry.h.
     Registry                         registry_;
     std::vector<std::string>         install_dirs_;  // THEIA_INSTALL_DIR colon-split
     std::string                      machine_name_;   // this board (GetSystemInfo)
@@ -570,12 +577,7 @@ private:
     // is missing / fork failed).
     // delete_child fails with status=running if the spec is still
     // running; the caller must terminate_child first.
-    pid_t        do_start_child(const std::string& parent_sup,
-                                const std::string& name,
-                                const std::vector<std::string>& start_cmd,
-                                int restart, int shutdown, int type,
-                                const std::vector<std::string>& modules,
-                                /*out*/ uint32_t& status);
+    pid_t        do_start_child(const ExecCommand& c, uint32_t& status);
     uint32_t     do_delete_child(const std::string& name);
 
     // RestartChild = stop then start. TerminateChild = stop with the
@@ -656,9 +658,15 @@ private:
         std::chrono::steady_clock::time_point last_seen;
         uint64_t                              last_seq{0};
         uint64_t                              pg_drops{0};   // the last reported total
+        std::set<std::string>                 busy_warned;   // nodes named once as busy
     };
     std::map<pid_t, HeartbeatState>  heartbeats_;
     void check_heartbeats();
+    // The watchdog's stop: SIGTERM, and SIGKILL after the child's shutdown time if it
+    // is still there. A process that hangs or is stopped does not follow SIGTERM. Not
+    // stop_worker(): that blocks the loop, and its reap applies no restart strategy.
+    void watchdog_stop(const WorkerNode& w);
+    std::map<pid_t, std::chrono::steady_clock::time_point> watchdog_kill_;
 
     // ---- process groups (pg) — TIPC name-sequence multicast -----------------
     //
@@ -677,11 +685,6 @@ private:
         uint32_t tipc_type{0};                    // where producers cast records
         uint32_t tipc_instance{0};
     };
-    struct PgWatcherRec {                         // a producer monitoring the group
-        pid_t    pid{0};
-        uint32_t tipc_type{0};                    // where we push PgMembership
-        uint32_t tipc_instance{0};
-    };
     struct PgGroup {
         uint32_t group_type{0};                  // 0x8003xxxx — allocated once
         // instance -> {pid, delivery addr}. Instance is the group identity; pid is
@@ -689,10 +692,11 @@ private:
         std::map<uint32_t, PgMemberRec> members;
         uint32_t next_instance{1};               // 0 reserved (resolve-only sentinel)
         std::vector<uint32_t> free_instances;    // freed-and-reusable instances
-        // OTP pg:monitor — producers watching this group. Keyed by pid so a
-        // watchdog reap drops them too. The supervisor casts PgMembership to each
-        // on every join/leave/reap (the {pg_join}/{pg_leave} notification).
-        std::map<pid_t, PgWatcherRec> watchers;
+        // OTP pg:monitor — the {type, instance} of each producer watching this
+        // group. The supervisor casts PgMembership to each on every join/leave/reap
+        // (the {pg_join}/{pg_leave} notification). One that nobody serves any more is
+        // dropped at the next push: that is how a watcher's death shows.
+        std::set<std::pair<uint32_t, uint32_t>> watchers;
     };
     std::map<std::string, PgGroup> pg_groups_;   // group_name -> group
     // next free 0x8003 group type. TIPC names are CLUSTER-wide, so two ISOLATED
@@ -720,7 +724,7 @@ private:
     void ctl_pg_leave(const std::string& group_name, uint32_t group_type,
                       uint32_t instance, uint32_t& out_status);
     // OTP pg:monitor: register/drop a watcher + return the current member list.
-    void ctl_pg_watch(pid_t pid, const std::string& group_name,
+    void ctl_pg_watch(const std::string& group_name,
                       uint32_t watcher_type, uint32_t watcher_instance, bool watch,
                       uint32_t& out_status, uint32_t& out_group_type,
                       std::vector<std::pair<uint32_t,uint32_t>>& out_members);
@@ -805,6 +809,19 @@ private:
     // on the first heartbeat after a gap (re-push). No-op when the
     // child has no stored level.
     void push_log_level_to_child(const std::string& child_name);
+
+    // The supervisor is the machine's Execution Management: it starts sm and tells
+    // it that the machine boots, then that the startup is complete. Runs on the 1 Hz
+    // tick, once per sm PROCESS: a restarted sm begins in OFF and is told again. No
+    // effect on supervision, and none at all when the tree has no sm.
+    void announce_boot_to_sm();
+    // The first boot component that is not alive yet, "" when all are.
+    std::string first_not_alive();
+    pid_t sm_gate_beat_pid_{-1};       // the sm process whose gate last sent a beat
+    pid_t sm_booted_pid_{-1};          // the sm process that was sent SystemBoot
+    bool  sm_startup_complete_{false}; // ... and StartupComplete
+    bool  sm_startup_late_{false};     // ... the wait was logged
+    std::chrono::steady_clock::time_point sm_booted_at_{};
 };
 
 }  // namespace supervisor

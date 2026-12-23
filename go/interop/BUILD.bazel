@@ -1,0 +1,39 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "interop",
+    srcs = [
+        "interop.pb.go",
+        "limits.go",
+    ],
+    importpath = "github.com/perotheia/theia/go/interop",
+    deps = [
+        "//go/limits",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+        "@org_golang_google_protobuf//runtime/protoimpl",
+    ],
+)
+
+go_test(
+    name = "interop_test",
+    size = "medium",
+    srcs = ["interop_test.go"],
+    data = [
+        "//go/interop/peer",
+        "//platform/supervisor/main:supervisor",
+    ],
+    embed = [":interop"],
+    env = {
+        "INTEROP_PEER": "$(rootpath //go/interop/peer)",
+        "INTEROP_SUPERVISOR": "$(rootpath //platform/supervisor/main:supervisor)",
+    },
+    pure = "on",
+    deps = [
+        "//go",
+        "//go/internal/tipctest",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/dynamicpb",
+        "@org_golang_google_protobuf//reflect/protodesc",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+    ],
+)

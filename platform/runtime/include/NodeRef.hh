@@ -29,6 +29,7 @@
 #pragma once
 
 #include "GenServer.hh"
+#include "MachineInstance.hh"    // stack_instance_offset
 #include "RemoteCodec.hh"        // RemoteCodec<T>, msg_type_name<T>,
                                   // encode_for_trace<T> — all live here
                                   // so GenServer.hh's trace hooks can
@@ -111,11 +112,14 @@ private:
 // (fd + sink) to avoid a NodeRef<->TipcMux include cycle — defined in
 // TipcMux.cc, a no-op when no process mux was published. Called from
 // RemoteRef::connect() so a synchronous call(ref,...) from inside a
-// handler actually gets pumped.
-void watch_reply_fd(
+// handler actually gets pumped. on_closed runs once, on the mux thread with
+// the mux locked (it must not call the mux), when the PEER closes the
+// connection. Returns false when there is no process mux.
+bool watch_reply_fd(
     int fd,
     std::function<void(uint32_t /*corr*/, const uint8_t* /*data*/,
-                       uint16_t /*len*/)> sink);
+                       uint16_t /*len*/)> sink,
+    std::function<void()> on_closed = nullptr);
 
 // Counterpart to watch_reply_fd — drop the fd from the process mux's reply
 // demux (epoll + reply_sinks_). Called from ~RemoteRef BEFORE the socket
@@ -159,24 +163,60 @@ public:
     // the one per-app epoll loop (no-op if no process mux is published —
     // e.g. a cast-only caller, or a test without a mux).
     bool connect(int timeout_ms = 3000) {
-        return connect_instance(TipcInstance, timeout_ms);
+        // The declared instance, in this process's own stack.
+        return connect_instance(TipcInstance + stack_instance_offset(), timeout_ms);
     }
 
-    // Connect at a RUNTIME instance, overriding the compile-time TipcInstance
+    // Connect at exactly this RUNTIME instance (no stack offset), overriding the compile-time TipcInstance
     // template arg. The destination TYPE is fixed by the template (TipcType),
     // but the instance is a per-machine selector (central=0, compute=1, …) that
     // a fan-out caller (com aggregating both machines' supervisors) only learns
     // at runtime from TipcTopology. Otherwise identical to connect(): registers
     // the reply fd with the process mux so a synchronous call() gets pumped.
+    //
+    // Also the way to RECONNECT after a peer went down; a monitor() stays armed.
     bool connect_instance(uint32_t instance, int timeout_ms = 3000) {
+        if (watched_fd_ >= 0) {
+            unwatch_reply_fd(watched_fd_);
+            watched_fd_ = -1;
+            on_closed_(/*tell=*/false);   // the old connection's calls get no reply any more
+        }
         if (!client_.connect(TipcType, instance, timeout_ms))
             return false;
+        {
+            std::lock_guard<std::mutex> lk(pending_mu_);
+            up_ = true;
+        }
         watched_fd_ = client_.fd();
-        watch_reply_fd(watched_fd_,
+        has_mux_ = watch_reply_fd(watched_fd_,
             [this](uint32_t corr, const uint8_t* data, uint16_t len) {
                 this->on_reply_(corr, data, len);
-            });
+            },
+            [this] { this->on_closed_(/*tell=*/true); });
         return true;
+    }
+
+    // Tell `self` when the peer's end of this connection goes away (its process
+    // ended, crashed or was restarted): self.handle_info("down:<peer kNodeName>", state)
+    // on self's own thread, once per connection (OTP erlang:monitor). Reconnect with
+    // connect(). If the ref is not connected now, it is told at once.
+    // A peer that HANGS keeps its connection: that is a call's timeout, not this.
+    // `self` must outlive the ref (a ref held in self's State does).
+    // Returns false when no process mux is published: then nothing watches the
+    // connection, and self is never told.
+    template <typename Self>
+    bool monitor(Self& self) {
+        std::function<void()> tell = [&self] {
+            post_info(self, std::string("down:") + NodeType::kNodeName);
+        };
+        bool up;
+        {
+            std::lock_guard<std::mutex> lk(pending_mu_);
+            down_ = tell;
+            up = up_;
+        }
+        if (!up) { tell(); return true; }
+        return has_mux_;
     }
 
     // Sends a ::theia::runtime::kMsgGenCast frame carrying Msg.
@@ -235,7 +275,11 @@ public:
         {
             std::lock_guard<std::mutex> lk(pending_mu_);
             corr = next_corr_++;
-            pending_[corr] = [promise](const uint8_t* data, uint16_t len) {
+            pending_[corr] = [promise](const uint8_t* data, uint16_t len, const char* error) {
+                if (error) {
+                    promise->set_exception(std::make_exception_ptr(std::runtime_error(error)));
+                    return;
+                }
                 Reply r{};
                 pb_istream_t is = pb_istream_from_buffer(data, len);
                 if (pb_decode(&is, RemoteCodec<Reply>::fields(), &r)) {
@@ -275,9 +319,10 @@ public:
         }
         if (!client_.send_frame(hdr, buf, (uint16_t)os.bytes_written)) {
             std::lock_guard<std::mutex> lk(pending_mu_);
-            pending_.erase(corr);
-            promise->set_exception(std::make_exception_ptr(
-                std::runtime_error("TIPC send failed")));
+            // Not ours any more if on_closed_() failed it first.
+            if (pending_.erase(corr))
+                promise->set_exception(std::make_exception_ptr(
+                    std::runtime_error("TIPC send failed")));
         }
         return fut;
     }
@@ -296,7 +341,7 @@ public:
                     /*msg_type_name=*/"reply",
                     corr, data, len);
         }
-        std::function<void(const uint8_t*, uint16_t)> fn;
+        ReplyFn fn;
         {
             std::lock_guard<std::mutex> lk(pending_mu_);
             auto it = pending_.find(corr);
@@ -304,18 +349,38 @@ public:
             fn = std::move(it->second);
             pending_.erase(it);
         }
-        fn(data, len);
+        fn(data, len, nullptr);
     }
 
     TipcClient& client() { return client_; }
 
 private:
+    using ReplyFn = std::function<void(const uint8_t*, uint16_t, const char* /*error*/)>;
+
+    // The peer closed (mux thread): the calls in flight fail now, not at their
+    // timeout, and the node that asked for it is told.
+    void on_closed_(bool tell) {
+        std::unordered_map<uint32_t, ReplyFn> lost;
+        std::function<void()> down;
+        {
+            std::lock_guard<std::mutex> lk(pending_mu_);
+            if (!up_) return;
+            up_ = false;
+            lost.swap(pending_);
+            down = down_;
+        }
+        for (auto& kv : lost) kv.second(nullptr, 0, "peer closed the connection");
+        if (tell && down) down();
+    }
+
     TipcClient client_;
+    bool       has_mux_{false};
+    bool       up_{false};             // under pending_mu_
+    std::function<void()> down_;       // under pending_mu_: monitor()'s notice
     int        watched_fd_{-1};  // fd registered with the process mux (-1 = none)
     uint32_t   next_corr_{1};
     std::mutex pending_mu_;
-    std::unordered_map<uint32_t,
-        std::function<void(const uint8_t*, uint16_t)>> pending_;
+    std::unordered_map<uint32_t, ReplyFn> pending_;
 };
 
 
@@ -341,6 +406,9 @@ struct TipcAddr {
     // netgraph headers emit {type, instance} only, leaving this nullptr, in
     // which case the Send's dst is "". The generator now fills it with the
     // peer's prototype name so addressed casts carry their destination.
+    //
+    // An address WITH a name is a declared one (netgraph): cast() shifts its instance
+    // in an isolated stack, see stack_instance_offset(). One without is used as it is.
     const char* name = nullptr;
 };
 
@@ -359,8 +427,10 @@ void cast(LocalRef<T>& ref, Msg msg) {
 // from the netgraph header. The `daemon` arg is only used for the
 // trace tag (`Daemon::kNodeName`) so the trace stream stays
 // consistent with the existing RemoteRef path.
+//
+// Returns whether the message was sent: false = no such peer, or too big.
 template <typename Daemon, typename Msg>
-void cast(Daemon& /*self*/, const Msg& msg, TipcAddr addr,
+bool cast(Daemon& /*self*/, const Msg& msg, TipcAddr addr,
           const char* dst_name = nullptr,
           int connect_timeout_ms = 3000) {
     using Codec = RemoteCodec<Msg>;
@@ -374,12 +444,13 @@ void cast(Daemon& /*self*/, const Msg& msg, TipcAddr addr,
     // instead of stalling the caller for the 3s default. Default preserves the
     // original behaviour for all other callers.
     TipcClient client;
-    if (!client.connect(addr.type, addr.instance, connect_timeout_ms)) return;
+    const uint32_t instance = addr.instance + (addr.name ? stack_instance_offset() : 0u);
+    if (!client.connect(addr.type, instance, connect_timeout_ms)) return false;
 
     uint8_t buf[kMaxCastPayload];
     pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
     if (!pb_encode(&os, Codec::fields(), &msg)) {
-        // LOUD: this path returns void — an oversized message (kMaxCastPayload
+        // LOUD: the result is routinely ignored — an oversized message (kMaxCastPayload
         // encode buffer) would vanish with NO signal at all (observed in the field: a
         // big netgraph-cast feed that never arrived; consumers starved
         // silently). Big payloads belong on the pg broadcast_* path (the caller
@@ -389,7 +460,7 @@ void cast(Daemon& /*self*/, const Msg& msg, TipcAddr addr,
                      "(payload > %zu-byte cast buffer? use pg broadcast_* for "
                      "large feeds)\n",
                      ::theia::runtime::msg_type_name<Msg>(), sizeof(buf));
-        return;
+        return false;
     }
 
     // Here Daemon::kNodeName is the SENDER (self) — the correct src for this
@@ -413,7 +484,7 @@ void cast(Daemon& /*self*/, const Msg& msg, TipcAddr addr,
     hdr.rpc.service_id      = Codec::service_id;
     hdr.rpc.method_id       = 0;
     hdr.rpc.correlation_id  = 0;
-    client.send_frame(hdr, buf, (uint16_t)os.bytes_written);
+    return client.send_frame(hdr, buf, (uint16_t)os.bytes_written);
     // Connection drops on `client` going out of scope. Future
     // per-peer caching would pin them.
 }
@@ -441,7 +512,7 @@ template <typename Reply, typename T, uint32_t TT, uint32_t TI,
 CallResult<Reply, Act> call(RemoteRef<T, TT, TI>& ref, Req req, Act act,
                               int timeout_ms) {
     auto fut = ref.template send_request_<Reply, Req>(req);
-    auto status = fut.wait_for(std::chrono::milliseconds(timeout_ms));
+    auto status = wait_reply(fut, timeout_ms);
     if (status == std::future_status::timeout) {
         return CallResult<Reply, Act>{
             CallTag::Timeout, std::move(act), Reply{}, {}};

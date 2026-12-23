@@ -91,7 +91,10 @@ if ! id -u theia >/dev/null 2>&1; then
             --home-dir /opt/theia --shell /usr/sbin/nologin theia
 fi
 if [ -d /opt/theia ]; then
-    chown -R theia:theia /opt/theia 2>/dev/null || true
+    # Only what is not theia's yet: chown drops a file's capabilities, and
+    # theia-runtime's postinst has already set the supervisor's.
+    find /opt/theia \\( ! -user theia -o ! -group theia \\) \\
+        -exec chown -h theia:theia {} + 2>/dev/null || true
 fi
 
 # shwa power plane (Jetson only): shwa runs as the NON-ROOT theia user, but

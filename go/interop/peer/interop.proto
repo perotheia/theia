@@ -1,0 +1,31 @@
+// Every field kind Artheia can write, to compare the Go and the C++ codec.
+syntax = "proto3";
+package theia_interop;
+
+enum Colour { Colour_NONE = 0; Colour_RED = 1; Colour_BLUE = 7; }
+
+message Part { string label = 1; sint32 n = 2; }
+
+message All {
+    bool     b    = 1;
+    uint32   u32  = 2;
+    int32    i32  = 3;
+    sint32   s32  = 4;
+    uint64   u64  = 5;
+    int64    i64  = 6;
+    sint64   s64  = 7;
+    float    f    = 8;
+    double   d    = 9;
+    string   text = 10;
+    bytes    raw  = 11;
+    Colour   col  = 12;
+    Part     part = 13;
+    repeated uint32 nums  = 14;
+    repeated Part   parts = 15;
+    repeated string words = 16;
+}
+message Seq   { uint32 n = 1; }              // two types, to check the order between them
+message Seq2  { uint32 n = 1; }
+message Ask   { uint32 what = 1; }           // calls to the C++ peer: see peer.cc
+message Told  { uint32 count = 1; uint32 late = 2; }
+message Big   { bytes data = 1; }

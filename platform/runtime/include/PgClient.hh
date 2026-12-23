@@ -47,6 +47,7 @@
 #include <vector>
 
 #include <pb_encode.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <linux/tipc.h>
 #include <unistd.h>
@@ -155,11 +156,13 @@ public:
         // SEQPACKET mux binding (an RDM sendto to a SEQPACKET-bound name is
         // dropped). So ALWAYS self-bind a dedicated RDM watcher socket, and bind
         // it at a DISTINCT instance from the node's own bind (pid-derived, high
-        // bit set) so the push can't land on the node's SEQPACKET socket. Reuse
+        // bit set) so the push can't land on the node's SEQPACKET socket, and counted
+        // up for each node of the process: two may have one type, or none. Reuse
         // one watcher socket across all watched groups (set once).
         if (!pg_watch_bound_) {
             uint32_t wtype = watcher_type ? watcher_type : 0x80060000u;
-            uint32_t winst = (static_cast<uint32_t>(self_pid_) & 0x7FFFu) | 0x8000u;
+            static std::atomic<uint32_t> next{0};
+            uint32_t winst = (static_cast<uint32_t>(self_pid_) & 0x7FFFu) | 0x8000u | (next++ << 16);
             bind_recv_(wtype, winst, "__pg_watch__");
             pg_watch_addr_type_ = wtype;
             pg_watch_addr_inst_ = winst;
@@ -257,9 +260,31 @@ public:
         return true;
     }
 
+    // Leave every group and stop watching: for a node that goes while its process lives on. A
+    // process that ends needs none of it, the supervisor sees that. Stops asking at the first
+    // call that gets no answer (2 s at most).
+    void leave_all() {
+        std::vector<Bound> b;
+        std::vector<std::string> w;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            for (auto& x : bound_) if (x.group_name != "__pg_watch__") b.push_back(x);
+        }
+        {
+            std::lock_guard<std::mutex> lk(wmu_);
+            for (auto& [sid, x] : watched_) { (void)sid; w.push_back(x.group_name); }
+        }
+        shutdown();
+        for (auto& x : b) if (!call_leave_(x.group_name.c_str(), x.type, x.instance)) return;
+        for (auto& g : w)
+            if (!call_watch_(g.c_str(), pg_watch_addr_type_, pg_watch_addr_inst_, false).ok) return;
+    }
+
     void shutdown() {
         running_ = false;
+        if (wake_fd_ >= 0) ::eventfd_write(wake_fd_, 1);   // end the poll now
         if (recv_thread_.joinable()) recv_thread_.join();
+        if (wake_fd_ >= 0) { ::close(wake_fd_); wake_fd_ = -1; }
         std::lock_guard<std::mutex> lk(mu_);
         for (auto& b : bound_) if (b.fd >= 0) ::close(b.fd);
         bound_.clear();
@@ -324,14 +349,14 @@ private:
         g.instance = static_cast<uint32_t>(inst);
         return g;
     }
-    void call_leave_(const char* group_name, uint32_t group_type, uint32_t inst) {
+    bool call_leave_(const char* group_name, uint32_t group_type, uint32_t inst) {
         std::string req;
         pb_string(req, 1, node_name_.c_str(), node_name_.size());  // node_name
         pb_string(req, 2, group_name, std::strlen(group_name));    // group_name
         pb_varint_field(req, 3, group_type);                       // group_type
         pb_varint_field(req, 4, inst);                             // instance
         std::string reply;
-        (void)call_(kLeaveSid, req, reply);                       // ignore reply
+        return call_(kLeaveSid, req, reply);
     }
 
     // PgWatch CALL → PgMembership reply. Parses the member list into the cache.
@@ -404,7 +429,7 @@ private:
         if (::poll(&p, 1, 2000) <= 0) return false;             // 2s budget
         uint8_t buf[512];
         ssize_t n = ::recv(call_fd_, buf, sizeof(buf), 0);
-        if (n <= static_cast<ssize_t>(sizeof(TheiaMsgHeader))) return false;
+        if (n < static_cast<ssize_t>(sizeof(TheiaMsgHeader))) return false;
         TheiaMsgHeader hdr{};
         std::memcpy(&hdr, buf, sizeof(hdr));
         out.assign(reinterpret_cast<char*>(buf + sizeof(hdr)),
@@ -452,6 +477,7 @@ private:
     void start_recv_() {
         bool expected = false;
         if (!running_.compare_exchange_strong(expected, true)) return;  // already up
+        wake_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
         recv_thread_ = std::thread([this] { recv_loop_(); });
     }
     void recv_loop_() {
@@ -461,11 +487,12 @@ private:
                 std::lock_guard<std::mutex> lk(mu_);
                 for (auto& b : bound_) if (b.fd >= 0) fds.push_back(b.fd);
             }
-            if (fds.empty()) { struct pollfd t{-1, 0, 0}; ::poll(&t, 0, 200); continue; }
             std::vector<struct pollfd> pfds;
-            pfds.reserve(fds.size());
+            pfds.reserve(fds.size() + 1);
             for (int fd : fds) pfds.push_back({fd, POLLIN, 0});
+            pfds.push_back({wake_fd_, POLLIN, 0});   // shutdown(); poll ignores a -1
             int r = ::poll(pfds.data(), pfds.size(), 200);
+            pfds.pop_back();
             if (r <= 0) continue;
             // A group datagram can be as large as TIPC allows (66000 B: SprLaneSet's
             // limit is 35.9 KB, TrafficControlSet's 8.7 KB). The buffer was 8 KB on the
@@ -476,7 +503,7 @@ private:
                 if (!(pf.revents & POLLIN)) continue;
                 // MSG_TRUNC: the datagram's REAL length, so a truncated one is seen.
                 ssize_t n = ::recv(pf.fd, buf.data(), buf.size(), MSG_TRUNC);
-                if (n <= static_cast<ssize_t>(sizeof(TheiaMsgHeader))) continue;
+                if (n < static_cast<ssize_t>(sizeof(TheiaMsgHeader))) continue;
                 if (static_cast<size_t>(n) > buf.size()) {
                     note_pg_drop("pg frame", "truncated on receive", static_cast<size_t>(n));
                     continue;
@@ -517,7 +544,7 @@ private:
     // ---- the name-sequence multicast send ---------------------------------
     void send_multicast_(uint32_t group_type, uint16_t service_id,
                          const uint8_t* payload, uint16_t len) {
-        int fd = ::socket(AF_TIPC, SOCK_RDM, 0);   // datagram (RDM) for multicast
+        int fd = ::socket(AF_TIPC, SOCK_RDM | SOCK_CLOEXEC, 0);   // datagram (RDM) for multicast
         if (fd < 0) return;
         struct sockaddr_tipc a{};
         a.family               = AF_TIPC;
@@ -545,7 +572,7 @@ private:
     // the member's bound recv socket). Best-effort, like `Pid ! Msg`.
     void send_unicast_(uint32_t type, uint32_t instance, uint16_t service_id,
                        const uint8_t* payload, uint16_t len) {
-        int fd = ::socket(AF_TIPC, SOCK_RDM, 0);
+        int fd = ::socket(AF_TIPC, SOCK_RDM | SOCK_CLOEXEC, 0);
         if (fd < 0) return;
         struct sockaddr_tipc a{};
         a.family                  = AF_TIPC;
@@ -697,6 +724,7 @@ private:
     std::set<std::string> warned_groups_;    // one no-supervisor warning per group
     std::atomic<bool>  running_{false};
     std::thread        recv_thread_;
+    int                wake_fd_{-1};             // shutdown() ends the recv poll with it
 
     std::mutex                       wmu_;   // guards watched_
     std::map<uint16_t, Watched>      watched_;   // service_id(T) → watch cache

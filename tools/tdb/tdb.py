@@ -28,10 +28,17 @@ adb-shaped verbs:
   restart <name>           RestartChild
   terminate <name>         TerminateChild (stop-and-hold: no_restart=true)
   help / quit
+
+Before the verb:
+  -i N[,N...]              the supervisor(s) to ask, by TIPC instance
+  --proto DIR              a further folder with .proto files, to decode the messages of a
+                           package that is not in this checkout (a plugin's proto/).
+                           Repeatable; $THEIA_PROTO_PATH does the same.
 """
 
 from __future__ import annotations
 
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -150,11 +157,19 @@ class _Session:
             self._sup = SupervisorClient.from_workspace(REPO, instance=self._instance)
         return self._sup
 
+    def _pg_instance(self) -> "int | None":
+        """The supervisor whose process groups the nodes of `-i N` join. Not always N:
+        machine N of a rig joins at supervisor 0. The supervisor says which. None
+        (no -i, or a supervisor that does not say) = this process's environment."""
+        if not self._instance:
+            return None
+        return int(self.sup.get_system_info().get("pg_supervisor_instance") or 0) or None
+
     def trace_factory(self) -> TraceClient:
-        return TraceClient.from_workspace(REPO)
+        return TraceClient.from_workspace(REPO, sup_instance=self._pg_instance())
 
     def log_factory(self) -> LogClient:
-        return LogClient.from_workspace(REPO)
+        return LogClient.from_workspace(REPO, sup_instance=self._pg_instance())
 
     def nm_factory(self) -> "NmClient":
         # services/nm over the TIPC probe (tdb.art TdbNm) — backs `wifi`.
@@ -236,11 +251,18 @@ def main(argv: list[str] | None = None) -> int:
     # (`-i 0,1`) runs the command against each, with a header. Parsed before the
     # verb so the rest of the CLI is unchanged.
     instances = [0]
-    if argv and argv[0] in ("-i", "--instance"):
+    while argv and argv[0] in ("-i", "--instance", "--proto"):
         if len(argv) < 2:
-            print("tdb: -i needs an instance (e.g. -i 1 or -i 0,1)", file=sys.stderr)
+            print("tdb: -i needs an instance (e.g. -i 1 or -i 0,1), --proto a folder", file=sys.stderr)
             return 2
-        instances = [int(x) for x in argv[1].split(",") if x != ""]
+        if argv[0] == "--proto":
+            if not Path(argv[1]).is_dir():
+                print(f"tdb: --proto: no folder {argv[1]}", file=sys.stderr)
+                return 2
+            os.environ["THEIA_PROTO_PATH"] = ":".join(
+                p for p in (os.environ.get("THEIA_PROTO_PATH"), str(Path(argv[1]).resolve())) if p)
+        else:
+            instances = [int(x) for x in argv[1].split(",") if x != ""]
         argv = argv[2:]
 
     if not argv:

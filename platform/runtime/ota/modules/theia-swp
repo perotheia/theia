@@ -627,7 +627,9 @@ _stage_and_flip() {
     # release to theia too — else the non-root supervisor can't read the flipped
     # bin/config it's about to run. No-op on a root-run rig (no theia user).
     if id -u theia >/dev/null 2>&1; then
-        chown -R theia:theia "$stage" 2>/dev/null || true
+        # Only what is not theia's yet: chown drops the file capabilities that
+        # `cp -a` carried over from the runtime release.
+        find "$stage" ! -user "$(id -u theia)" -exec chown -h theia:theia {} + 2>/dev/null || true
     fi
 
     # Atomic re-aim: temp symlink + rename(2) over current.
@@ -674,7 +676,9 @@ case "$STATE" in
         echo "theia-swp: REFUSED — invalid app.json process list" >&2; rm -rf "$work"; exit 1; }
 
     # runtime precondition (deploy sequencing).
+    # `theia release-swp` packs requires_runtime.txt inside the tarball.
     req_rt="$(_payload requires_runtime.txt)"
+    [ -n "$req_rt" ] || [ ! -f "$work/requires_runtime.txt" ] || req_rt="$work/requires_runtime.txt"
     pin=""; [ -n "$req_rt" ] && pin="$(tr -d '[:space:]' < "$req_rt")"
     _require_runtime "$pin" || { rm -rf "$work"; exit 1; }
 

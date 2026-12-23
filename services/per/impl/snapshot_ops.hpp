@@ -18,9 +18,11 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "impl/etcd_store.hpp"
@@ -57,25 +59,36 @@ inline bool get_bytes(std::ifstream& f, std::string& out) {
 
 }  // namespace snapshot_detail
 
+inline constexpr long kSnapFileError = -1;
+inline constexpr long kSnapStoreUnavailable = -2;
+
 // Write a config-prefix snapshot of `store` to `path`. Returns the record count
-// on success, -1 on a file error.
+// or a kSnap* error; on an error an earlier snapshot at `path` stays as it was.
 inline long write_config_snapshot(Store& store, const std::string& path) {
     using namespace snapshot_detail;
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
-    if (!f) return -1;
+    std::vector<std::pair<std::string, StoreValue>> all;
+    if (!store.scan(all)) return kSnapStoreUnavailable;
+    const std::string tmp = path + ".tmp";
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    if (!f) return kSnapFileError;
     f.write(kMagic, sizeof(kMagic) - 1);
     long n = 0;
-    for (auto& [node, val] : store.scan()) {
+    for (auto& [node, val] : all) {
         put_bytes(f, node);
         put_bytes(f, val.digest);
         put_bytes(f, val.config);
         ++n;
     }
-    return f.good() ? n : -1;
+    f.close();
+    if (!f.good() || std::rename(tmp.c_str(), path.c_str()) != 0) {
+        std::remove(tmp.c_str());
+        return kSnapFileError;
+    }
+    return n;
 }
 
 // Restore a config-prefix snapshot from `path` into `store` (re-put each record
-// unconditionally). Returns the restored count, or -1 on a file/format error.
+// unconditionally). Returns the restored count or a kSnap* error.
 inline long restore_config_snapshot(Store& store, const std::string& path) {
     using namespace snapshot_detail;
     std::ifstream f(path, std::ios::binary);
@@ -90,7 +103,8 @@ inline long restore_config_snapshot(Store& store, const std::string& path) {
         std::string node, digest, config;
         if (!get_bytes(f, node)) break;                 // clean EOF
         if (!get_bytes(f, digest) || !get_bytes(f, config)) return -1;  // truncated
-        store.put(node, config, digest, /*expect_rev=*/0);
+        if (store.put(node, config, digest, /*expect_rev=*/0) <= 0)
+            return kSnapStoreUnavailable;
         ++n;
     }
     return n;

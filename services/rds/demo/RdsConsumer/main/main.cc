@@ -212,6 +212,9 @@ int main(int argc, char** argv) {
     }  // end if (frame_consumer_enabled) — PASS 1 (mux wiring)
 
 
+    // A second process at an address that is served: end here, before any node runs. The
+    // supervisor does not restart this exit code.
+    if (config_mux.address_taken()) return ::theia::runtime::kExitAddressTaken;
     // The mux is now WIRED for every node (bind_node + register_* + pg_attach)
     // but no node thread runs yet. Start pumping BEFORE any node.start() so a
     // node's init()/1 can issue blocking pg_join / pg_watch / supervisor CALLs
@@ -242,6 +245,11 @@ int main(int argc, char** argv) {
     {
         auto frame_consumer_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("frame_consumer");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        frame_consumer_hb->watch_handler([&frame_consumer] { return frame_consumer.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("frame_consumer").u32("handler_limit_ms", 0));
         if (frame_consumer_hb->open()) {
             frame_consumer_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(frame_consumer_hb));

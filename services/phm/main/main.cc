@@ -109,18 +109,6 @@ int main(int argc, char** argv) {
         PhmFsm::kTipcType, PhmFsm::kTipcInstance,
         phm_fsm_type, phm_fsm_inst);
     phm_fsm.set_tipc_instance(phm_fsm_inst);
-    phm_fsm.start_statem(timers);
-    {
-        char _tipc[96];
-        std::snprintf(_tipc, sizeof(_tipc),
-                      "up — TIPC type=0x%x instance=%u; statem initial=OK",
-                      phm_fsm_type, phm_fsm_inst);
-        phm_fsm.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(phm_fsm.native_handle(),
-        "phm_fsm", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* phm_fsm_cfg = config_mux.bind_node(
             phm_fsm, phm_fsm_type,
@@ -150,20 +138,6 @@ int main(int argc, char** argv) {
         phm_fsm.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
-    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
-    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
-    // per node, own timer thread (1s default = the supervisor's check cadence).
-    {
-        auto phm_fsm_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("phm_fsm");
-        if (phm_fsm_hb->open()) {
-            phm_fsm_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(phm_fsm_hb));
-        } else {
-            phm_fsm.log().warn("heartbeat publisher open failed; "
-                                     "supervisor watchdog will not see beats");
-        }
-    }
 
 
     PhmGate phm_gate;
@@ -187,17 +161,6 @@ int main(int argc, char** argv) {
         PhmGate::kTipcType, PhmGate::kTipcInstance,
         phm_gate_type, phm_gate_inst);
     phm_gate.set_tipc_instance(phm_gate_inst);
-    phm_gate.start();
-    {
-        char _tipc[64];
-        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
-                      phm_gate_type, phm_gate_inst);
-        phm_gate.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(phm_gate.native_handle(),
-        "phm_gate", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* phm_gate_cfg = config_mux.bind_node(
             phm_gate, phm_gate_type,
@@ -234,12 +197,73 @@ int main(int argc, char** argv) {
         phm_gate.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
+
+
+
+    // A second process at an address that is served: end here, before any node runs. The
+    // supervisor does not restart this exit code.
+    if (config_mux.address_taken()) return ::theia::runtime::kExitAddressTaken;
+
+
+
+    phm_fsm.start_statem(timers);
+    {
+        char _tipc[96];
+        std::snprintf(_tipc, sizeof(_tipc),
+                      "up — TIPC type=0x%x instance=%u; statem initial=OK",
+                      phm_fsm_type, phm_fsm_inst);
+        phm_fsm.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(phm_fsm.native_handle(),
+        "phm_fsm", std::getenv("THEIA_NODE_CFG"));
+
+    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
+    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
+    // per node, own timer thread (1s default = the supervisor's check cadence).
+    {
+        auto phm_fsm_hb = std::make_unique<
+            ::theia::runtime::HeartbeatPublisher>("phm_fsm");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        phm_fsm_hb->watch_handler([&phm_fsm] { return phm_fsm.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("phm_fsm").u32("handler_limit_ms", 0));
+        if (phm_fsm_hb->open()) {
+            phm_fsm_hb->start(/*period_ms=*/1000);
+            heartbeats.push_back(std::move(phm_fsm_hb));
+        } else {
+            phm_fsm.log().warn("heartbeat publisher open failed; "
+                                     "supervisor watchdog will not see beats");
+        }
+    }
+
+
+
+    phm_gate.start();
+    {
+        char _tipc[64];
+        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
+                      phm_gate_type, phm_gate_inst);
+        phm_gate.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(phm_gate.native_handle(),
+        "phm_gate", std::getenv("THEIA_NODE_CFG"));
+
     // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
     // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
     // per node, own timer thread (1s default = the supervisor's check cadence).
     {
         auto phm_gate_hb = std::make_unique<
             ::theia::runtime::HeartbeatPublisher>("phm_gate");
+        // The beat also says how long the current handler has been running. With
+        // `handler_limit_ms` in this node's config section the supervisor restarts
+        // the process when one runs longer; without it (0) it only warns.
+        phm_gate_hb->watch_handler([&phm_gate] { return phm_gate.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("phm_gate").u32("handler_limit_ms", 0));
         if (phm_gate_hb->open()) {
             phm_gate_hb->start(/*period_ms=*/1000);
             heartbeats.push_back(std::move(phm_gate_hb));

@@ -27,7 +27,7 @@ static constexpr int kMaxEvents = 32;
 static constexpr int kRecvBuf   = 48 * 1024;
 
 TipcMux::TipcMux() {
-    epoll_fd_ = ::epoll_create1(0);
+    epoll_fd_ = ::epoll_create1(EPOLL_CLOEXEC);
     if (epoll_fd_ < 0) std::perror("[TipcMux] epoll_create1");
     wake_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     if (wake_fd_ >= 0) add_to_epoll_(wake_fd_, EPOLLIN);
@@ -67,7 +67,9 @@ static unsigned tipc_bind_scope() {
 }
 
 int TipcMux::bind_listen_(uint32_t type, uint32_t instance) {
-    int fd = ::socket(AF_TIPC, SOCK_SEQPACKET, 0);
+    // CLOEXEC: a helper this process starts (ptp4l, RouDi, mender) must not inherit the
+    // socket, or the address stays published for as long as the helper outlives us.
+    int fd = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (fd < 0) { std::perror("[TipcMux] socket"); return -1; }
     struct sockaddr_tipc addr{};
     addr.family   = AF_TIPC;
@@ -192,7 +194,7 @@ void TipcMux::loop_() {
                 if (it != listen_fd_to_binding_.end()) listener = it->second;
             }
             if (listener) {
-                int cfd = ::accept(fd, nullptr, nullptr);
+                int cfd = ::accept4(fd, nullptr, nullptr, SOCK_CLOEXEC);
                 if (cfd >= 0) {
                     std::lock_guard<std::mutex> lk(mu_);
                     add_to_epoll_(cfd, EPOLLIN);

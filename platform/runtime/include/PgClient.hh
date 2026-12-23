@@ -522,7 +522,7 @@ private:
     // ---- the name-sequence multicast send ---------------------------------
     void send_multicast_(uint32_t group_type, uint16_t service_id,
                          const uint8_t* payload, uint16_t len) {
-        int fd = ::socket(AF_TIPC, SOCK_RDM, 0);   // datagram (RDM) for multicast
+        int fd = ::socket(AF_TIPC, SOCK_RDM | SOCK_CLOEXEC, 0);   // datagram (RDM) for multicast
         if (fd < 0) return;
         struct sockaddr_tipc a{};
         a.family               = AF_TIPC;
@@ -550,7 +550,7 @@ private:
     // the member's bound recv socket). Best-effort, like `Pid ! Msg`.
     void send_unicast_(uint32_t type, uint32_t instance, uint16_t service_id,
                        const uint8_t* payload, uint16_t len) {
-        int fd = ::socket(AF_TIPC, SOCK_RDM, 0);
+        int fd = ::socket(AF_TIPC, SOCK_RDM | SOCK_CLOEXEC, 0);
         if (fd < 0) return;
         struct sockaddr_tipc a{};
         a.family                  = AF_TIPC;

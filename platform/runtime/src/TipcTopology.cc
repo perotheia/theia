@@ -19,7 +19,7 @@ namespace runtime {
 TipcTopology::~TipcTopology() { stop(); }
 
 bool TipcTopology::connect_() {
-    int fd = ::socket(AF_TIPC, SOCK_SEQPACKET, 0);
+    int fd = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         process_logger().warn(std::string("[TipcTopology] socket(AF_TIPC): ") +
                               std::strerror(errno));

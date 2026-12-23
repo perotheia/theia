@@ -56,7 +56,7 @@ constexpr int kRecvBuf = 4096;
 // Bind the collector's TIPC service name as a connectionless SOCK_DGRAM
 // receiver — matches Tracer::TraceSubmitter's SOCK_DGRAM sendto() sender.
 int bind_dgram(uint32_t type, uint32_t instance) {
-    int fd = ::socket(AF_TIPC, SOCK_DGRAM, 0);
+    int fd = ::socket(AF_TIPC, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     if (fd < 0) { std::perror("[trace_pump] socket"); return -1; }
     struct sockaddr_tipc addr{};
     addr.family   = AF_TIPC;

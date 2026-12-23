@@ -30,7 +30,7 @@ bool TipcClient::connect(uint32_t tipc_type, uint32_t tipc_instance,
         // SOCK_NONBLOCK, get EINPROGRESS, and poll() the fd for the REMAINING
         // budget; only then is total_timeout_ms actually honored. On success
         // we clear O_NONBLOCK so send/recv stay blocking as before.
-        fd_ = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_NONBLOCK, 0);
+        fd_ = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
         if (fd_ < 0) {
             std::perror("[TipcClient] socket");
             return false;

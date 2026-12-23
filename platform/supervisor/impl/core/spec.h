@@ -31,6 +31,12 @@ enum class RestartType {
     Temporary,
 };
 
+// What a group does when its children have used up max_restarts in max_seconds.
+enum class OnLimit {
+    Escalate,    // the supervisor ends, non-zero; the init system starts it all again
+    StopGroup,   // the children of this group are left stopped, everything else runs on
+};
+
 // Shutdown is either:
 //   - milliseconds (>= 0) — SIGTERM then SIGKILL after timeout
 //   - kBrutalKill           — immediate SIGKILL, no SIGTERM
@@ -120,6 +126,7 @@ struct WorkerNode {
     // #429 — per-node status carried on NodeState.flags / ChildState.flags.
     // Bitmask: bit0 CORE_DUMPED (last exit dumped core), bit1 DEGRADED
     // (restart budget nearing exhaustion). Cleared on a clean (re)start.
+    // bit2 GIVEN_UP: stopped because its group reached the limit (OnLimit::StopGroup).
     uint32_t                             flags{0};
     // Cumulative restart count + last observed exit code, for NodeState.
     uint32_t                             restart_count{0};
@@ -145,7 +152,11 @@ struct SupervisorNode {
     RestartStrategy                      strategy{RestartStrategy::OneForOne};
     int                                  max_restarts{3};
     int                                  max_seconds{5};
+    OnLimit                              on_limit{OnLimit::Escalate};
     std::vector<std::unique_ptr<Node>>   children;
+
+    // on_limit StopGroup, and the limit was reached: until one of its children is started.
+    bool                                 given_up{false};
 
     // Sliding-window of restart timestamps (steady_clock) — the OTP restart-
     // INTENSITY check (max_restarts in max_seconds). Decays as entries age out;

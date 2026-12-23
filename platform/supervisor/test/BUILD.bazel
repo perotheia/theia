@@ -56,3 +56,11 @@ cc_test(
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = ["//platform/supervisor/impl:supervisor_engine"],
 )
+
+cc_test(
+    name = "test_give_up",
+    size = "small",
+    srcs = ["test_give_up.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//platform/supervisor/impl:supervisor_engine"],
+)

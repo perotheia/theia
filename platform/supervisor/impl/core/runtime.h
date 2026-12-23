@@ -494,6 +494,8 @@ private:
     // Restart strategy dispatch.
     void on_child_exit(WorkerNode& w, int return_code, pid_t old_pid);
     bool record_and_check_restart(SupervisorNode& sup);
+    // OnLimit::StopGroup: `last` was one exit too many for `at_limit`, which is `group` or in it.
+    void give_up(SupervisorNode& group, const SupervisorNode& at_limit, WorkerNode& last);
     // Cumulative restart stat: bump the worker's lifetime counter AND its
     // supervisor's, in lockstep, so the snapshot's "restarts" column means the
     // same thing (total restarts) on a process row and a supervisor row.

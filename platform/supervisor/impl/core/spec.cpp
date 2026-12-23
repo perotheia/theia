@@ -99,6 +99,12 @@ std::unique_ptr<Node> load_supervisor(const json& j, SupervisorNode* parent) {
     s.strategy     = parse_strategy(get_str(j, "strategy", "one_for_one"));
     s.max_restarts = get_int(j, "max_restarts", 3);
     s.max_seconds  = get_int(j, "max_seconds", 5);
+    if (const std::string l = get_str(j, "on_limit", "escalate"); l == "stop_group") {
+        if (!parent) throw std::runtime_error("on_limit 'stop_group' is for a group, not for the root");
+        s.on_limit = OnLimit::StopGroup;
+    } else if (l != "escalate") {
+        throw std::runtime_error("supervisor '" + s.name + "': on_limit is 'escalate' or 'stop_group', not '" + l + "'");
+    }
     s.parent       = parent;
     s.tombstone_dir = get_str(j, "tombstone_dir");
 

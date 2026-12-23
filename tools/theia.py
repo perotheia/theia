@@ -5462,39 +5462,62 @@ _PLUGIN_NODE_TYPE = "0xD0500001"
 _PLUGIN_VIEW_TYPE = "0xD0500002"
 
 
-def _plugin_shared(src: Path, ws: Path, own_package: str):
-    """What --shared FILE.art brings into a plugin's model. ValueError when it cannot."""
+def _plugin_shared(sources: "list[Path]", ws: Path, slug: str, Cls: str):
+    """What the --shared files bring into a plugin's model. ValueError when they cannot."""
     import re
     from types import SimpleNamespace
-    if not src.is_absolute():
-        src = Path(os.environ.get("THEIA_INVOCATION_CWD", os.getcwd())) / src
-    if not src.is_file():
-        raise ValueError(f"no such file: {src}")
-    data = src.read_bytes()
-    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", data.decode(), flags=re.S)
-    m = re.search(r"^\s*package\s+([\w.]+)", text, re.M)
-    faces = re.findall(r"\binterface\s+(senderReceiver|clientServer)\s+(\w+)", text)
-    if not m or not faces:
-        raise ValueError(f"{src} is not a package with interfaces")
-    package = m.group(1)
-    if package == own_package:
-        raise ValueError(f"{src} is the package {package}, which is the plugin's own")
-    if re.search(r"^\s*import\s", text, re.M):
-        raise ValueError(f"{src} imports another package; the shared one stands alone")
+    packages, files, faces, nodes, imports = [], [], [], [], []
+    for src in sources:
+        if not src.is_file():
+            raise ValueError(f"no such file: {src}")
+        data = src.read_bytes()
+        text = re.sub(r"//[^\n]*|/\*.*?\*/", "", data.decode(), flags=re.S)
+        m = re.search(r"^\s*package\s+([\w.]+)", text, re.M)
+        if not m:
+            raise ValueError(f"{src} has no package line")
+        package = m.group(1)
+        if package == f"system.{slug}" or package in packages:
+            raise ValueError(f"{src} is the package {package}, which "
+                             + ("was given twice" if package in packages else "is the plugin's own"))
+        packages.append(package)
+        files.append((ws.joinpath(*package.split("."), "package.art"), data))
+        imports += [(src, i) for i in re.findall(r"^\s*import\s+([\w.]+?)(?:\.\*)?\s*$", text, re.M)]
+        faces += re.findall(r"\binterface\s+(senderReceiver|clientServer)\s+(\w+)", text)
+        for part in re.split(r"(?m)^\s*(?=node\s)", text)[1:]:
+            node = re.match(r"node\s+\w+\s+(\w+)", part)
+            if node:
+                nodes.append((node.group(1), re.findall(r"\bserver\s+(\w+)\s+provides\s+(\w+)", part)))
+    for src, i in imports:
+        if i not in packages:
+            raise ValueError(f"{src} imports {i}: give its file too, with a --shared of its own")
+    if not faces:
+        raise ValueError("no interface in " + ", ".join(map(str, sources)))
 
-    ports, taken = "", {"events", "calls"}
+    def snake(name: str) -> str:
+        return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+
+    ports, clients, taken = "", {}, {"events", "calls"}
     for kind, name in faces:
-        port = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
-        port = f"shared_{port}" if port in taken else port
+        port = f"shared_{snake(name)}" if snake(name) in taken else snake(name)
         taken.add(port)
-        role, verb = (("client", "requires") if kind == "clientServer" else ("sender", "provides"))
-        ports += f"\n        {role} {port} {verb} {name}"
-    copy = ws.joinpath(*package.split("."), "package.art")
+        if kind == "clientServer":
+            clients[name] = port
+            ports += f"\n        client {port} requires {name}"
+        else:
+            ports += f"\n        sender {port} provides {name}"
+    peers = wires = ""
+    for node, servers in nodes:
+        mine = [(clients[face], port) for port, face in servers if face in clients]
+        if mine:
+            peers += f"\n    prototype {node} {snake(node)}"
+            wires += "".join(f"\n    connect process.{c} to {snake(node)}.{s}" for c, s in mine)
     return SimpleNamespace(
-        package=package, data=data, copy=copy, ports=ports,
-        imports=f"\nimport {package}.*\n",
-        readme=f"| `{copy.relative_to(ws)}` | shared by all plugins: a copy, never changed here. "
-               "`theia init --kind plugin --name ... --shared FILE.art` brings a newer one |\n")
+        packages=packages, files=files, ports=ports, wiring=peers + wires,
+        imports="\n" + "".join(f"import {p}.*\n" for p in packages),
+        ignore="".join("/" + "/".join(p.split(".")) + "/\n" for p in packages),
+        readme="".join(f"| `{f.relative_to(ws)}` | shared with others of the system. Not yours and not "
+                       "committed: read anew from its source at every `theia init` "
+                       "(`shared=` in `.theia`) |\n" for f, _ in files))
 
 
 def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
@@ -5503,11 +5526,13 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
     process loads while it runs and unloads again (runtime NodeLibrary.hh).
 
         [--node-type 0x...] [--view-type 0x...]   the two role addresses of your system
-        [--shared FILE.art]   the package that all plugins of your system share, for what they
-                              tell and ask the processes they serve ("I am here", "my state
-                              changed"). Copied as it is and imported; the plugin's process gets
-                              a client port for each clientServer interface in it and a sender
-                              port for each senderReceiver interface.
+        [--shared FILE.art]...   packages of your system that the plugin imports: what all
+                              plugins tell and ask the processes they serve ("I am here", "my
+                              state changed"), and those processes' nodes. The plugin's process
+                              gets a client port for each clientServer interface in them, a
+                              sender port for each senderReceiver interface, and the address of
+                              each node that serves one of them. The files stay where they are:
+                              .theia remembers them, and every run reads them anew.
 
     Writes the model, the handlers and the build, then generates the rest, so that
     `bazel build //apps/...` works with no edit. What it wrote is yours: run it again after a
@@ -5528,10 +5553,19 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
               f"{_PLUGIN_NODE_TYPE}.", file=sys.stderr)
         return 2
 
+    # Relative to the workspace, so that .theia says the same on every machine.
+    cwd = Path(os.environ.get("THEIA_INVOCATION_CWD", os.getcwd()))
+    given = [os.path.relpath(cwd / args[i + 1], ws) for i, a in enumerate(args[:-1]) if a == "--shared"]
+    if args[-1:] == ["--shared"]:
+        print("theia init: --shared needs a file", file=sys.stderr)
+        return 2
+    marker = ws / ".theia"
+    if not given and marker.is_file():
+        given = [l[len("shared="):] for l in marker.read_text().splitlines() if l.startswith("shared=")]
     shared = None
-    if "--shared" in args:
+    if given:
         try:
-            shared = _plugin_shared(Path(opt.get("--shared", "")), ws, f"system.{slug}")
+            shared = _plugin_shared([ws / g for g in given], ws, slug, Cls)
         except ValueError as e:
             print(f"theia init: --shared: {e}", file=sys.stderr)
             return 2
@@ -5543,21 +5577,25 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
                      ("@NTYPE@", types[0]), ("@VTYPE@", types[1]),
                      ("@IMPORT@", shared.imports if shared else ""),
                      ("@SHARED_PORTS@", shared.ports if shared else ""),
+                     ("@SHARED_WIRING@", shared.wiring if shared else ""),
+                     ("@SHARED_IGNORE@", shared.ignore if shared else ""),
                      ("@SHARED_README@", shared.readme if shared else "")):
             t = t.replace(k, v)
         return t
 
     if shared:
-        # A copy, byte for byte: its one source is where --shared points.
-        shared.copy.parent.mkdir(parents=True, exist_ok=True)
-        if not shared.copy.is_file() or shared.copy.read_bytes() != shared.data:
-            shared.copy.write_bytes(shared.data)
-            sc.created.append(str(shared.copy.relative_to(ws)))
-        if not first and f"import {shared.package}." not in \
-                (ws / "system" / slug / "package.art").read_text():
-            print(f"theia init: system/{slug}/package.art is yours and does not import "
-                  f"{shared.package} yet. Add{shared.imports}and to node {Cls}Plugin's ports:"
-                  f"{shared.ports}", file=sys.stderr)
+        for f, data in shared.files:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            if not f.is_file() or f.read_bytes() != data:
+                f.write_bytes(data)
+                sc.created.append(str(f.relative_to(ws)))
+        model = "" if first else (ws / "system" / slug / "package.art").read_text()
+        if not first and any(f"import {p}." not in model for p in shared.packages):
+            print(f"theia init: system/{slug}/ is yours and does not import all of "
+                  f"{', '.join(shared.packages)} yet. In package.art:{shared.imports}"
+                  f"in node {Cls}Plugin's ports:{shared.ports}"
+                  + (f"\nin component.art, composition {Cls}Wiring:{shared.wiring}" if shared.wiring else "")
+                  + f"\nand in .gitignore:\n{shared.ignore}", file=sys.stderr)
     sc.write(f"system/{slug}/package.art", _sub(_PLUGIN_PACKAGE_ART))
     sc.write(f"system/{slug}/component.art", _sub(_PLUGIN_COMPONENT_ART))
     lower, view = f"apps/{Cls}Plugin/impl/{Cls}Plugin", f"apps/{Cls}View/impl/{Cls}View"
@@ -5570,6 +5608,10 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
     sc.write(f"proto/system/{slug}/BUILD.bazel", "# AUTO-GENERATED by `artheia gen-fc`\n")
     theia_rel = os.path.relpath(theia_root, ws)
     sc.write(".theia", f"THEIA_ROOT={theia_rel}\nname={slug}\nkind=plugin\n")
+    kept = [l for l in marker.read_text().splitlines() if not l.startswith("shared=")]
+    now = "\n".join(kept + [f"shared={g}" for g in given]) + "\n"
+    if now != marker.read_text():
+        marker.write_text(now)
     sc.write("MODULE.bazel", _INIT_MODULE_BAZEL.replace("@MODNAME@", slug)
                                                .replace("@THEIA_REL@", theia_rel))
     sc.write(".bazelrc", _INIT_BAZELRC)
@@ -6672,7 +6714,7 @@ composition @CLS@View   { prototype @CLS@View   @NAME@_view }      // a library 
 // Who talks to whom: gives the handlers their peers' addresses (lib/*_netgraph.hh). Not built.
 composition @CLS@Wiring {
     prototype @CLS@Plugin process
-    prototype @CLS@View   view
+    prototype @CLS@View   view@SHARED_WIRING@
     connect view.plugin to process.calls
 }
 
@@ -6895,7 +6937,7 @@ _PLUGIN_GITIGNORE = '''\
 /apps/*/main/
 /apps/*/library/
 /proto/*/
-/bazel-*
+@SHARED_IGNORE@/bazel-*
 MODULE.bazel.lock
 __pycache__/
 '''

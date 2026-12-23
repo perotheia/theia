@@ -30,8 +30,8 @@
 #                    was built without it loads its library, one event, one call,
 #                    unload, twice; and the build refuses a library that would
 #                    hold a runtime of its own or could never be unloaded
-#   s7  plugin-shared  the same with --shared: the package that all plugins of a
-#                    system share is copied and imported; build with no edit; then
+#   s7  plugin-shared  the same with --shared: the packages that all plugins of a
+#                    system share, and a peer's node, imported; build with no edit; then
 #                    the plugin's own messages embed the shared ones → build → live
 set -euo pipefail
 
@@ -375,8 +375,11 @@ s7() {
     local ws="$WORK/s7-plugin"; fresh_ws "$ws"; cd "$ws"
     log "s7: theia init --kind plugin --shared"
     $THEIA init --kind plugin --name radio --id 21 --shared "$CI/seeds/plugin/common.art" \
-        >/dev/null 2>&1 || fail "init --kind plugin --shared"
+        --shared "$CI/seeds/plugin/host_port.art" >/dev/null 2>&1 || fail "init --kind plugin --shared"
     cmp "$CI/seeds/plugin/common.art" system/common/package.art || fail "the copy differs"
+    if grep -rq host_port apps/*/lib/BUILD.bazel apps/*/main/BUILD.bazel; then
+        fail "the peer's node is linked into the plugin"; fi
+    grep -q "HostPortRef" apps/RadioPlugin/lib/RadioPlugin_netgraph.hh || fail "no address of the peer"
     quiet "s7 build" bazel build //apps/... || return 1
 
     log "s7: the plugin's own messages embed the shared ones; generate again, build"

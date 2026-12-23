@@ -20,7 +20,7 @@ NO_LIVE=1 ./ci/run.sh    # toolchain only (no TIPC / no sudo — e.g. a containe
 | s4 | pkg | `theia init --kind package` + sensor seed → package gen + tester gen → bazel | the scaffold's own robot probe; **params-alias regression** (both identity keys staged) |
 | s5 | pkg-consume | sensor + filter package repos consumed by a fresh ws as bazel modules; cross-package `connect` | **data flows** producer→consumer (`GetStats.received` grows) |
 | s6 | plugin | `theia init --kind plugin` and no edit → bazel; a library with a runtime of its own, or one that cannot be unloaded, does not build | a host built without it loads its library: event, call, unload, twice; the supervisor has one member less after each; a second plugin, unknown until then, is added to a running supervisor and reached, traced and decoded by `tdb` |
-| s7 | plugin-shared | `theia init --kind plugin --shared FILE.art` and no edit → bazel; then the plugin's messages embed the shared ones → generate, bazel | as s6: event, call, unload, twice |
+| s7 | plugin-shared | `theia init --kind plugin --shared FILE.art`, twice: a shared package and a peer's node, and no edit → bazel; then the plugin's messages embed the shared ones → generate, bazel | as s6: event, call, unload, twice |
 
 Together the scenarios exercise every `theia init` kind/flag and every
 the gen-fc verbs a user touches (`gen-fc` per-composition, `gen-fc-lib`,

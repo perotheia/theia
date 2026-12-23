@@ -67,7 +67,7 @@ interface senderReceiver Changes  { data Changed changed }
 
 
 @needs_artheia
-def test_a_shared_package_is_copied_and_gives_the_process_its_ports(tmp_path, monkeypatch):
+def test_a_shared_package_is_imported_and_gives_the_process_its_ports(tmp_path, monkeypatch):
     src, ws = tmp_path / "common.art", tmp_path / "ws"
     src.write_text(SHARED)
     ws.mkdir()
@@ -84,9 +84,12 @@ def test_a_shared_package_is_copied_and_gives_the_process_its_ports(tmp_path, mo
     assert (ws / "proto/system/common/common.proto").is_file()
     assert "broadcast_changes_changed" in (ws / "apps/RadioPlugin/lib/RadioPlugin.hh").read_text()
 
-    # Its source changed: the copy follows, the plugin's own model stays.
+    assert "/system/common/\n" in (ws / ".gitignore").read_text()
+
+    # Its source changed: the next run follows it with no option, the plugin's own model stays.
     src.write_text(SHARED.replace("OK = 1", "OK = 1  NO = 2"))
-    assert _init(ws, monkeypatch, "--name", "radio", "--shared", "../common.art") == 0
+    assert _init(ws, monkeypatch, "--name", "radio") == 0
+    assert (ws / ".theia").read_text().count("shared=../common.art\n") == 1
     assert copy.read_bytes() == src.read_bytes()
     assert (ws / "system/radio/package.art").read_text() == art
     assert "Why_NO = 2" in (ws / "proto/system/common/common.proto").read_text()
@@ -113,3 +116,26 @@ def test_a_shared_file_that_cannot_be_one_is_refused(tmp_path, monkeypatch, text
         (tmp_path / "common.art").write_text(text)
     assert _init(ws, monkeypatch, "--name", "x", "--id", "3", "--shared", "../common.art") == 2
     assert not list(ws.iterdir())
+
+
+@needs_artheia
+def test_the_peers_nodes_are_imported_and_never_built(tmp_path, monkeypatch):
+    (tmp_path / "common.art").write_text(SHARED)
+    for name, type_ in (("Host", "0xD0500009"), ("Voice", "0xD050000A")):
+        (tmp_path / f"{name}.art").write_text(f"""package system.{name.lower()}
+import system.common.*
+node atomic {name} {{ tipc type={type_} instance=0 reporting = true
+    ports {{ server door provides HostDoor  receiver changes requires Changes }} }}
+""")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    peers = ("--shared", "../Host.art", "--shared", "../Voice.art")
+    assert _init(ws, monkeypatch, "--name", "radio", "--id", "4", *peers) == 2     # common is missing
+    assert not list(ws.iterdir())
+    assert _init(ws, monkeypatch, "--name", "radio", "--id", "4", "--shared", "../common.art", *peers) == 0
+    own = "".join(p.read_text() for p in (ws / "system/radio").iterdir())
+    assert "node atomic Host" not in own and "0xD0500009" not in own
+    net = (ws / "apps/RadioPlugin/lib/RadioPlugin_netgraph.hh").read_text().lower()
+    assert "0xd0500009u" in net and "0xd050000au" in net
+    builds = "".join(b.read_text() for b in (ws / "apps").rglob("BUILD.bazel"))
+    assert "system/host" not in builds and "host_impl" not in builds and "voice" not in builds

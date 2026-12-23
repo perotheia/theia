@@ -128,6 +128,10 @@ that the model imports from the same workspace, and of those that they import, u
 a note names it when it has not. A message may embed messages of an imported package if its own
 `BUILD.bazel` is a generated one (`gen-fc-lib`, a plugin, or a file with that first line).
 
+A node of an imported package belongs to the program only when the generated composition has it
+as a prototype. In another composition, to `connect` to it, it is a peer: its address is in
+`lib/*_netgraph.hh` and nothing of its package is linked.
+
 ## `--composition X --library`: a node that a running process loads
 
 `artheia gen-fc <component.art> --composition X --library` emits `library/` in place of

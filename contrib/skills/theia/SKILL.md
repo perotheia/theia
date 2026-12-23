@@ -167,9 +167,10 @@ imports and links. `theia init` has two kinds:
 - `theia init --kind plugin --name <X> --id <N>` — a **plugin**: a process and a node in a
   shared library that another, running process loads (references/artheia-gen-fc.md,
   `--library`). One command writes and generates all of it; the same command again after a
-  change of the model. `--shared FILE.art`: the package that all plugins of a system share for
-  what they tell and ask the processes they serve; it is copied, imported, and the plugin's
-  process gets a port for each interface in it.
+  change of the model. `--shared FILE.art`, more than once: packages of the
+  system that a plugin imports (what plugins tell and ask the processes they serve, and those
+  processes' nodes). The plugin's process gets a port for each interface and the address of each
+  node that serves one; `.theia` remembers the files and every run reads them anew.
 - `theia init --kind package --name <X>` — a **package** repo.
 
 A package repo holds **TWO `.art` packages in TWO dirs**, modelling the

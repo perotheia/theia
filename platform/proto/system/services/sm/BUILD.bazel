@@ -1,32 +1,15 @@
 # Generated nanopb sources for the system.services.sm package.
 #
-# .pb.{c,h} are now BUILT, not committed: the genrule below invokes
-# nanopb_generator (a system-installed tool) on the .proto. To
-# regenerate manually for inspection, run from the repo root:
-#
-#   nanopb_generator platform/proto/system/services/sm/sm.proto
-#
-# Earlier revisions committed the .pb.{c,h} alongside the .proto;
-# they're regenerable, so the genrule is the source of truth now.
+# .pb.{c,h} are BUILT, not committed: see //platform/runtime:nanopb.bzl.
+
+load("//platform/runtime:nanopb.bzl", "nanopb_codec")
 
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "sm_pb",
-    srcs = ["sm.proto", "@theia_codegen//:nanopb_generator_src"],
-    outs = [
-        "sm.pb.c",
-        "sm.pb.h",
-    ],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location sm.proto));"
-        + " out_dir=$$(dirname $(location sm.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir sm.proto;",
-    tools = [],
-    # nanopb_generator is host-installed; if not on PATH, builds fail
-    # with a clear error. Future: hermetic via @nanopb//:nanopb_generator
-    # once the Bazel module exposes a usable tool target.
-    local = True,
+    options = "sm.options",
+    proto = "sm.proto",
 )
 
 filegroup(

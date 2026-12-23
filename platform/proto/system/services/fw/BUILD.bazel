@@ -1,30 +1,15 @@
 # Generated nanopb sources for the system.services.fw package.
 #
-# .pb.{c,h} are BUILT, not committed: the genrule invokes nanopb_generator.
+# .pb.{c,h} are BUILT, not committed: see //platform/runtime:nanopb.bzl.
+
+load("//platform/runtime:nanopb.bzl", "nanopb_codec")
 
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "fw_pb",
-    srcs = [
-        "fw.proto",
-        "fw.options",
-        # HERMETICITY: nanopb generator runs off PATH (host .venv); listing its
-        # package source puts the generator CODE in this action's cache key, so
-        # a generator/.venv upgrade invalidates stale codegen. See
-        # toolchains/codegen/theia_codegen.bzl.
-        "@theia_codegen//:nanopb_generator_src",
-    ],
-    outs = [
-        "fw.pb.c",
-        "fw.pb.h",
-    ],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location fw.proto));"
-        + " out_dir=$$(dirname $(location fw.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir fw.proto;",
-    tools = [],
-    local = True,
+    options = "fw.options",
+    proto = "fw.proto",
 )
 
 filegroup(

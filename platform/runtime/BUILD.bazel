@@ -24,6 +24,8 @@ loading, CAN/FlexRay bus framing). That stays in the gateway.
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files(["nanopb.bzl"])
+
 # Control-plane nanopb codec (#386), generated from
 # system/platform/runtime/package.art (package system.platform.runtime). Compiled INTO the
 # runtime library so both the supervisor (sender) and every FC app

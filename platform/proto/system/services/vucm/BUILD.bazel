@@ -8,38 +8,21 @@
 # per.proto are build inputs. nanopb emits stubs for the imported messages; the
 # real ucm/per nanopb structs come from their own _pb targets at link.
 
+load("//platform/runtime:nanopb.bzl", "nanopb_codec")
+
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "vucm_pb",
-    srcs = [
-        "vucm.proto",
-        "vucm.options",
-        "//platform/proto/system/services/ucm:ucm_proto",
-        "//platform/proto/system/services/per:per_proto",
-        # HERMETICITY: nanopb generator runs off PATH (host .venv); listing its
-        # package source puts the generator CODE in this action's cache key, so
-        # a generator/.venv upgrade invalidates stale codegen. See
-        # toolchains/codegen/theia_codegen.bzl.
-        "@theia_codegen//:nanopb_generator_src",
-    ],
-    outs = [
-        "vucm.pb.c",
-        "vucm.pb.h",
-    ],
-    # -I platform/proto so `import "system/services/ucm/ucm.proto"` resolves.
-    # nanopb writes the output under the import-relative subpath (system/services/
-    # vucm/vucm.pb.*), so -D to a scratch root then move the pair to the flat
-    # declared outputs bazel expects.
-    cmd = "set -e;"
-        + " proto_root=$$(dirname $$(dirname $$(dirname $$(dirname $(location vucm.proto)))));"
-        + " out_c=$(location vucm.pb.c); out_h=$(location vucm.pb.h);"
-        + " scratch=$$(dirname $$out_c)/_nanopb; mkdir -p $$scratch;"
-        + " nanopb_generator -I $$proto_root -D $$scratch"
-        + " system/services/vucm/vucm.proto;"
-        + " mv $$scratch/system/services/vucm/vucm.pb.c $$out_c;"
-        + " mv $$scratch/system/services/vucm/vucm.pb.h $$out_h;",
-    local = True,
+    imports = {
+        "//platform/proto/system/services/ucm:ucm_proto": "system/services/ucm/ucm.proto",
+        "//platform/proto/system/services/per:per_proto": "system/services/per/per.proto",
+        "//platform/proto/system/services/ucm:ucm.options": "system/services/ucm/ucm.options",
+        "//platform/proto/system/services/per:per.options": "system/services/per/per.options",
+    },
+    options = "vucm.options",
+    path = "system/services/vucm/vucm.proto",
+    proto = "vucm.proto",
 )
 
 filegroup(name = "vucm_pb_c", srcs = ["vucm.pb.c"])

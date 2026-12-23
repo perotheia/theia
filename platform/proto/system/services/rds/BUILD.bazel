@@ -1,20 +1,14 @@
 # Generated nanopb sources for the system.services.rds package.
 # .pb.{c,h} are produced by the genrule from rds.proto; not committed.
 
+load("//platform/runtime:nanopb.bzl", "nanopb_codec")
+
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "rds_pb",
-    srcs = ["rds.proto", "@theia_codegen//:nanopb_generator_src"],
-    outs = [
-        "rds.pb.c",
-        "rds.pb.h",
-    ],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location rds.proto));"
-        + " out_dir=$$(dirname $(location rds.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir rds.proto;",
-    local = True,
+    options = "rds.options",
+    proto = "rds.proto",
 )
 
 filegroup(name = "rds_pb_c", srcs = ["rds.pb.c"])

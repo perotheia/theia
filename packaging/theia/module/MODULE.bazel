@@ -21,6 +21,20 @@ bazel_dep(name = "rules_cc", version = "0.2.17")
 bazel_dep(name = "rules_pkg", version = "1.1.0")
 bazel_dep(name = "rules_python", version = "1.7.0")
 
+# nanopb and protoc for //platform/runtime:nanopb.bzl. Keep in step with the repo's
+# MODULE.bazel: it generated the runtime's codec that is shipped here.
+bazel_dep(name = "protobuf", version = "33.4")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "nanopb",
+    build_file = "//third_party/nanopb:nanopb.BUILD",
+    integrity = "sha256-iCzYRzrZMrJHh+Z2qAjk+ynBLghtILy/usxmwYMJS1w=",
+    strip_prefix = "nanopb",
+    urls = ["https://jpa.kapsi.fi/nanopb/download/nanopb-0.4.9.1.tar.gz"],
+)
+
 # The Go runtime (//go, shipped by theia-framework). Nothing is downloaded until a Go
 # target is built. Keep in step with the repo's MODULE.bazel.
 bazel_dep(name = "rules_go", version = "0.66.0")

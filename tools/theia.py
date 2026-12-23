@@ -2580,6 +2580,10 @@ def _build_framework_deb(out_dir: Path, version: str = "0.3.0") -> int:
     # BUILD makes the module dir a valid package.
     shutil.copy2(WORKSPACE / "packaging" / "theia" / "module" / "MODULE.bazel",
                  opt / "MODULE.bazel")
+    # How that MODULE.bazel builds its pinned nanopb.
+    (opt / "third_party" / "nanopb").mkdir(parents=True, exist_ok=True)
+    for f in ("BUILD.bazel", "nanopb.BUILD"):
+        shutil.copy2(WORKSPACE / "third_party" / "nanopb" / f, opt / "third_party" / "nanopb" / f)
     if not (opt / "BUILD.bazel").exists():
         (opt / "BUILD.bazel").write_text(
             '# pero_theia module root (the installed /opt/theia).\n'
@@ -5678,7 +5682,8 @@ def _init_lib(ws: Path, theia_root: Path, name: str) -> int:
     _write(".theia", f"THEIA_ROOT={os.path.relpath(theia_root, ws)}\n"
                      f"name={name}\nkind=lib\n")
     _write("MODULE.bazel", _sub(_LIB_MODULE_BAZEL))
-    _write(".bazelrc", _INIT_BAZELRC)
+    # Without Theia's module there is no pinned nanopb: the host's, in either of its places.
+    _write(".bazelrc", _INIT_BAZELRC + "build --copt=-I/usr/include/nanopb\n")
     _sync_pin(".bazelversion", _read_or(theia_root / ".bazelversion", "9.1.0"))
     _write(".mcp.json", _render_mcp_json(ws, theia_root))
     _write("local_setup.sh", _INIT_SETUP_LOCAL.replace("@NAME@", name))
@@ -6225,22 +6230,11 @@ bazel_dep(name = "platforms", version = "0.0.11")
 bazel_dep(name = "rules_cc", version = "0.2.17")
 bazel_dep(name = "rules_pkg", version = "1.1.0")
 bazel_dep(name = "rules_python", version = "1.7.0")
-bazel_dep(name = "nanopb", version = "0.4.9.1")
 
 # The Theia source tree — the runtime/supervisor/proto labels the apps compile
 # against. Sibling checkout ($THEIA_ROOT); swap for /opt/theia once Theia is a deb.
 bazel_dep(name = "pero_theia", version = "0.1.0")
 local_path_override(module_name = "pero_theia", path = "@THEIA_REL@")
-
-# Hermetic proto codegen (@theia_codegen) — the content-hashed protoc + nanopb a
-# PACKAGE's proto genrule declares as `tools` (proto/packages/<X>/BUILD.bazel from
-# gen-fc-lib). Re-exported from @pero_theia's toolchains/codegen so a
-# consuming workspace resolves @theia_codegen the same way the framework does.
-# (Workspace-only apps under proto/system/apps/ use the host nanopb and don't need
-# it, but declaring it is harmless — only referenced when a package proto builds.)
-theia_codegen_ext = use_extension(
-    "@pero_theia//toolchains/codegen:extension.bzl", "theia_codegen_ext")
-use_repo(theia_codegen_ext, "theia_codegen")
 '''
 
 _INIT_BAZELRC = '''\
@@ -6254,10 +6248,6 @@ build --action_env=PATH
 # builds are explicit: `bazel build -c dbg //...`.
 build -c opt
 build --copt=-fno-omit-frame-pointer
-# nanopb pb.h location varies by libnanopb-dev version (flat /usr/include vs
-# /usr/include/nanopb/) — add the subdir so the generated *.pb.h #include <pb.h>
-# resolves either way (harmless when absent).
-build --copt=-I/usr/include/nanopb
 build:linux --cpu=k8
 build:linux --compiler=gcc
 build --config=linux
@@ -6289,17 +6279,14 @@ _INIT_APPS_PROTO_BUILD = '''\
 # writes @NAME@.proto AND @NAME@.options here (it auto-pins every string/bytes field
 # to a fixed char[]; override per field with an .art `[max_size:N]`). Both feed
 # this genrule (.options auto-loaded by nanopb). .pb.{c,h} are BUILT, not committed.
+load("@pero_theia//platform/runtime:nanopb.bzl", "nanopb_codec")
+
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "@NAME@_pb",
-    srcs = ["@NAME@.proto"] + glob(["@NAME@.options"], allow_empty = True),
-    outs = ["@NAME@.pb.c", "@NAME@.pb.h"],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location @NAME@.proto));"
-        + " out_dir=$$(dirname $(location @NAME@.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir @NAME@.proto;",
-    local = True,
+    options = "@NAME@.options" if glob(["@NAME@.options"], allow_empty = True) else None,
+    proto = "@NAME@.proto",
 )
 filegroup(name = "@NAME@_pb_c", srcs = ["@NAME@.pb.c"])
 filegroup(name = "@NAME@_pb_h", srcs = ["@NAME@.pb.h"])
@@ -6348,17 +6335,14 @@ _PKG_TESTER_PROTO_BUILD = '''\
 # with an .art `[max_size:N]`). Both feed this genrule (.options auto-loaded by
 # nanopb). .pb.{c,h} are BUILT, not committed. fc-mode emits no proto BUILD, so
 # this scaffold shim supplies it (the aggregate //proto:platform_protos links it).
+load("@pero_theia//platform/runtime:nanopb.bzl", "nanopb_codec")
+
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "@NAME@_tester_pb",
-    srcs = ["@NAME@_tester.proto"] + glob(["@NAME@_tester.options"], allow_empty = True),
-    outs = ["@NAME@_tester.pb.c", "@NAME@_tester.pb.h"],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location @NAME@_tester.proto));"
-        + " out_dir=$$(dirname $(location @NAME@_tester.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir @NAME@_tester.proto;",
-    local = True,
+    options = "@NAME@_tester.options" if glob(["@NAME@_tester.options"], allow_empty = True) else None,
+    proto = "@NAME@_tester.proto",
 )
 filegroup(name = "@NAME@_tester_pb_c", srcs = ["@NAME@_tester.pb.c"])
 filegroup(name = "@NAME@_tester_pb_h", srcs = ["@NAME@_tester.pb.h"])
@@ -6970,7 +6954,9 @@ names both ids, so build it anew with every update of Theia. What else it shares
 process (Qt, a common library) goes into `THEIA_CONSUMER_ID` in `@CLS@View_library.hh`.
 
 Dependencies of the library must not link `//platform/runtime:runtime`, only
-`:node_library_headers`, and need `-fno-gnu-unique`. The build checks both.
+`:node_library_headers`, and need `-fno-gnu-unique`. The build checks both. A dependency that
+brings its own static libstdc++ needs `linkopts = ["-Wl,--exclude-libs,ALL"]` as well: its
+symbols must not come before the process's.
 '''
 
 _PLUGIN_NEXT = '''

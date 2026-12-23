@@ -193,13 +193,14 @@ pkg_deb(
     version = _VERSION,
     description = "Theia runtime dev: the pero_theia bazel module (runtime + tombstone sources + BUILD) + runtime .art",
     section = "devel",
-    # libnanopb-dev: pb.h + libprotobuf-nanopb.a the runtime sources compile/link
-    # against. build-essential: gcc/g++ for the workspace bazel build.
+    # libnanopb-dev: for a vendored library only (`theia init --kind lib`), the module
+    # builds its own. build-essential: gcc/g++ for the workspace bazel build.
     depends = "theia-runtime, theia-framework, theia-system-dev, libnanopb-dev, build-essential",
     files = {
         # Trimmed module BUILD files at their real package paths.
         "//packaging/theia/module:runtime.BUILD.bazel":
             "/opt/theia/platform/runtime/BUILD.bazel",
+        "//platform/runtime:nanopb.bzl": "/opt/theia/platform/runtime/nanopb.bzl",
         "//packaging/theia/module:tombstone.BUILD.bazel":
             "/opt/theia/platform/supervisor/tombstone/BUILD.bazel",
     },

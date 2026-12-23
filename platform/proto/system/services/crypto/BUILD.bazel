@@ -1,36 +1,15 @@
 # Generated nanopb sources for the system.services.crypto package.
 #
-# .pb.{c,h} are BUILT, not committed: the genrule below invokes
-# nanopb_generator (a system-installed tool) on the .proto. To
-# regenerate manually for inspection, run from the repo root:
-#
-#   nanopb_generator platform/proto/system/services/crypto/crypto.proto
+# .pb.{c,h} are BUILT, not committed: see //platform/runtime:nanopb.bzl.
+
+load("//platform/runtime:nanopb.bzl", "nanopb_codec")
 
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "crypto_pb",
-    srcs = [
-        "crypto.proto",
-        # nanopb_generator auto-loads the same-basename .options next to the
-        # .proto (pins data/signature/pem sizes) — list it so it's in the sandbox.
-        "crypto.options",
-        # HERMETICITY: nanopb generator runs off PATH (host .venv); listing its
-        # package source puts the generator CODE in this action's cache key, so
-        # a generator/.venv upgrade invalidates stale codegen. See
-        # toolchains/codegen/theia_codegen.bzl.
-        "@theia_codegen//:nanopb_generator_src",
-    ],
-    outs = [
-        "crypto.pb.c",
-        "crypto.pb.h",
-    ],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location crypto.proto));"
-        + " out_dir=$$(dirname $(location crypto.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir crypto.proto;",
-    tools = [],
-    local = True,
+    options = "crypto.options",
+    proto = "crypto.proto",
 )
 
 filegroup(

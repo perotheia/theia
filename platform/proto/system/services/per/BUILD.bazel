@@ -1,32 +1,14 @@
 # Generated nanopb sources for the system.services.per package.
 # .pb.{c,h} are produced by the genrule from per.proto; not committed.
 
+load("//platform/runtime:nanopb.bzl", "nanopb_codec")
+
 package(default_visibility = ["//visibility:public"])
 
-genrule(
+nanopb_codec(
     name = "per_pb",
-    srcs = [
-        "per.proto",
-        # nanopb_generator auto-loads the same-basename .options next to the
-        # .proto — it must be in the sandbox so the string/bytes fields become
-        # fixed char[]/bytes[] arrays the RemoteCodec decode path can read
-        # (else they're pb_callback_t and handlers can't read target_node etc).
-        "per.options",
-        # HERMETICITY: nanopb generator runs off PATH (host .venv); listing its
-        # package source puts the generator CODE in this action's cache key, so
-        # a generator/.venv upgrade invalidates stale codegen. See
-        # toolchains/codegen/theia_codegen.bzl.
-        "@theia_codegen//:nanopb_generator_src",
-    ],
-    outs = [
-        "per.pb.c",
-        "per.pb.h",
-    ],
-    cmd = "set -e;"
-        + " in_dir=$$(dirname $(location per.proto));"
-        + " out_dir=$$(dirname $(location per.pb.c));"
-        + " nanopb_generator -I $$in_dir -D $$out_dir per.proto;",
-    local = True,
+    options = "per.options",
+    proto = "per.proto",
 )
 
 filegroup(name = "per_pb_c", srcs = ["per.pb.c"])

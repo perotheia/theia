@@ -16,6 +16,7 @@ cc_library(
     hdrs = ["proto/platform_runtime/runtime.pb.h"],
     includes = ["proto"],
     copts = ["-fPIC"],
+    deps = ["@nanopb"],
 )
 
 cc_library(
@@ -32,9 +33,6 @@ cc_library(
         "-std=c++17",
         "-fPIC",
     ],
-    deps = [],
-    linkopts = [
-        "-lpthread",
-        "-l:libprotobuf-nanopb.a",
-    ],
+    deps = ["@nanopb"],
+    linkopts = ["-lpthread"],
 )

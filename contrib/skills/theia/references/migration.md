@@ -255,8 +255,8 @@ PYTHONPATH=. ../.venv/bin/robot --include live    rf_theia/scenarios/services/pe
 
 - **The plugin `.so` MUST be self-contained.** per dlopens with `RTLD_NOW` and
   exports neither nanopb nor the proto descriptors, so the plugin needs them IN
-  it: compile `demo.pb.c` straight in as a `src`, link nanopb statically
-  (`linkopts = ["-l:libprotobuf-nanopb.a"]`), and depend on the proto only via a
+  it: compile `demo.pb.c` straight in as a `src` (the macro adds the pinned nanopb),
+  and depend on the proto only via a
   **header-only** target (a compiled proto cc_library adds a `DT_NEEDED` on a
   shared lib that isn't on per's dlopen path → `dlopen failed`). See
   `migration/plugin.bzl` for the macro.

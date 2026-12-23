@@ -110,8 +110,5 @@ cc_library(
     # (its TraceConfig embeds platform.runtime.TraceControlPush). Pull in the
     # lightweight runtime-proto header lib so the nested type resolves.
     deps = ["//platform/runtime:runtime_proto_cc"],
-    # Consumers link the system nanopb runtime via -l:libprotobuf-nanopb.a
-    # in their own linkopts (same convention as platform/runtime). Keeping
-    # the cc_library dep-free avoids the Bazel @nanopb module which doesn't
-    # cleanly expose a usable cc_library target on this bazel version.
+    # It brings the pinned nanopb (//third_party/nanopb) too, which wrote these files.
 )

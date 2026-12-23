@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "ExitCode.hh"     // kExitAddressTaken
 #include "GenServer.hh"
 #include "NodeRef.hh"
 #include "PgDrops.hh"      // never-silent drops (decode failures)
@@ -83,10 +84,6 @@ struct Unbound {
     ~Unbound();
     explicit operator bool() const noexcept { return binding != nullptr; }
 };
-
-// The exit code of a process whose address is taken. The supervisor does not restart it: the
-// next one would find the same, until the restart limit takes the whole stack down.
-constexpr int kExitAddressTaken = 78;
 
 class TipcMux {
 public:

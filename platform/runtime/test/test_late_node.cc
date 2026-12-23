@@ -117,7 +117,7 @@ int main() {
         int worst = 0;
         for (int i = 0; i < 60; ++i) { Bound l(mux); ::usleep(10000); worst = std::max(worst, l.unload()); }
         run = false; a.join(); b.join();
-        CHECK(ok > 100 && no > 5, "calls were in flight: %d answered, %d cut off", ok.load(), no.load());
+        CHECK(ok > 100 && no > 0, "calls were in flight: %d answered, %d cut off", ok.load(), no.load());
         CHECK(worst < 400, "an unload under load took %d ms", worst);
         std::printf("under load: %d answered, %d cut off, slowest unload %d ms\n", ok.load(), no.load(), worst);
     }

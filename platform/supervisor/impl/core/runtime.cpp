@@ -15,6 +15,7 @@
 
 #include "runtime.h"
 
+#include "ExitCode.hh" // platform/runtime — kExitAddressTaken
 #include "Logger.hh"   // platform/runtime — process_logger()
 
 #include <algorithm>
@@ -1200,6 +1201,16 @@ void Supervisor::on_child_exit(WorkerNode& w, int return_code, pid_t old_pid) {
         // a missing binary doesn't look like a generic crash.
         log_err("child " + w.name + " failed to exec (code 127) — "
                 "check start_cmd and PATH");
+    }
+    if (return_code == ::theia::runtime::kExitAddressTaken) {
+        // It is a second process at an address that is served; the next one would find the
+        // same, until the restart limit takes the whole stack down. Its exit code stays in
+        // the tree; StartChild or RestartChild brings it up again. Nobody else is touched,
+        // whatever the strategy.
+        log_err("child " + w.name + " NOT restarted: its TIPC address is served by another "
+                "process (exit code 78)");
+        cast_node_state(w);
+        return;
     }
     // Tombstone surfacing: when the child died from a fatal signal
     // (rc < 0 in our convention), look for a tombstone file written by

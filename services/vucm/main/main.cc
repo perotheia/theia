@@ -109,18 +109,6 @@ int main(int argc, char** argv) {
         VucmCampaign::kTipcType, VucmCampaign::kTipcInstance,
         vucm_campaign_type, vucm_campaign_inst);
     vucm_campaign.set_tipc_instance(vucm_campaign_inst);
-    vucm_campaign.start_statem(timers);
-    {
-        char _tipc[96];
-        std::snprintf(_tipc, sizeof(_tipc),
-                      "up — TIPC type=0x%x instance=%u; statem initial=CMP_IDLE",
-                      vucm_campaign_type, vucm_campaign_inst);
-        vucm_campaign.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(vucm_campaign.native_handle(),
-        "vucm_campaign", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* vucm_campaign_cfg = config_mux.bind_node(
             vucm_campaign, vucm_campaign_type,
@@ -150,20 +138,6 @@ int main(int argc, char** argv) {
         vucm_campaign.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
-    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
-    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
-    // per node, own timer thread (1s default = the supervisor's check cadence).
-    {
-        auto vucm_campaign_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("vucm_campaign");
-        if (vucm_campaign_hb->open()) {
-            vucm_campaign_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(vucm_campaign_hb));
-        } else {
-            vucm_campaign.log().warn("heartbeat publisher open failed; "
-                                     "supervisor watchdog will not see beats");
-        }
-    }
 
 
     VucmGate vucm_gate;
@@ -187,17 +161,6 @@ int main(int argc, char** argv) {
         VucmGate::kTipcType, VucmGate::kTipcInstance,
         vucm_gate_type, vucm_gate_inst);
     vucm_gate.set_tipc_instance(vucm_gate_inst);
-    vucm_gate.start();
-    {
-        char _tipc[64];
-        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
-                      vucm_gate_type, vucm_gate_inst);
-        vucm_gate.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(vucm_gate.native_handle(),
-        "vucm_gate", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* vucm_gate_cfg = config_mux.bind_node(
             vucm_gate, vucm_gate_type,
@@ -247,6 +210,57 @@ int main(int argc, char** argv) {
         vucm_gate.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
+
+
+
+    // A second process at an address that is served: end here, before any node runs. The
+    // supervisor does not restart this exit code.
+    if (config_mux.address_taken()) return ::theia::runtime::kExitAddressTaken;
+
+
+
+    vucm_campaign.start_statem(timers);
+    {
+        char _tipc[96];
+        std::snprintf(_tipc, sizeof(_tipc),
+                      "up — TIPC type=0x%x instance=%u; statem initial=CMP_IDLE",
+                      vucm_campaign_type, vucm_campaign_inst);
+        vucm_campaign.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(vucm_campaign.native_handle(),
+        "vucm_campaign", std::getenv("THEIA_NODE_CFG"));
+
+    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
+    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
+    // per node, own timer thread (1s default = the supervisor's check cadence).
+    {
+        auto vucm_campaign_hb = std::make_unique<
+            ::theia::runtime::HeartbeatPublisher>("vucm_campaign");
+        if (vucm_campaign_hb->open()) {
+            vucm_campaign_hb->start(/*period_ms=*/1000);
+            heartbeats.push_back(std::move(vucm_campaign_hb));
+        } else {
+            vucm_campaign.log().warn("heartbeat publisher open failed; "
+                                     "supervisor watchdog will not see beats");
+        }
+    }
+
+
+
+    vucm_gate.start();
+    {
+        char _tipc[64];
+        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
+                      vucm_gate_type, vucm_gate_inst);
+        vucm_gate.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(vucm_gate.native_handle(),
+        "vucm_gate", std::getenv("THEIA_NODE_CFG"));
+
     // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
     // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
     // per node, own timer thread (1s default = the supervisor's check cadence).

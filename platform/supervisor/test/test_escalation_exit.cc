@@ -63,7 +63,7 @@ int wait_exit(pid_t pid, int seconds) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) { std::fprintf(stderr, "usage: %s <supervisor>\n", argv[0]); return 2; }
+    if (argc < 3) { std::fprintf(stderr, "usage: %s <supervisor> <address_node>\n", argv[0]); return 2; }
     if (::unshare(CLONE_NEWUSER | CLONE_NEWNET) != 0) std::perror("note: no private namespace");
     const char* t = std::getenv("TEST_TMPDIR");
     std::string dir = std::string(t ? t : "/tmp") + "/escalation.XXXXXX";
@@ -90,5 +90,23 @@ int main(int argc, char** argv) {
     ::kill(pid, SIGTERM);
     rc = wait_exit(pid, 15);
     check(rc == 0, "SIGTERM: the supervisor exits 0 (got " + std::to_string(rc) + ")");
+
+    // Two children with one address: the second is left alone, not restarted until the whole
+    // stack stops; the first and the others keep running.
+    const std::string node = std::string("exec ") + ::realpath(argv[2], nullptr);   // it starts in another directory
+    const std::string log = dir + "/started";
+    auto twin = [&](const char* name) {
+        return worker(name, std::string(R"(["/bin/sh","-c","echo x >> )") + log + "; " + node + "\"]");
+    };
+    pid = start(argv[1], dir, twin("one") + "," + twin("two"));
+    ::sleep(6);
+    std::ifstream in(log);
+    int starts = 0;
+    for (std::string l; std::getline(in, l);) ++starts;
+    check(::waitpid(pid, &st, WNOHANG) == 0, "address taken: the supervisor keeps running");
+    check(starts == 2, "address taken: each child was started once (started " + std::to_string(starts) + " times)");
+    ::kill(pid, SIGTERM);
+    rc = wait_exit(pid, 15);
+    check(rc == 0, "address taken: SIGTERM still ends it with 0 (got " + std::to_string(rc) + ")");
     return failures ? 1 : 0;
 }

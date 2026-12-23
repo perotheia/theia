@@ -110,18 +110,6 @@ int main(int argc, char** argv) {
         UcmFsm::kTipcType, UcmFsm::kTipcInstance,
         ucm_fsm_type, ucm_fsm_inst);
     ucm_fsm.set_tipc_instance(ucm_fsm_inst);
-    ucm_fsm.start_statem(timers);
-    {
-        char _tipc[96];
-        std::snprintf(_tipc, sizeof(_tipc),
-                      "up — TIPC type=0x%x instance=%u; statem initial=IDLE",
-                      ucm_fsm_type, ucm_fsm_inst);
-        ucm_fsm.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(ucm_fsm.native_handle(),
-        "ucm_fsm", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* ucm_fsm_cfg = config_mux.bind_node(
             ucm_fsm, ucm_fsm_type,
@@ -151,20 +139,6 @@ int main(int argc, char** argv) {
         ucm_fsm.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
-    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
-    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
-    // per node, own timer thread (1s default = the supervisor's check cadence).
-    {
-        auto ucm_fsm_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("ucm_fsm");
-        if (ucm_fsm_hb->open()) {
-            ucm_fsm_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(ucm_fsm_hb));
-        } else {
-            ucm_fsm.log().warn("heartbeat publisher open failed; "
-                                     "supervisor watchdog will not see beats");
-        }
-    }
 
 
     UcmGate ucm_gate;
@@ -188,17 +162,6 @@ int main(int argc, char** argv) {
         UcmGate::kTipcType, UcmGate::kTipcInstance,
         ucm_gate_type, ucm_gate_inst);
     ucm_gate.set_tipc_instance(ucm_gate_inst);
-    ucm_gate.start();
-    {
-        char _tipc[64];
-        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
-                      ucm_gate_type, ucm_gate_inst);
-        ucm_gate.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(ucm_gate.native_handle(),
-        "ucm_gate", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* ucm_gate_cfg = config_mux.bind_node(
             ucm_gate, ucm_gate_type,
@@ -240,20 +203,6 @@ int main(int argc, char** argv) {
         ucm_gate.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
-    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
-    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
-    // per node, own timer thread (1s default = the supervisor's check cadence).
-    {
-        auto ucm_gate_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("ucm_gate");
-        if (ucm_gate_hb->open()) {
-            ucm_gate_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(ucm_gate_hb));
-        } else {
-            ucm_gate.log().warn("heartbeat publisher open failed; "
-                                     "supervisor watchdog will not see beats");
-        }
-    }
 
 
     UcmDaemon ucm_daemon;
@@ -277,17 +226,6 @@ int main(int argc, char** argv) {
         UcmDaemon::kTipcType, UcmDaemon::kTipcInstance,
         ucm_daemon_type, ucm_daemon_inst);
     ucm_daemon.set_tipc_instance(ucm_daemon_inst);
-    ucm_daemon.start();
-    {
-        char _tipc[64];
-        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
-                      ucm_daemon_type, ucm_daemon_inst);
-        ucm_daemon.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
-    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(ucm_daemon.native_handle(),
-        "ucm_daemon", std::getenv("THEIA_NODE_CFG"));
 
     if (auto* ucm_daemon_cfg = config_mux.bind_node(
             ucm_daemon, ucm_daemon_type,
@@ -323,6 +261,86 @@ int main(int argc, char** argv) {
         ucm_daemon.log().warn("config service bind failed; live log-level "
                                  "push + signal inject disabled");
     }
+
+
+
+    // A second process at an address that is served: end here, before any node runs. The
+    // supervisor does not restart this exit code.
+    if (config_mux.address_taken()) return ::theia::runtime::kExitAddressTaken;
+
+
+
+    ucm_fsm.start_statem(timers);
+    {
+        char _tipc[96];
+        std::snprintf(_tipc, sizeof(_tipc),
+                      "up — TIPC type=0x%x instance=%u; statem initial=IDLE",
+                      ucm_fsm_type, ucm_fsm_inst);
+        ucm_fsm.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(ucm_fsm.native_handle(),
+        "ucm_fsm", std::getenv("THEIA_NODE_CFG"));
+
+    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
+    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
+    // per node, own timer thread (1s default = the supervisor's check cadence).
+    {
+        auto ucm_fsm_hb = std::make_unique<
+            ::theia::runtime::HeartbeatPublisher>("ucm_fsm");
+        if (ucm_fsm_hb->open()) {
+            ucm_fsm_hb->start(/*period_ms=*/1000);
+            heartbeats.push_back(std::move(ucm_fsm_hb));
+        } else {
+            ucm_fsm.log().warn("heartbeat publisher open failed; "
+                                     "supervisor watchdog will not see beats");
+        }
+    }
+
+
+
+    ucm_gate.start();
+    {
+        char _tipc[64];
+        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
+                      ucm_gate_type, ucm_gate_inst);
+        ucm_gate.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(ucm_gate.native_handle(),
+        "ucm_gate", std::getenv("THEIA_NODE_CFG"));
+
+    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
+    // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
+    // per node, own timer thread (1s default = the supervisor's check cadence).
+    {
+        auto ucm_gate_hb = std::make_unique<
+            ::theia::runtime::HeartbeatPublisher>("ucm_gate");
+        if (ucm_gate_hb->open()) {
+            ucm_gate_hb->start(/*period_ms=*/1000);
+            heartbeats.push_back(std::move(ucm_gate_hb));
+        } else {
+            ucm_gate.log().warn("heartbeat publisher open failed; "
+                                     "supervisor watchdog will not see beats");
+        }
+    }
+
+
+
+    ucm_daemon.start();
+    {
+        char _tipc[64];
+        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
+                      ucm_daemon_type, ucm_daemon_inst);
+        ucm_daemon.log().info(_tipc);
+    }
+    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG (supervisor sets it
+    // from the rig's NodeToCPUMapping). No-op when unset; soft-fails on EPERM.
+    ::theia::runtime::apply_node_affinity(ucm_daemon.native_handle(),
+        "ucm_daemon", std::getenv("THEIA_NODE_CFG"));
+
     // Liveness beat to the supervisor watchdog (#PHM). A reporting node must
     // beat or the watchdog SIGTERMs it after K missed deadlines. One publisher
     // per node, own timer thread (1s default = the supervisor's check cadence).

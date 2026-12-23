@@ -225,6 +225,9 @@ int main(int argc, char** argv) {
     if (auto* uds_router_cfg = config_mux.bind_node(
             uds_router, uds_router_type,
             uds_router_inst)) {
+        // Config-service edge — REPORTING-ONLY (a non-reporting node
+        // gets no supervisor control pushes). Kept distinct from the
+        // pg/receiver demux below, which every consumer needs.
         config_mux.register_cast<platform_runtime_LogLevelPush>(
             uds_router_cfg, uds_router);
         // Trace control (#403): supervisor pushes TraceControlPush to flip
@@ -257,8 +260,8 @@ int main(int argc, char** argv) {
         uds_router.pg_attach("uds_router", uds_router_cfg,
                                 uds_router_type, uds_router_inst);
     } else {
-        uds_router.log().warn("config service bind failed; live log-level "
-                                 "push + signal inject disabled");
+        uds_router.log().warn("mux bind failed; pg/receiver frames + "
+                                 "live control pushes will not be delivered");
     }
 
 
@@ -326,6 +329,9 @@ int main(int argc, char** argv) {
     if (auto* diag_tester_cfg = config_mux.bind_node(
             diag_tester, diag_tester_type,
             diag_tester_inst)) {
+        // Config-service edge — REPORTING-ONLY (a non-reporting node
+        // gets no supervisor control pushes). Kept distinct from the
+        // pg/receiver demux below, which every consumer needs.
         config_mux.register_cast<platform_runtime_LogLevelPush>(
             diag_tester_cfg, diag_tester);
         // Trace control (#403): supervisor pushes TraceControlPush to flip
@@ -347,14 +353,17 @@ int main(int argc, char** argv) {
         diag_tester.pg_attach("diag_tester", diag_tester_cfg,
                                 diag_tester_type, diag_tester_inst);
     } else {
-        diag_tester.log().warn("config service bind failed; live log-level "
-                                 "push + signal inject disabled");
+        diag_tester.log().warn("mux bind failed; pg/receiver frames + "
+                                 "live control pushes will not be delivered");
     }
 
 
     }  // end if (diag_tester_enabled) — PASS 1 (mux wiring)
 
 
+    // A second process at an address that is served: end here, before any node runs. The
+    // supervisor does not restart this exit code.
+    if (config_mux.address_taken()) return ::theia::runtime::kExitAddressTaken;
     // The mux is now WIRED for every node (bind_node + register_* + pg_attach)
     // but no node thread runs yet. Start pumping BEFORE any node.start() so a
     // node's init()/1 can issue blocking pg_join / pg_watch / supervisor CALLs

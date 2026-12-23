@@ -5462,12 +5462,52 @@ _PLUGIN_NODE_TYPE = "0xD0500001"
 _PLUGIN_VIEW_TYPE = "0xD0500002"
 
 
+def _plugin_shared(src: Path, ws: Path, own_package: str):
+    """What --shared FILE.art brings into a plugin's model. ValueError when it cannot."""
+    import re
+    from types import SimpleNamespace
+    if not src.is_absolute():
+        src = Path(os.environ.get("THEIA_INVOCATION_CWD", os.getcwd())) / src
+    if not src.is_file():
+        raise ValueError(f"no such file: {src}")
+    data = src.read_bytes()
+    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", data.decode(), flags=re.S)
+    m = re.search(r"^\s*package\s+([\w.]+)", text, re.M)
+    faces = re.findall(r"\binterface\s+(senderReceiver|clientServer)\s+(\w+)", text)
+    if not m or not faces:
+        raise ValueError(f"{src} is not a package with interfaces")
+    package = m.group(1)
+    if package == own_package:
+        raise ValueError(f"{src} is the package {package}, which is the plugin's own")
+    if re.search(r"^\s*import\s", text, re.M):
+        raise ValueError(f"{src} imports another package; the shared one stands alone")
+
+    ports, taken = "", {"events", "calls"}
+    for kind, name in faces:
+        port = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+        port = f"shared_{port}" if port in taken else port
+        taken.add(port)
+        role, verb = (("client", "requires") if kind == "clientServer" else ("sender", "provides"))
+        ports += f"\n        {role} {port} {verb} {name}"
+    copy = ws.joinpath(*package.split("."), "package.art")
+    return SimpleNamespace(
+        package=package, data=data, copy=copy, ports=ports,
+        imports=f"\nimport {package}.*\n",
+        readme=f"| `{copy.relative_to(ws)}` | shared by all plugins: a copy, never changed here. "
+               "`theia init --kind plugin --name ... --shared FILE.art` brings a newer one |\n")
+
+
 def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
     """Scaffold the CWD as a PLUGIN (theia init --kind plugin --name radio --id 20): a
     process of its own, <Name>Plugin, and a node, <Name>View, in a shared library that another
     process loads while it runs and unloads again (runtime NodeLibrary.hh).
 
         [--node-type 0x...] [--view-type 0x...]   the two role addresses of your system
+        [--shared FILE.art]   the package that all plugins of your system share, for what they
+                              tell and ask the processes they serve ("I am here", "my state
+                              changed"). Copied as it is and imported; the plugin's process gets
+                              a client port for each clientServer interface in it and a sender
+                              port for each senderReceiver interface.
 
     Writes the model, the handlers and the build, then generates the rest, so that
     `bazel build //apps/...` works with no edit. What it wrote is yours: run it again after a
@@ -5488,14 +5528,36 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
               f"{_PLUGIN_NODE_TYPE}.", file=sys.stderr)
         return 2
 
+    shared = None
+    if "--shared" in args:
+        try:
+            shared = _plugin_shared(Path(opt.get("--shared", "")), ws, f"system.{slug}")
+        except ValueError as e:
+            print(f"theia init: --shared: {e}", file=sys.stderr)
+            return 2
+
     sc = _Scaffold(ws)
 
     def _sub(t: str) -> str:
         for k, v in (("@NAME@", slug), ("@CLS@", Cls), ("@ID@", pid),
-                     ("@NTYPE@", types[0]), ("@VTYPE@", types[1])):
+                     ("@NTYPE@", types[0]), ("@VTYPE@", types[1]),
+                     ("@IMPORT@", shared.imports if shared else ""),
+                     ("@SHARED_PORTS@", shared.ports if shared else ""),
+                     ("@SHARED_README@", shared.readme if shared else "")):
             t = t.replace(k, v)
         return t
 
+    if shared:
+        # A copy, byte for byte: its one source is where --shared points.
+        shared.copy.parent.mkdir(parents=True, exist_ok=True)
+        if not shared.copy.is_file() or shared.copy.read_bytes() != shared.data:
+            shared.copy.write_bytes(shared.data)
+            sc.created.append(str(shared.copy.relative_to(ws)))
+        if not first and f"import {shared.package}." not in \
+                (ws / "system" / slug / "package.art").read_text():
+            print(f"theia init: system/{slug}/package.art is yours and does not import "
+                  f"{shared.package} yet. Add{shared.imports}and to node {Cls}Plugin's ports:"
+                  f"{shared.ports}", file=sys.stderr)
     sc.write(f"system/{slug}/package.art", _sub(_PLUGIN_PACKAGE_ART))
     sc.write(f"system/{slug}/component.art", _sub(_PLUGIN_COMPONENT_ART))
     lower, view = f"apps/{Cls}Plugin/impl/{Cls}Plugin", f"apps/{Cls}View/impl/{Cls}View"
@@ -5504,9 +5566,8 @@ def _init_plugin(ws: Path, theia_root: Path, name: str, args: list[str]) -> int:
     sc.write(f"{view}_state.hh", _sub(_PLUGIN_VIEW_STATE))
     sc.write(f"{view}_handlers.cc", _sub(_PLUGIN_VIEW_HANDLERS))
     sc.write("proto/BUILD.bazel", _sub(_PLUGIN_PROTO_AGG))
-    sc.write(f"proto/system/{slug}/BUILD.bazel",
-             _PKG_TESTER_PROTO_BUILD.replace("@NAME@_tester", slug)
-             .replace("package (the tester app)", "package"))
+    # gen-fc writes this one, and anew each time, because it begins like this.
+    sc.write(f"proto/system/{slug}/BUILD.bazel", "# AUTO-GENERATED by `artheia gen-fc`\n")
     theia_rel = os.path.relpath(theia_root, ws)
     sc.write(".theia", f"THEIA_ROOT={theia_rel}\nname={slug}\nkind=plugin\n")
     sc.write("MODULE.bazel", _INIT_MODULE_BAZEL.replace("@MODNAME@", slug)
@@ -6574,7 +6635,7 @@ _PLUGIN_PACKAGE_ART = '''\
 // After a change here run `theia init --kind plugin --name @NAME@` again (README.md).
 
 package system.@NAME@
-
+@IMPORT@
 message @CLS@Event     { uint32 seq }                       // the plugin tells
 message @CLS@StatusReq { }                                  // the view asks
 message @CLS@Status    { uint32 sent  uint32 listeners }
@@ -6588,7 +6649,7 @@ node atomic @CLS@Plugin {
     reporting = true
     ports {
         sender events provides @CLS@Events
-        server calls  provides @CLS@Calls
+        server calls  provides @CLS@Calls@SHARED_PORTS@
     }
 }
 
@@ -6735,11 +6796,10 @@ package(default_visibility = ["//visibility:public"])
 
 cc_library(
     name = "platform_protos",
-    srcs = ["//proto/system/@NAME@:@NAME@_pb_c"],
-    hdrs = ["//proto/system/@NAME@:@NAME@_pb_h"],
-    includes = ["."],
-    copts = ["-fPIC"],
-    deps = ["@pero_theia//platform/runtime:node_library_headers"],
+    deps = [
+        "//proto/system/@NAME@:@NAME@_proto",
+        "@pero_theia//platform/runtime:node_library_headers",
+    ],
 )
 '''
 
@@ -6834,8 +6894,7 @@ _PLUGIN_GITIGNORE = '''\
 /apps/*/lib/
 /apps/*/main/
 /apps/*/library/
-/proto/system/@NAME@/*
-!/proto/system/@NAME@/BUILD.bazel
+/proto/*/
 /bazel-*
 MODULE.bazel.lock
 __pycache__/
@@ -6850,8 +6909,8 @@ process loads while it runs (`theia::runtime::NodeLibrary`) and unloads again.
 | File | |
 |---|---|
 | `system/@NAME@/*.art` | the model: messages, the two nodes, their addresses |
-| `apps/*/impl/` | yours: handlers, state, `@CLS@View_library.hh` (what happens at the load and the unload), and the build of your own sources and dependencies |
-| `apps/*/lib`, `main`, `library` | generated |
+@SHARED_README@| `apps/*/impl/` | yours: handlers, state, `@CLS@View_library.hh` (what happens at the load and the unload), and the build of your own sources and dependencies |
+| `apps/*/lib`, `main`, `library`, `proto/*/` | generated |
 
 ```sh
 source setup_local.sh

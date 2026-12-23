@@ -30,6 +30,9 @@
 #                    was built without it loads its library, one event, one call,
 #                    unload, twice; and the build refuses a library that would
 #                    hold a runtime of its own or could never be unloaded
+#   s7  plugin-shared  the same with --shared: the package that all plugins of a
+#                    system share is copied and imported; build with no edit; then
+#                    the plugin's own messages embed the shared ones → build → live
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -367,7 +370,29 @@ preflight() {
 
 # ── main ────────────────────────────────────────────────────────────────────
 SCENARIOS=("$@")
-[ ${#SCENARIOS[@]} -eq 0 ] && SCENARIOS=(s1 s2 s3 s4 s5 s6)
+# ── s7: a plugin that shares a package with the other plugins of its system ──
+s7() {
+    local ws="$WORK/s7-plugin"; fresh_ws "$ws"; cd "$ws"
+    log "s7: theia init --kind plugin --shared"
+    $THEIA init --kind plugin --name radio --id 21 --shared "$CI/seeds/plugin/common.art" \
+        >/dev/null 2>&1 || fail "init --kind plugin --shared"
+    cmp "$CI/seeds/plugin/common.art" system/common/package.art || fail "the copy differs"
+    quiet "s7 build" bazel build //apps/... || return 1
+
+    log "s7: the plugin's own messages embed the shared ones; generate again, build"
+    sed -i 's|uint32 listeners }|uint32 listeners  Why why  Stamp stamp }|' system/radio/package.art
+    grep -q "Why why" system/radio/package.art || fail "the model was not changed"
+    $THEIA init --kind plugin --name radio >/dev/null 2>&1 || fail "the second init"
+    quiet "s7 build again" bazel build //apps/... @pero_theia//platform/runtime:node_host \
+        @pero_theia//platform/supervisor/main:supervisor || return 1
+    if live_ok; then
+        log "s7: live — as s6"
+        python3 test/try_plugin.py || fail "s7 try_plugin"
+    fi
+    echo "s7 PASS"
+}
+
+[ ${#SCENARIOS[@]} -eq 0 ] && SCENARIOS=(s1 s2 s3 s4 s5 s6 s7)
 mkdir -p "$WORK"
 preflight
 RESULT=0

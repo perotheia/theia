@@ -53,3 +53,63 @@ def test_the_role_addresses_are_the_systems_choice(tmp_path, monkeypatch):
 def test_refused_before_anything_is_written(tmp_path, monkeypatch, args):
     assert _init(tmp_path, monkeypatch, "--name", "x", *args) == 2
     assert not list(tmp_path.iterdir())
+
+
+SHARED = """// All plugins of one system.
+package system.common
+enum Why { UNKNOWN = 0  OK = 1 }
+message Hello      { uint32 plugin  string name [max_size:32] }
+message HelloReply { Why why }
+message Changed    { uint32 plugin  uint64 revision }
+interface clientServer   HostDoor { operation Attach(in r: Hello) returns HelloReply }
+interface senderReceiver Changes  { data Changed changed }
+"""
+
+
+@needs_artheia
+def test_a_shared_package_is_copied_and_gives_the_process_its_ports(tmp_path, monkeypatch):
+    src, ws = tmp_path / "common.art", tmp_path / "ws"
+    src.write_text(SHARED)
+    ws.mkdir()
+    assert _init(ws, monkeypatch, "--name", "radio", "--id", "4", "--shared", "../common.art") == 0
+    copy = ws / "system/common/package.art"
+    assert copy.read_bytes() == src.read_bytes()
+    art = (ws / "system/radio/package.art").read_text()
+    assert "\nimport system.common.*\n" in art
+    process, view = art.split("node atomic RadioPlugin")[1].split("node atomic RadioView")
+    assert re.search(r"client +host_door +requires HostDoor", process)
+    assert re.search(r"sender +changes +provides Changes", process)
+    assert "HostDoor" not in view and "Changes" not in view
+    assert "message Hello" not in art and "message Changed" not in art
+    assert (ws / "proto/system/common/common.proto").is_file()
+    assert "broadcast_changes_changed" in (ws / "apps/RadioPlugin/lib/RadioPlugin.hh").read_text()
+
+    # Its source changed: the copy follows, the plugin's own model stays.
+    src.write_text(SHARED.replace("OK = 1", "OK = 1  NO = 2"))
+    assert _init(ws, monkeypatch, "--name", "radio", "--shared", "../common.art") == 0
+    assert copy.read_bytes() == src.read_bytes()
+    assert (ws / "system/radio/package.art").read_text() == art
+    assert "Why_NO = 2" in (ws / "proto/system/common/common.proto").read_text()
+
+
+@needs_artheia
+def test_a_plugin_that_was_there_is_told_what_to_add(tmp_path, monkeypatch, capsys):
+    (tmp_path / "common.art").write_text(SHARED)
+    assert _init(tmp_path, monkeypatch, "--name", "radio", "--id", "4") == 0
+    art = (tmp_path / "system/radio/package.art").read_text()
+    assert _init(tmp_path, monkeypatch, "--name", "radio", "--shared", "common.art") == 0
+    err = capsys.readouterr().err
+    assert "import system.common.*" in err and "client host_door requires HostDoor" in err
+    assert (tmp_path / "system/radio/package.art").read_text() == art
+
+
+@pytest.mark.parametrize("text", [
+    None, "package system.common\nmessage A { }\n", SHARED.replace("system.common", "system.x"),
+    SHARED.replace("enum", "import system.other.*\nenum")])
+def test_a_shared_file_that_cannot_be_one_is_refused(tmp_path, monkeypatch, text):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    if text:
+        (tmp_path / "common.art").write_text(text)
+    assert _init(ws, monkeypatch, "--name", "x", "--id", "3", "--shared", "../common.art") == 2
+    assert not list(ws.iterdir())

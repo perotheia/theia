@@ -198,6 +198,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           ./ci/run.sh
 
+      - name: A child's memory limit, in a control group of its own
+        # Bazel's sandbox has none to divide: there the test only shows that it says so.
+        run: |
+          bazel build //platform/supervisor/test:test_memory_max
+          sudo systemd-run --scope -q -p Delegate=yes \
+            "$PWD/bazel-bin/platform/supervisor/test/test_memory_max" --whole
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

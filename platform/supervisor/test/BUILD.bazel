@@ -64,3 +64,11 @@ cc_test(
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = ["//platform/supervisor/impl:supervisor_engine"],
 )
+
+cc_test(
+    name = "test_memory_max",
+    size = "small",
+    srcs = ["test_memory_max.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//platform/supervisor/impl:supervisor_engine"],
+)

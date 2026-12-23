@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "memory_group.h"
 #include "registry.h"
 #include "spec.h"
 
@@ -511,6 +512,7 @@ private:
     // Name → TIPC address index of root_node_, rebuilt when a child is added or
     // deleted; resolve() is safe from any thread. See registry.h.
     Registry                         registry_;
+    MemoryGroups                     memory_groups_;
     std::vector<std::string>         install_dirs_;  // THEIA_INSTALL_DIR colon-split
     std::string                      machine_name_;   // this board (GetSystemInfo)
     std::atomic<bool>                shutdown_requested_{false};

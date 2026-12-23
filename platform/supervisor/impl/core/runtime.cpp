@@ -885,9 +885,21 @@ void Supervisor::start_worker(WorkerNode& w) {
     // own pid at fork time.
     const pid_t parent_pid = ::getpid();
 
+    // The limit of real memory: a group of its own, made before the fork, entered by the child.
+    int group = -1;
+    if (w.memory_max_bytes > 0) {
+        std::vector<pid_t> running;
+        for (const WorkerNode* c : all_workers(*root_)) if (c->pid > 0) running.push_back(c->pid);
+        std::string why;
+        group = memory_groups_.open(w.name, w.memory_max_bytes, running, why);
+        if (group < 0)
+            log_err("child " + w.name + " runs WITHOUT its memory_max_bytes: " + why);
+    }
+
     pid_t pid = fork();
     if (pid < 0) {
         log_err("fork failed: " + std::string(std::strerror(errno)));
+        if (group >= 0) ::close(group);
         return;
     }
     if (pid == 0) {
@@ -1000,6 +1012,9 @@ void Supervisor::start_worker(WorkerNode& w) {
             }
         }
 
+        if (group >= 0 && ::write(group, "0", 1) != 1)
+            std::fprintf(stderr, "memory_max_bytes not in force, cgroup.procs: %s\n", std::strerror(errno));
+
         // Per-process memory cap (RLIMIT_AS). RLIMIT is per-PROCESS, so this
         // bounds the whole child (all its node threads' address space). Applied
         // in the child, pre-exec — execvp keeps the rlimit. 0 = no cap. Soft-
@@ -1057,6 +1072,7 @@ void Supervisor::start_worker(WorkerNode& w) {
     }
 
     // Parent.
+    if (group >= 0) ::close(group);
     w.pid = pid;
     w.last_start = std::chrono::steady_clock::now();
     // #429 — the freshly-(re)started instance hasn't cored; clear CORE_DUMPED.
@@ -1735,6 +1751,10 @@ void Supervisor::reap() {
         else                          rc = -1;
 
         WorkerNode& w = **it;
+        if (rc == -SIGKILL && memory_groups_.ended_by_limit(w.name))
+            log_err("child " + w.name + " was ended by the kernel: OVER ITS MEMORY LIMIT of " +
+                    std::to_string(w.memory_max_bytes) + " bytes (memory_max_bytes)");
+
         const bool was_terminating = w.terminating;
         const pid_t old_pid = w.pid;
         w.pid = -1;  // mark dead before potential re-fork
@@ -2394,6 +2414,7 @@ uint32_t Supervisor::do_delete_child(const std::string& name) {
             if (c->is_worker()) {
                 if (c->worker.name != name) continue;
                 if (c->worker.pid > 0) return 4;    // running — cannot delete
+                memory_groups_.remove(name);
                 s->children.erase(it);
                 registry_.rebuild(*root_node_);
                 return 0;

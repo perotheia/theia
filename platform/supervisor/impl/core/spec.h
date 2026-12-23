@@ -119,6 +119,12 @@ struct WorkerNode {
     // Process.mem_limit (manifest), carried in executor.json as mem_limit_bytes.
     uint64_t                             mem_limit_bytes{0};
 
+    // The child's limit of REAL memory (bytes), held by a control group: over it, the kernel ends the
+    // child (SIGKILL), the log says so, and its restart type and its group's on_limit apply. 0 = none.
+    // Where the supervisor has no group to divide, the child runs without it and the log says why
+    // (memory_group.h).
+    uint64_t                             memory_max_bytes{0};
+
     // Runtime state.
     int                                  pid{-1};      // -1 when not running
     std::chrono::steady_clock::time_point last_start{};

@@ -168,4 +168,4 @@ cc_test(
     includes = ["test"],
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = [":runtime", ":test_protos"],
-) for t in ["test_cloexec", "test_trace_name", "test_late_node"]]
+) for t in ["test_cloexec", "test_trace_name", "test_late_node", "test_address_taken"]]

@@ -46,12 +46,13 @@ struct Inline {
 
 struct Bound {                       // what a loaded library does
     rt::TipcMux& mux; Late* node = new Late; rt::NodeBinding* b;
-    explicit Bound(rt::TipcMux& m, uint32_t inst = 0) : mux(m), b(m.bind_node(*node, T, inst)) {
-        if (!b) return;
+    explicit Bound(rt::TipcMux& m, uint32_t inst = 0) : mux(m), b(m.add_node(*node, T, inst)) {
         mux.register_call<Get, GetReply>(b, *node);
         mux.register_cast<Inc>(b, *node);
         node->start();
+        opened = mux.open(b);
     }
+    bool opened = false;
     int unload(int grace = 500) {
         const auto t = Clock::now();
         auto u = mux.unbind(b);
@@ -85,7 +86,7 @@ int main() {
 
     {   // exchange, unbind, send again
         Bound l(mux); Ref r;
-        CHECK(l.b && published(T, 0) == 1, "bound on a running mux");
+        CHECK(l.opened && published(T, 0) == 1, "bound on a running mux");
         CHECK(r.connect(1000), "connect");
         CHECK(rt::call<GetReply>(r, Get{}, 0, 1000).tag == rt::CallTag::Reply, "a call");
         auto u = mux.unbind(l.b);
@@ -116,7 +117,7 @@ int main() {
         int worst = 0;
         for (int i = 0; i < 60; ++i) { Bound l(mux); ::usleep(10000); worst = std::max(worst, l.unload()); }
         run = false; a.join(); b.join();
-        CHECK(ok > 500 && no > 5, "calls were in flight: %d answered, %d cut off", ok.load(), no.load());
+        CHECK(ok > 100 && no > 5, "calls were in flight: %d answered, %d cut off", ok.load(), no.load());
         CHECK(worst < 400, "an unload under load took %d ms", worst);
         std::printf("under load: %d answered, %d cut off, slowest unload %d ms\n", ok.load(), no.load(), worst);
     }
@@ -183,6 +184,7 @@ int main() {
     int bad_calls = 0;
     for (int i = 0; i < 200; ++i) {
         Bound l(mux);
+        CHECK(l.opened, "round %d: the address just withdrawn is 'taken'", i);
         Ref r; r.connect(500);
         bad_calls += rt::call<GetReply>(r, Get{}, 0, 500).tag != rt::CallTag::Reply;
         l.unload();

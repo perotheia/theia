@@ -84,6 +84,10 @@ struct Unbound {
     explicit operator bool() const noexcept { return binding != nullptr; }
 };
 
+// The exit code of a process whose address is taken. The supervisor does not restart it: the
+// next one would find the same, until the restart limit takes the whole stack down.
+constexpr int kExitAddressTaken = 78;
+
 class TipcMux {
 public:
     TipcMux();
@@ -96,6 +100,17 @@ public:
     // per-message-type dispatch entries.
     NodeBinding* bind_node(GenServerBase& node,
                             uint32_t tipc_type, uint32_t tipc_instance);
+
+    // The same in two steps, for a node bound on a RUNNING mux: add_node(), register_*(), then
+    // open(). bind_node() publishes the address first, so on a running mux a message can come
+    // before its handler is registered and is dropped. open() returns false if the address
+    // cannot be bound; the binding then still has to go through unbind().
+    NodeBinding* add_node(GenServerBase& node, uint32_t tipc_type, uint32_t tipc_instance);
+    bool open(NodeBinding* b);
+
+    // True once a bind was refused because another process of this machine has the address. A
+    // process that finds so ends with kExitAddressTaken: it is a second one.
+    bool address_taken() const noexcept { return address_taken_.load(); }
 
     // Bind a listening socket WITHOUT a GenServerBase — for a GenRunnable
     // (no mailbox). The returned binding's `node` is nullptr; only the
@@ -355,6 +370,8 @@ public:
 private:
     void loop_();
     int  bind_listen_(uint32_t type, uint32_t instance);
+    NodeBinding* bind_(GenServerBase* node, uint32_t type, uint32_t instance);
+    std::atomic<bool>               address_taken_{false};
     void add_to_epoll_(int fd, uint32_t event_mask);
     void watch_fd_for_replies_(int fd,
         std::function<void(uint32_t, const uint8_t*, uint16_t)> sink);

@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -35,12 +36,23 @@ namespace runtime {
 struct TopologyEvent {
     uint32_t type;
     uint32_t instance;
-    bool     present;   // true = PUBLISHED (up), false = WITHDRAWN (last down)
+    bool     present;        // false = the last one has gone
+    uint32_t publications;   // how many sockets publish the address now; 2 = a second owner
 };
+
+// One socket that publishes an address. `node` is the machine (0 before TIPC has an address).
+struct TipcPort {
+    uint32_t ref, node;
+    bool operator<(const TipcPort& o) const { return ref != o.ref ? ref < o.ref : node < o.node; }
+};
+
+// Who publishes {type, instance} at this moment, as the kernel's name table has it.
+std::vector<TipcPort> publications(uint32_t type, uint32_t instance);
 
 class TipcTopology {
 public:
-    // Callback invoked on the topology thread for every presence change. Keep it
+    // Callback invoked on the topology thread whenever the number of publications of an
+    // address changes (so also for a second one, and when that goes again). Keep it
     // cheap + non-blocking (it runs in the recv loop); copy out what you need.
     using Callback = std::function<void(const TopologyEvent&)>;
 
@@ -83,7 +95,7 @@ private:
 
     mutable std::mutex        mu_;
     std::vector<Range>        ranges_;                  // subscriptions (for replay)
-    std::set<uint64_t>        present_;                 // packed (type<<32 | instance)
+    std::map<uint64_t, std::set<TipcPort>> present_;    // packed (type<<32 | instance) → who
 
     static uint64_t key_(uint32_t t, uint32_t i) {
         return (static_cast<uint64_t>(t) << 32) | i;

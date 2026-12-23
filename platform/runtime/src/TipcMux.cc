@@ -1,5 +1,6 @@
 #include "TipcMux.hh"
 
+#include "TipcTopology.hh"   // publications()
 #include "Logger.hh"   // process_logger() — gate the bind/accept chatter at DEBUG
 
 #include <sys/epoll.h>
@@ -66,32 +67,72 @@ static unsigned tipc_bind_scope() {
     return s;
 }
 
+// The other publications of an address on THIS machine. One on another machine of the
+// cluster is only named in a warning: such a system works today, each side reaches its own.
+static std::vector<TipcPort> publications_here(uint32_t type, uint32_t instance, uint32_t own_ref) {
+    static const uint32_t here = [] {
+        struct sockaddr_tipc a{};
+        socklen_t len = sizeof(a);
+        const int fd = ::socket(AF_TIPC, SOCK_RDM | SOCK_CLOEXEC, 0);
+        ::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len);
+        if (fd >= 0) ::close(fd);
+        return a.addr.id.node;
+    }();
+    std::vector<TipcPort> out;
+    for (const TipcPort& p : publications(type, instance)) {
+        if (p.node == here || p.node == 0) {
+            if (p.ref != own_ref) out.push_back(p);
+        } else if (own_ref) {
+            char buf[120];
+            std::snprintf(buf, sizeof(buf), "[TipcMux] address {0x%08X, %u} is also published by "
+                          "machine %08x of the cluster", type, instance, p.node);
+            process_logger().warn(buf);
+        }
+    }
+    return out;
+}
+
+// One owner for an address. TIPC lets any number of sockets publish the same name and spreads
+// the connections over them. So: look, bind, look again, and only then listen. Whoever sees
+// another one AFTER its own bind withdraws; of two processes that both do this, at most one can
+// have seen nobody. A process that does not look (another language, an older Theia) can
+// still bind on top of us.
 int TipcMux::bind_listen_(uint32_t type, uint32_t instance) {
-    // CLOEXEC: a helper this process starts (ptp4l, RouDi, mender) must not inherit the
-    // socket, or the address stays published for as long as the helper outlives us.
-    int fd = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
-    if (fd < 0) { std::perror("[TipcMux] socket"); return -1; }
-    struct sockaddr_tipc addr{};
-    addr.family   = AF_TIPC;
-    addr.addrtype = TIPC_ADDR_NAME;
-    addr.scope    = tipc_bind_scope();
-    addr.addr.name.name.type     = type;
-    addr.addr.name.name.instance = instance;
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
-        std::perror("[TipcMux] bind");
-        ::close(fd); return -1;
+    char where[48];
+    std::snprintf(where, sizeof(where), "{0x%08X, %u}", type, instance);
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        // Another may be here only for the moment of its own look, or be just dying.
+        if (attempt) ::usleep(static_cast<useconds_t>(5000 + (::getpid() * 7919 + attempt * 104729) % 20000));
+        if (!publications_here(type, instance, 0).empty()) continue;
+        // CLOEXEC: a helper this process starts (ptp4l, RouDi, mender) must not inherit the
+        // socket, or the address stays published for as long as the helper outlives us.
+        int fd = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+        if (fd < 0) { std::perror("[TipcMux] socket"); return -1; }
+        struct sockaddr_tipc addr{};
+        addr.family   = AF_TIPC;
+        addr.addrtype = TIPC_ADDR_NAME;
+        addr.scope    = tipc_bind_scope();
+        addr.addr.name.name.type     = type;
+        addr.addr.name.name.instance = instance;
+        if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+            std::perror("[TipcMux] bind");
+            ::close(fd); return -1;
+        }
+        struct sockaddr_tipc me{};
+        socklen_t len = sizeof(me);
+        ::getsockname(fd, reinterpret_cast<sockaddr*>(&me), &len);
+        if (!publications_here(type, instance, me.addr.id.ref).empty()) { ::close(fd); continue; }
+        if (::listen(fd, kBacklog) < 0) {
+            std::perror("[TipcMux] listen");
+            ::close(fd); return -1;
+        }
+        process_logger().debug(std::string("[TipcMux] bound ") + where + " on fd=" + std::to_string(fd));
+        return fd;
     }
-    if (::listen(fd, kBacklog) < 0) {
-        std::perror("[TipcMux] listen");
-        ::close(fd); return -1;
-    }
-    {
-        char buf[80];
-        std::snprintf(buf, sizeof(buf),
-            "[TipcMux] bound {0x%08X, %u} on fd=%d", type, instance, fd);
-        process_logger().debug(buf);
-    }
-    return fd;
+    address_taken_.store(true);
+    process_logger().error(std::string("[TipcMux] address ") + where + " is taken: another process of "
+                           "this machine serves it. Not bound.");
+    return -1;
 }
 
 void TipcMux::add_to_epoll_(int fd, uint32_t event_mask) {
@@ -103,35 +144,42 @@ void TipcMux::add_to_epoll_(int fd, uint32_t event_mask) {
     }
 }
 
-NodeBinding* TipcMux::bind_node(GenServerBase& node,
-                                  uint32_t tipc_type, uint32_t tipc_instance) {
-    int fd = bind_listen_(tipc_type, tipc_instance);
-    if (fd < 0) return nullptr;
-    auto b = std::unique_ptr<NodeBinding>(new NodeBinding{
-        &node, fd, tipc_type, tipc_instance, {}});
-    auto* raw = b.get();
+NodeBinding* TipcMux::add_node(GenServerBase& node,
+                               uint32_t tipc_type, uint32_t tipc_instance) {
     std::lock_guard<std::mutex> lk(mu_);
-    add_to_epoll_(fd, EPOLLIN);
-    listen_fd_to_binding_[fd] = raw;
-    bindings_.push_back(std::move(b));
-    return raw;
+    bindings_.emplace_back(new NodeBinding{&node, -1, tipc_type, tipc_instance, {}});
+    return bindings_.back().get();
 }
 
-NodeBinding* TipcMux::bind_listener(uint32_t tipc_type,
-                                    uint32_t tipc_instance) {
-    // Same as bind_node but with node==nullptr — the epoll loop routes by fd
-    // and dispatches via entries[service_id], which the inline path fills; it
-    // never dereferences binding->node. Only register_cast_inline is valid here.
-    int fd = bind_listen_(tipc_type, tipc_instance);
-    if (fd < 0) return nullptr;
-    auto b = std::unique_ptr<NodeBinding>(new NodeBinding{
-        nullptr, fd, tipc_type, tipc_instance, {}});
-    auto* raw = b.get();
+bool TipcMux::open(NodeBinding* b) {
+    const int fd = bind_listen_(b->tipc_type, b->tipc_instance);
+    if (fd < 0) return false;
     std::lock_guard<std::mutex> lk(mu_);
+    b->listen_fd = fd;
+    listen_fd_to_binding_[fd] = b;
     add_to_epoll_(fd, EPOLLIN);
-    listen_fd_to_binding_[fd] = raw;
-    bindings_.push_back(std::move(b));
-    return raw;
+    return true;
+}
+
+NodeBinding* TipcMux::bind_(GenServerBase* node, uint32_t type, uint32_t instance) {
+    int fd = bind_listen_(type, instance);
+    if (fd < 0) return nullptr;
+    std::lock_guard<std::mutex> lk(mu_);
+    bindings_.emplace_back(new NodeBinding{node, fd, type, instance, {}});
+    listen_fd_to_binding_[fd] = bindings_.back().get();
+    add_to_epoll_(fd, EPOLLIN);
+    return bindings_.back().get();
+}
+
+NodeBinding* TipcMux::bind_node(GenServerBase& node,
+                                  uint32_t tipc_type, uint32_t tipc_instance) {
+    return bind_(&node, tipc_type, tipc_instance);
+}
+
+NodeBinding* TipcMux::bind_listener(uint32_t tipc_type, uint32_t tipc_instance) {
+    // node == nullptr: the epoll loop routes by fd and dispatches via entries[service_id],
+    // which the inline path fills; only register_cast_inline is valid here.
+    return bind_(nullptr, tipc_type, tipc_instance);
 }
 
 NodeBinding* TipcMux::binding_for(uint32_t tipc_type, uint32_t tipc_instance) {
@@ -189,10 +237,12 @@ void TipcMux::serve_unbinds_() {
         if (it != bindings_.end()) {
             out.binding = std::move(*it);
             bindings_.erase(it);
-            ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, u->b->listen_fd, nullptr);
-            listen_fd_to_binding_.erase(u->b->listen_fd);
-            ::close(u->b->listen_fd);
-            u->b->listen_fd = -1;
+            if (u->b->listen_fd >= 0) {          // -1: added, never opened
+                ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, u->b->listen_fd, nullptr);
+                listen_fd_to_binding_.erase(u->b->listen_fd);
+                ::close(u->b->listen_fd);
+                u->b->listen_fd = -1;
+            }
             for (auto c = client_fd_to_binding_.begin(); c != client_fd_to_binding_.end();) {
                 if (c->second != u->b) { ++c; continue; }
                 ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, c->first, nullptr);

@@ -40,11 +40,11 @@ const char* word(system_supervisor_FragmentResult r) {
     }
 }
 
-void print(const system_supervisor_FragmentList& l) {
+void print(const system_supervisor_FragmentList& l, bool listed = false) {
     if (l.message[0]) std::printf("%s\n", l.message);
     for (pb_size_t i = 0; i < l.fragments_count; ++i) {
         const auto& f = l.fragments[i];
-        std::printf("%-9s %s %s%s%s\n", word(f.result), f.file, f.version, f.why[0] ? ": " : "", f.why);
+        std::printf("%-9s %s %s%s%s\n", listed && f.result == system_supervisor_FragmentResult_FragmentResult_UNCHANGED ? "taken" : word(f.result), f.file, f.version, f.why[0] ? ": " : "", f.why);
     }
 }
 
@@ -174,6 +174,6 @@ int main(int argc, char** argv) {
     if (!list) return reload(link, with_check ? argv[at + 2] : "");
     const auto l = link.ask<system_supervisor_FragmentList>(system_supervisor_ListFragmentsRequest{}, 10000);
     if (!l) return no_answer();
-    print(*l);
+    print(*l, true);
     return 0;
 }

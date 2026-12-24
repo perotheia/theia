@@ -72,7 +72,7 @@ class Board:
                        f"THEIA_MACHINE_INSTANCE={self.n}\ncd {self.root}/current && exec {self.root}/bin/supervisor\n")
         run.chmod(0o755)
         self.env = {**os.environ, "THEIA_ROOT": str(self.root), "THEIA_UPDATE_DIR": str(self.state),
-                    "THEIA_OTA_HEALTH_WAIT_S": "12", "THEIA_OTA_APP_STABLE_S": "2", "THEIA_SWP_RUNTIME_WAIT_S": "0"}
+                    "THEIA_OTA_HEALTH_WAIT_S": "12", "THEIA_OTA_APP_STABLE_S": "2"}
         self.env.pop("THEIA_MACHINE_INSTANCE", None)
         self.out, self.rc, self.tree = "", 0, None
         self.call("first", "runtime-1.0")

@@ -313,7 +313,7 @@ string major_minor(string v) {
 
 void Board::need_runtime(const string& pin) const {
     if (pin.empty()) return;
-    const int most = std::atoi(env("THEIA_SWP_RUNTIME_WAIT_S", "3600").c_str());
+    const int most = std::atoi(env("THEIA_SWP_RUNTIME_WAIT_S", "0").c_str());
     for (int waited = 0;; waited += 10) {
         const string got = installed_runtime();
         if (!got.empty() && major_minor(got) == major_minor(pin)) {
@@ -321,7 +321,7 @@ void Board::need_runtime(const string& pin) const {
             return;
         }
         const string what = "requires '" + pin + "', installed '" + (got.empty() ? "none" : got) + "'";
-        if (waited >= most) throw Refused("REFUSED: runtime dependency not satisfied within " + std::to_string(most) + " s (" + what + ")");
+        if (waited >= most) throw Refused("REFUSED: the package does not fit the runtime of this board (" + what + "): update the runtime first");
         if (waited == 0) say("runtime not ready (" + what + "): waiting for it, up to " + std::to_string(most) + " s");
         std::this_thread::sleep_for(std::chrono::seconds(10));
     }

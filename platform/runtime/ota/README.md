@@ -41,7 +41,8 @@ what the way back has to do. The results:
 - **The running release**, and a package that is called `runtime-*`.
 - **Archives** (`.tar`, `.tar.gz`, `.tar.zst`) that hold anything but plain files and folders, an absolute path, a `..`, or that
   are damaged. Owner and rights in the archive are not taken, only "may be run".
-- **A runtime that does not fit** `requires_runtime.txt` (major.minor): waited for, `THEIA_SWP_RUNTIME_WAIT_S`, one hour.
+- **A runtime that does not fit** `requires_runtime.txt` (major.minor): refused at once, so that Mender is not held up: the
+  runtime comes first (the ground station does it in that order). `THEIA_SWP_RUNTIME_WAIT_S` lets a lab wait for it.
 - **A tree that cannot be read**, one that starts a program which is not in the release, one for another machine.
 
 ## The check

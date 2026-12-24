@@ -29,20 +29,19 @@ MCP server (which is dev-loop + inspect only, release/deploy human-gated).
 ## Environment
 
 ```
-$THEIA_GS_URL   GS base URL     (http://<gs-host>:<port>; set it, the built-in default is one lab's address)
-$THEIA_GS_KEY   GS API key      (sent as X-API-Key on POST/DELETE; GET is open)
+$THEIA_GS_URL   GS base URL     (default http://localhost:8088, a ground station on this machine)
+$THEIA_GS_KEY   GS API key      (sent as X-GS-Key on every call)
 ```
 
 `$THEIA_GS_KEY` must match the gs-api `GS_API_KEY` env (each ground station has its
-own; its value is never written in a document). GETs (`--list`, `status`, `list`) work without it;
-anything that mutates the fleet needs it.
+own; its value is never written in a document).
 
-The two sides do not agree on the header today. The CLI sends the key as `X-API-Key`, on every
-call for which `$THEIA_GS_KEY` is set (`_gs` in `tools/theia.py`). The ground station's API reads
-only `X-GS-Key` and wants it on every `/api` route except `/api/health`, reads included
-(`api/gs_api/app.py` and `auth.py` in the `ground-station` repository), and its web server adds
-that header itself to each `/api` call it passes on (`web/nginx.conf.template`): so the CLI is
-let in when `$THEIA_GS_URL` is the web port, whatever its key, and gets a 401 from the API's own port.
+Who needs the key depends on which port `$THEIA_GS_URL` names. The ground station's API wants
+`X-GS-Key` on every `/api` route except `/api/health`, reads included (`api/gs_api/app.py` and
+`auth.py` in the `ground-station` repository): at the API's own port nothing works without
+`$THEIA_GS_KEY`. Its web server adds that header itself to each `/api` call it passes on
+(`web/nginx.conf.template`): at the web port the CLI is let in whatever its key, so whoever
+reaches that port can deploy.
 
 ## The two-plane model (why deploy touches two systems)
 

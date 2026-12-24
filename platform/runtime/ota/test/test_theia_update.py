@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live: theia-update over small boards in temporary folders, each with a real supervisor.
 
-  [PER=…/per] test_theia_update.py SUPERVISOR THEIA_UPDATE [NAME ...]      without PER the case `store` is left out
+  [PER=…/per] test_theia_update.py SUPERVISOR THEIA_UPDATE [NAME ...]      without PER the cases of the shared store are left out
 
 Needs AF_TIPC. Every case has a board of its own (a machine number of its own), and they run side by side.
 """
@@ -22,6 +22,7 @@ from pathlib import Path
 
 SUPERVISOR, UPDATE = (str(Path(a).resolve()) for a in sys.argv[1:3])
 TOP = Path(tempfile.mkdtemp(prefix="theia_update_"))
+STORE_TRY = str(Path(UPDATE).with_name("store-try"))
 MODULES = Path(__file__).resolve().parents[1] / "modules"
 BASE = 1000 + os.getpid() % 500 * 100
 lock = threading.Lock()
@@ -181,6 +182,18 @@ def check(ok, what, b=None):
             print("     | " + b.out.replace("\n", "\n     | "), flush=True)
 
 
+def per(b, started):
+    """A shared store for this board: per, its keys in memory."""
+    p = subprocess.Popen([str(Path(os.environ["PER"]).resolve()), f"--tipc=per_client=:{b.n}|per_manager=:{b.n}"], cwd=b.d,
+                         stdout=open(b.d / "per.log", "a"), stderr=subprocess.STDOUT, env={**b.env, "THEIA_PER_BACKEND": "mem"})
+    started.append(p)
+    end = time.monotonic() + 10
+    while b.call("record") and "no record" not in b.out:
+        assert time.monotonic() < end and p.poll() is None, "per does not answer: " + b.out
+        time.sleep(0.1)
+    return p
+
+
 @case
 def store(b):
     """The record in the shared store: at each end, and later when the store was away. The store here is per, in memory."""
@@ -188,23 +201,13 @@ def store(b):
         print("SKIP store: PER is not set", flush=True)
         return
 
-    def per():
-        p = subprocess.Popen([str(Path(os.environ["PER"]).resolve()), f"--tipc=per_client=:{b.n}|per_manager=:{b.n}"], cwd=b.d, stdout=open(b.d / "per.log", "a"), stderr=subprocess.STDOUT,
-                             env={**b.env, "THEIA_PER_BACKEND": "mem"})
-        started.append(p)
-        end = time.monotonic() + 10
-        while b.call("record") and "no record" not in b.out:
-            assert time.monotonic() < end and p.poll() is None, "per does not answer: " + b.out
-            time.sleep(0.1)
-        return p
-
     def there(*board):
         return json.loads(b.out) if b.call("record", *board) == 0 else {}
 
     started = []
     b.start()
     try:
-        p = per()
+        p = per(b, started)
         check(b.call("report") == 0 and there() == {}, "store: a board without an update has nothing to say", b)
         b.package("demo-1.0")
         b.do("ArtifactInstall")
@@ -226,9 +229,97 @@ def store(b):
         check(b.do("ArtifactRollback") == 0 and b.runs("app") == "releases/demo-1.0" and "not in the shared store yet" in b.out,
               "store: away: the update goes its way all the same, and says it", b)
         check(b.call("report") == 1, "store: away: report says so", b)
-        p = per()
+        p = per(b, started)
         check(there() == {} and b.call("report") == 0 and there()["result"] == "back" and "ends again" in there()["reason"],
               "store: there again: what it missed is written", b)
+    finally:
+        for p in started:
+            p.kill()
+
+
+@case
+def together(b):
+    """One of several boards: laid only for an open campaign, kept only by its go."""
+    if not os.environ.get("PER"):
+        print("SKIP together: PER is not set", flush=True)
+        return
+    b.start()
+    sup, started = b.supervisor(), []
+    me = f"m-{b.n}"
+
+    def say(state, art="demo-1.0", nr=1, name="spring", who=me, **more):
+        v = json.dumps({"name": name, "try": nr, "state": state, "boards": {who: art, "zonal-1": "x"}, **more})
+        assert subprocess.run([STORE_TRY, str(b.n), "update/campaign", v]).returncode == 0
+
+    def pack(version="demo-1.0", kind="theia-swp", word=True):
+        f = app()
+        f["./app.json"]["together"] = word
+        if kind == "theia-release":
+            f = {"./bin/com": SLEEP, "./bin/app": SLEEP, "./config/executor.json": tree("com", "app"), "./app.json": f["./app.json"]}
+        b.package(version, f, kind=kind, name="release.tar.gz" if kind == "theia-release" else "p.tar.gz")
+
+    def no(what, word):
+        b.do("ArtifactInstall")
+        first = b.rc == 1 and "REFUSED" in b.out and word in b.out
+        b.do("ArtifactRollback")
+        check(first and b.rc == 0, f"together: refused: {what}", b)
+        undisturbed(b, sup, what)
+
+    def lay(**more):
+        say("open", **more)
+        b.do("ArtifactInstall")
+        assert b.rc == 0 and b.record["step"] == "checked", b.out
+
+    try:
+        pack()
+        no("the store does not answer", "shared store does not answer")
+        p = per(b, started)
+        no("no campaign", "none is open for " + me)
+        for what, more in (("one for other boards", {"who": "other-7"}), ("another release", {"art": "demo-9"})):
+            say("open", **more)
+            no(what, "none is open for " + me)
+        for state in ("go", "back", "done", "broken"):
+            say(state)
+            no(f"one that is at '{state}'", "none is open for " + me)
+        pack(word="yes")
+        no("a word that is none", "'together' is true or false")
+        pack(kind="theia-release")
+        say("done")
+        no("a theia-release without a campaign", "none is open for " + me)
+
+        lay()
+        sup = b.supervisor()
+        check([b.call("hold") for _ in range(2)] == [21, 21] and b.record["campaign"] == "spring" and b.supervisor() == sup,
+              "together: a theia-release, checked and held", b)
+        check(b.do("ArtifactCommit") == 1 and "nobody said go" in b.out, "together: no commit without the word, script or no script", b)
+        say("go", nr=2)
+        check(b.call("hold") == 1 and "is over" in b.out, "together: the go of the second try is none for the first", b)
+        b.do("ArtifactRollback")
+        check(b.current == "releases/runtime-1.0" and b.record["result"] == "back", "together: back", b)
+
+        pack()
+        lay(nr=2)
+        p.kill()
+        p.wait()
+        check(b.call("hold") == 21, "together: the store is away while held: asked again", b)
+        p = per(b, started)
+        say("back", nr=2, reason="zonal-1: CHECK FAILED")
+        check(b.call("hold") == 1 and "zonal-1: CHECK FAILED" in b.out, "together: back, and why", b)
+        b.do("ArtifactRollback")
+        check(b.rc == 0 and b.current == "releases/runtime-1.0" and "zonal-1: CHECK FAILED" in b.record["reason"],
+              "together: the record keeps the other board's reason", b)
+
+        lay(nr=3)
+        say("go", nr=3)
+        check(b.call("hold") == 0 and b.record["go"] is True, "together: go", b)
+        p.kill()
+        check(b.do("ArtifactCommit") == 0 and b.record["result"] == "good" and b.runs("app") == "releases/demo-1.0",
+              "together: and committed, also when the store goes away just then", b)
+        check(b.call("hold") == 0, "together: nothing held any more", b)
+        p.wait()
+        pack("demo-1.1", word=False)
+        check(b.do("ArtifactInstall") == 0 and b.call("hold") == 0 and b.do("ArtifactCommit") == 0,
+              "together: false: a board alone waits for nobody", b)
     finally:
         for p in started:
             p.kill()
@@ -309,6 +400,22 @@ def missing_process(b):
     b.package("demo-1.1", files)
     check(b.do("ArtifactInstall") == 1 and "process 'app' MISSING" in b.out, "missing: app.json promises more than the tree starts", b)
     check(b.do("ArtifactRollback") == 0 and b.runs("com") == "", "missing: back", b)
+
+
+@case
+def of_another_machine(b):
+    b.start()
+    files = app()
+    files["./manifest/z/executor.json"] = tree("far", machine="z")
+    files["./app.json"]["processes"].append({"name": "far", "exe": "app"})
+    b.package("demo-1.1", files)
+    check(b.do("ArtifactInstall") == 0 and "'far' runs on another machine" in b.out and b.runs("app") == "releases/demo-1.1",
+          "another machine's process is not missing here", b)
+    files["./app.json"]["processes"].append({"name": "nowhere", "exe": "app"})
+    b.do("ArtifactCommit")
+    b.package("demo-1.2", files)
+    check(b.do("ArtifactInstall") == 1 and "process 'nowhere' MISSING" in b.out, "one that no machine starts is", b)
+    b.do("ArtifactRollback")
 
 
 @case

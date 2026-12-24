@@ -3328,6 +3328,10 @@ def _build_swp_deb(stage: Path, swp_name: str, app_ver: str, deb_arch: str,
     return deb
 
 
+# The same words are in ground-station tools/swp-publish.sh.
+TOGETHER_SCRIPT = "#!/bin/sh\nexec /opt/theia/bin/theia-update hold\n"
+
+
 def cmd_release_swp(args: list[str]) -> int:
     """Build + publish a USER-WS SOFTWARE PACKAGE (SWP) for day-2 Mender OTA.
 
@@ -3410,6 +3414,8 @@ def cmd_release_swp(args: list[str]) -> int:
                          after hook_timeout_s (default 10); exit 0 = healthy, else
                          the commit fails and Mender rolls back. Its last stdout
                          line goes to the gate log.
+        --together       one of several boards' packages: a board lays it only in an update that UCM
+                         has open for it, and keeps it only when all boards run theirs
         --gate K=N[,K=N] the SWP's own commit-gate timings, K in wait_s (default
                          60, rig cap 300), stable_s (10, cap 60), hook_timeout_s
                          (10, cap 60) — e.g. --gate wait_s=180 for a node that
@@ -4003,6 +4009,8 @@ def cmd_release_swp(args: list[str]) -> int:
                 "health": "health" if has_health else None}
     if gate_spec:
         app_json["gate"] = gate_spec
+    if "--together" in args:
+        app_json["together"] = True
     app_json["processes"] = swp_processes
     (stage / "app.json").write_text(json.dumps(app_json, indent=2) + "\n")
     print(f"theia release-swp: app.json declares {len(swp_processes)} process(es) "
@@ -4113,6 +4121,14 @@ def cmd_release_swp(args: list[str]) -> int:
             "--file", str(stage / "manifest" / "machines.json"),
             "--output-path", str(mender_out),
         ]
+        if "--together" in args:
+            # Mender asks a script of the PACKAGE before the commit (it runs none of the board's own there)
+            script = out_dir / "ArtifactCommit_Enter_01_theia"
+            script.write_text(TOGETHER_SCRIPT)
+            script.chmod(0o755)
+            meta = out_dir / "meta.json"
+            meta.write_text(json.dumps({"requires_runtime": requires_runtime or "", "together": True}) + "\n")
+            cmd += ["--script", str(script), "--meta-data", str(meta)]
         if sign_key and Path(sign_key).is_file():
             cmd += ["--key", sign_key]
         rc = _run(cmd)

@@ -34,6 +34,13 @@ store away, the record stays on the board and goes out at the next call. `theia-
 (colony's Mender inventory script calls that), `theia-update record [BOARD]` prints what the store has. Who wants to follow
 an update subscribes to the key (`WatchConfig`).
 
+**One of several boards.** A package made with `theia release-swp … --together` says `"together": true` in its signed
+`app.json`. A board lays it only when UCM has an update open (key `update/campaign`: name, try, state, the release of each
+board) in which this board stands with this release; else, and also when the store does not answer, it is refused. After the
+check the board holds: the package's own script before the commit calls `theia-update hold`, which answers 21 ("ask me
+again", every 5 s) until UCM's word is there: `go`, or `back` with the reason. No word: Mender goes back after 30 minutes,
+after a power cut at once. The commit itself also refuses without the `go`. The word of another try does not count.
+
 | `result` | |
 |---|---|
 | `good` | committed |

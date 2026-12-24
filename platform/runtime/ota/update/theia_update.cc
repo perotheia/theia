@@ -13,6 +13,7 @@
 //   a new board, or a new runtime on it (colony): the runtime itself becomes the current release. The same
 //   runtime once more changes nothing: a package that runs on it stays
 //
+//   theia-update hold             before the commit of a package that says "together": 0 go, 21 ask me again, 1 back
 //   theia-update report           the record to the vehicle's shared store, if what lies there is not the newest
 //   theia-update record [BOARD]   what lies there
 //
@@ -45,6 +46,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -176,6 +178,7 @@ public:
     void cleanup();
     void first(const string& name);
     bool report();
+    int  hold();
     bool print_record(string of) const;
     // The reason of a failed step, for whoever reads the record; the step stays what it was.
     void failed(const string& why) {
@@ -221,6 +224,15 @@ private:
         const json tree = json::parse(read_file(current_ / "config" / "executor.json"), nullptr, false);
         return tree.is_object() ? tree.value("machine", string()) : string();
     }
+    // The campaign that UCM opened: name, try, state (open, go, back, done, broken), boards {board: release}.
+    // Null: there is none, or the store does not answer (`answers` says which).
+    json campaign(bool& answers) const {
+        string text;
+        answers = theia::update::store_get(per_at(), "update/campaign", text);
+        const json c = json::parse(text, nullptr, false);
+        return answers && c.is_object() ? c : json();
+    }
+    void need_campaign(const json& app);
     // per runs on the first board of a vehicle; a board alone may have any number.
     std::vector<uint32_t> per_at() const {
         const uint32_t own = supervisor::this_machine(root_);
@@ -391,7 +403,29 @@ void Board::lay(const fs::path& from, const fs::path& to) {
     for (const auto& f : fs::directory_iterator(manifest))
         if (f.path().extension() == ".json") put_file(f.path(), to / "config" / f.path().filename());
     if (fs::exists(from / "manifest" / "machines.json")) put_file(from / "manifest" / "machines.json", to / "config" / "machines.json");
-    if (fs::exists(from / "app.json")) put_file(from / "app.json", to / "app.json");
+    if (json app = app_of(from); !app.is_null()) {
+        // Its processes are those of all machines: what only another machine's tree starts is not missing here.
+        std::map<string, std::set<string>> starts;
+        for (const auto& d : fs::directory_iterator(from / "manifest")) {
+            if (!fs::exists(d.path() / "executor.json")) continue;
+            std::function<void(const json&)> names = [&](const json& n) {
+                if (!n.is_object()) return;
+                if (n.contains("start_cmd")) starts[d.path().filename()].insert(n.value("name", string()));
+                if (n.contains("children") && n["children"].is_array()) for (const auto& c : n["children"]) names(c);
+            };
+            names(json::parse(read_file(d.path() / "executor.json"), nullptr, false));
+        }
+        const string here = manifest.filename();
+        json keep = json::array();
+        for (const auto& p : app.value("processes", json::array())) {
+            const string n = p.value("name", string());
+            const bool elsewhere = std::any_of(starts.begin(), starts.end(), [&](const auto& m) { return m.first != here && m.second.count(n); });
+            if (starts[here].count(n) || !elsewhere) keep.push_back(p);
+            else say("'" + n + "' runs on another machine of the vehicle, not here");
+        }
+        if (app.contains("processes")) app["processes"] = keep;
+        write_file(to / "app.json", app.dump(1) + "\n");
+    }
     if (fs::exists(from / "health")) { put_file(from / "health", to / "health"); fs::permissions(to / "health", fs::perms(0755)); }
     if (fs::exists(from / "migration" / "migration.json")) {        // kept: the way back needs it
         fs::create_directories(to / "migration");
@@ -653,6 +687,50 @@ bool Board::print_record(string of) const {
     return true;
 }
 
+// "together" in the signed app.json: this package is one of several, and never stays by one board's word.
+void Board::need_campaign(const json& app) {
+    if (!app.is_object() || !app.contains("together")) return;
+    if (!app["together"].is_boolean()) throw Refused("REFUSED: app.json: 'together' is true or false");
+    if (!app["together"].get<bool>()) return;
+    const string mine = "this package belongs to an update of several boards, and ";
+    bool answers = false;
+    const json c = campaign(answers);
+    if (!answers) throw Refused("REFUSED: " + mine + "the vehicle's shared store does not answer");
+    const string b = board();
+    if (c.is_null() || c.value("state", string()) != "open" || !c.contains("boards") || !c["boards"].is_object() ||
+        c["boards"].value(b, string()) != field("artifact"))
+        throw Refused("REFUSED: " + mine + "none is open for " + b + " with this release");
+    rec_["campaign"] = c.value("name", string());
+    rec_["try"] = c.value("try", 0);
+    say("one of several boards: update '" + field("campaign") + "', try " + std::to_string(rec_.value("try", 0)));
+}
+
+// Mender asks this before the commit, every few seconds, for as long as its settings say; then it goes back by itself.
+int Board::hold() {
+    load();
+    if (field("campaign").empty() || field("step") != "checked") return 0;      // the commit itself judges
+    if (rec_.value("go", false)) return 0;
+    bool answers = false;
+    const json c = campaign(answers);
+    if (!answers) return 21;                                         // the word may come yet
+    if (c.is_null() || c.value("name", string()) != field("campaign") || c.value("try", 0) != rec_.value("try", 0)) {
+        failed("the update '" + field("campaign") + "' (try " + std::to_string(rec_.value("try", 0)) + ") is over: another one is in the store");
+        warn(field("reason"));
+        return 1;
+    }
+    const string state = c.value("state", string());
+    if (state == "open") return 21;
+    if (state == "go") {
+        rec_["go"] = true;
+        save();
+        say("all boards run it: go");
+        return 0;
+    }
+    failed("all boards go back: " + c.value("reason", string("no reason given")));
+    warn(field("reason"));
+    return 1;
+}
+
 // ---- the lifecycle --------------------------------------------------------------------------------
 
 void Board::install() {
@@ -684,7 +762,9 @@ void Board::install() {
     fs::create_directories(work);
     try { theia::update::unpack(file, work); }
     catch (const std::runtime_error& x) { throw Refused(string("REFUSED: ") + x.what()); }
-    processes(app_of(work));                                         // its names become paths
+    const json app = app_of(work);
+    processes(app);                                                  // its names become paths
+    need_campaign(app);
     fs::path pin = payload("requires_runtime.txt");
     if (pin.empty()) pin = work / "requires_runtime.txt";
     need_runtime(stripped(read_file(pin)));
@@ -728,6 +808,8 @@ void Board::commit() {
     if (field("step") == "done" && field("result") == "good" && link_of(current_) == "releases/" + name) return;    // asked again
     if (field("step") != "checked" || link_of(current_) != "releases/" + name)
         throw Failure("COMMIT FAILED: " + (name.empty() ? string("there is no update") : name + " was not checked on this board (step '" + field("step") + "')"));
+    if (!field("campaign").empty() && !rec_.value("go", false))      // also when the package came without the script
+        throw Failure("COMMIT FAILED: " + name + " is one of several boards' updates, and nobody said go");
     finish("good", "");
     say("committed " + name);
 }
@@ -848,10 +930,14 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (type == "report") return Board("", "").report() ? 0 : 1;
+    if (type == "hold") {
+        try { return Board("", "").hold(); }
+        catch (const std::exception& e) { warn(e.what()); return 1; }
+    }
     if (type == "record") return Board("", "").print_record(state) ? 0 : 1;
     if ((type != "theia-swp" && type != "theia-release") || state.empty()) {
         std::fprintf(stderr, "theia-update theia-swp|theia-release STATE TREE\ntheia-update first runtime-VERSION\n"
-                             "theia-update report\ntheia-update record [BOARD]\n");
+                             "theia-update hold\ntheia-update report\ntheia-update record [BOARD]\n");
         return 2;
     }
     if (state == "SupportsRollback") { std::puts("Yes"); return 0; }

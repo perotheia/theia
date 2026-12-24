@@ -22,7 +22,8 @@ NO_LIVE=1 ./ci/run.sh    # toolchain only (no TIPC / no sudo — e.g. a containe
 | s6 | plugin | `theia init --kind plugin` and no edit → bazel; a library with a runtime of its own, or one that cannot be unloaded, does not build | a host built without it loads its library: event, call, unload, twice; the supervisor has one member less after each; a second plugin, unknown until then, is added to a running supervisor and reached, traced and decoded by `tdb` |
 | s7 | plugin-shared | `theia init --kind plugin --shared FILE.art`, twice: a shared package and a peer's node, and no edit → bazel; then the plugin's messages embed the shared ones → generate, bazel | as s6: event, call, unload, twice |
 
-Together the scenarios exercise every `theia init` kind/flag and every
+Together the scenarios exercise the `theia init` kinds `ws`, `package` and
+`plugin` (with `--with-services` and `--shared`; not `--kind lib`) and
 the gen-fc verbs a user touches (`gen-fc` per-composition, `gen-fc-lib`,
 statem + atomic + timer nodes, sender/receiver/server ports, params, imported
 packages, module-qualified labels).
@@ -39,8 +40,7 @@ packages, module-qualified labels).
    (sensor/filter/pilot/pipeline) — never a real downstream package's.
 3. **Framework code must never import anything under `ci/`.** The dependency
    arrow points one way: ci/ consumes the framework through its public surface
-   only. A concrete example leaking into generic codegen is a bug (see the
-   v2v-comment purge, 2026-07-09).
+   only. A concrete example leaking into generic codegen is a bug.
 4. **Regressions become scenarios.** Field bugs get a permanent assertion here
    (the identity seams, the params alias, the empty-cluster refusal already
    are). If you fixed it by hand once, encode it.

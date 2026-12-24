@@ -1,82 +1,93 @@
 # Provisioning & orchestration (the handoff build→deploy flow)
 
-Stage 4 of the [pipeline](artheia-gen-system.md): once the `.art` is generated
+Stage 4 of the [pipeline](https://github.com/perotheia/theia/wiki/Deployment-Manifest-Generation-and-Serialization): once the `.art` is generated
 and the FCs build, this is how a rig reaches a machine. It is **manifest-driven
 and agentless (SSH/Ansible)**. Puppet is retired; `.ipk`/`.yaml` are gone — the
 unit is the per-machine **`.deb`** and the manifests are **JSON**.
 
-## The flow — three commands, in order
+## The flow — the commands, in order
 
 ```sh
 # 1. SERIALIZE the rig → per-machine JSON manifests + the dist BUILD glue.
-theia manifest <rig>
-#    writes dist/manifest/{machines.json, <machine>/{machine,execution,service,
+theia manifest <target>
+#    <target> is mandatory: the manifest/<target>/rig.py dir name. Writes
+#    dist/manifest/{machines.json, <machine>/{machine,execution,service,
 #    application,executor}.json, BUILD.bazel}. The validate-before-serialize
 #    gate runs FIRST (refuses on any deployment inconsistency).
 
-# 2. DIST — cross-build the per-machine .deb from those manifests.
-theia dist
-#    builds //dist/manifest:<machine>_pkg (rules/dist_pkg.bzl), cross-compiled
-#    for the machine.json arch, packed from execution.json. → dist/manifest/
+# 2. DIST — build the .deb(s) from those manifests. <target> is mandatory too.
+theia dist <target> [--arch A[,A…]]
+#    APP manifest (machines.json `apps` not empty): one .deb per machine,
+#    //dist/manifest:<machine>_pkg (rules/dist_ipk.bzl), built for the
+#    machine.json arch, packed from execution.json. → dist/manifest/
 #    <machine>/<machine>.deb
+#    RUNTIME manifest (`apps` empty, e.g. `theia dist services`): the versioned
+#    theia-runtime + theia-services .debs (packaging/theia), per arch.
 
-# 3. ORCHESTRATE — push + install the .deb, drop executor.json + config, reload.
-theia orchestrate <machine>          # = ansible-playbook deploy/ansible/orchestrate.yml
-#    provisioning (OS pkgs + etcd + Mender) is the one-time `theia provision`.
+# 3. RELEASE — push the runtime plane to S3. <target> is mandatory.
+theia release <target> --s3 <url>
+#    builds through `theia dist <target>`, then uploads the runtime .debs and
+#    the manifest to s3://<bucket>/<ver>-<abi>/ (bucket `theia-runtime` unless
+#    --bucket / $THEIA_RUNTIME_BUCKET). Without --s3 it only builds and stages.
+#    The app plane has its own verb, `theia release-swp`.
+
+# 4. PROVISION — the runtime plane onto a board, through the Ground Station.
+theia provision <rig> [--host H] [--watch]
+#    POSTs /api/deployments/base to the Ground Station ($THEIA_GS_URL), which
+#    starts a colony run for that board. `theia provision --list` shows the
+#    runtime builds published on S3, `theia provision status [rig]` the runs.
 ```
 
-`theia provision`/`orchestrate` wrap `ansible-playbook` against
-`deploy/ansible/{provision,orchestrate}.yml`, limiting to the host whose
-inventory `machine=` matches. The inventory (machine→ssh host/user) is
-`deploy/ansible/inventory/hosts` — the ONE deploy fact the manifest can't carry.
+This repository has no `theia orchestrate` verb and no `deploy/ansible/`:
+provision, orchestrate and cleanup are plays of the `colony` repository
+(`ansible/{provision,orchestrate,cleanup}.yml`), and the CLI reaches them only
+through the Ground Station's API (the "Fleet path" below; the other fleet verbs
+are in [fleet-deploy-cli.md](fleet-deploy-cli.md)).
 
 ## ⚠ Footguns (these have bitten — read them)
 
 - **Do NOT pass `theia manifest --out <dir>`** for a real deploy. The dist BUILD
   glue (`dist/manifest/BUILD.bazel`, which `theia dist` needs) is only emitted
   when the out-dir is the default `dist/manifest`; `--out` makes a *throwaway*
-  serialize dir and the glue is skipped → `theia dist` fails with "no such
-  package dist/manifest". Use the bare `theia manifest <rig>`.
+  serialize dir and the glue is skipped. Use the bare `theia manifest <target>`.
 - **`dist_pkg` binaries come from the manifest, not the rule default.** `theia
-  manifest` emits `dist_pkg(binaries=[…])` derived from execution.json. The
-  rule's fallback `ALL_BINARIES` hardcodes the demo apps (`@@//apps/Demo3WayP*`)
-  — absent in a service-only / consuming workspace → analysis fails. A rig that
-  has no apps (e.g. the rpi4 service-test rig) must `Remove()` them from BASE so
-  they're not in execution.json (see manifest-py-syntax.md).
+  manifest` emits `dist_pkg(binaries=[…])` derived from execution.json.
 - **The workspace must contain the binaries the manifest references.** If a rig
-  binds `p1..p4` but the demo apps were never the gen-fc family'd here, `theia dist`
-  can't build them. Either gen them (`artheia gen-fc
-  demo/system/apps/component.art --out apps`) or use a rig that doesn't include
-  them.
+  binds a process whose C++ was never generated here, `theia dist`
+  can't build it. Either generate it (`artheia gen-fc
+  system/<name>/component.art --out apps`) or use a rig that doesn't include
+  it.
+- **A manifest with a `test_only` process is refused** by `theia dist` (see
+  manifest-py-syntax.md): serialize the plain `RIG` for a production build.
 - **Ad-hoc binary testing ≠ the deploy flow.** For a one-off "does this binary
-  run on the Pi" check, just `scp bazel-out/.../bin <host>:` and launch it with
+  run on the board" check, just `scp bazel-out/.../bin <host>:` and launch it with
   `THEIA_SUPERVISOR_MANIFEST=<executor.json>` (+ `THEIA_CONFIG_DIR`,
   `THEIA_TIPC_SCOPE`). Don't stand up a parallel playbook.
 
 ## Cross-compile note (rpi4 / aarch64)
 
-`theia dist` reads `machine.json` `arch` and cross-builds with
-`--platforms=//rules/config:rpi4` against `third_party/sysroot/rpi4` (built by
-`setup_rpi4.sh`). The `bazel-bin` symlink points at the LAST build's arch — run
+`theia dist` reads `machine.json` `arch`; for `aarch64` it cross-builds with
+`--platforms=@pero_theia//rules/config:rpi4` (the sysroot comes from
+`third_party/sysroot/setup_rpi4.sh`), and `--arch` names another target. The
+`bazel-bin` symlink points at the LAST build's arch — run
 `file -L bazel-bin/.../<bin>` to confirm aarch64 before staging by hand.
 
 ## Mental model
 
-- The **`.deb` is the deploy unit** — one per machine, `dpkg -i`'d under
-  `/opt/theia/` by orchestrate.yml.
+- The **`.deb` is the deploy unit**: one per machine for an app manifest, the
+  runtime + services set for a runtime manifest.
 - **`executor.json` is the supervisor's input** — the supervision tree for this
   host (`THEIA_SUPERVISOR_MANIFEST`).
 - **`config/<fc>.json`** are the per-FC static params (`THEIA_CONFIG_DIR`).
-- Ansible only lays files down; the **supervisor** starts, watches, and reloads
-  FC processes (a `theia orchestrate` re-push notifies a reload, no downtime).
+- colony only lays files down; the **supervisor** starts and watches the FC
+  processes.
 
 See [manifest-py-syntax.md](manifest-py-syntax.md) for how a rig.py composes the
 deployment (the `Append`/`Remove` monoid algebra).
 
 ## Fleet path — the colony web API (S3-exclusive, GS-driven)
 
-The `theia orchestrate <machine>` CLI above is the LOCAL/dev handoff (reads the
-local `dist/manifest`). The FLEET path is **colony**: a separate S3-exclusive
+The FLEET path is **colony**: a separate S3-exclusive
 deploy service (repo `colony`, runs as the `colony-api` container behind the
 Ground Station) that the GS calls to provision/orchestrate/cleanup real devices.
 It is **registry-free** — every deploy fact comes from the request, and the
@@ -119,7 +130,7 @@ in **`extra`** (colony pops `role` → `--role`, the rest → `-e k=v`).
 
 ```jsonc
 // provision central as the master role
-{"rig":"central","kind":"provision","host":"10.0.0.23:2201",
+{"rig":"central","kind":"provision","host":"192.0.2.10:2201",
  "extra":{"role":"master","machine_instance":"0",
           "runtime_version":"0.2.2-amd64","etcd_external":"true"}}
 ```
@@ -155,7 +166,7 @@ wrap this API when the endpoint is reachable.
 
 `deploy/docker-compose.yml` runs `theia-{central,compute,frontal}` + a
 `theia-etcd` sidecar (`theia rig up`) as `network_mode: host` SSH rigs
-(:2201/:2202/:2203, all `axadmin@<host-ip>`), which colony provisions over SSH —
+(:2201/:2202/:2203, all `<user>@<host-ip>`), which colony provisions over SSH —
 the local mirror of a real fleet. The rig entrypoint starts sshd + the Mender
 agent, and polls for `/opt/theia/current` to start the supervisor once
 orchestration lands it.

@@ -1,7 +1,0 @@
-package system.services.vucm
-
-
-composition Vucm {
-    prototype VucmDaemon vucm_daemon
-}
-

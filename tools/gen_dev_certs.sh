@@ -15,7 +15,7 @@
 #   extra_sans  extra SAN entries (comma list of "DNS:x"/"IP:x"), so ONE cert set
 #               works for GUI dev (localhost/127.0.0.1) AND test rigs by IP, e.g.
 #               tools/gen_dev_certs.sh dist/manifest/central/certs localhost \
-#                   "IP:10.0.0.22,IP:192.168.50.213,DNS:rig1-central"
+#                   "IP:192.0.2.22,IP:192.0.2.23,DNS:rig1-central"
 #               Or set THEIA_DEV_CERT_SANS in the env (same comma format).
 set -euo pipefail
 

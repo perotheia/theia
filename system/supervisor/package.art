@@ -10,7 +10,7 @@
 //     — RPC surface modelled on OTP supervisor.erl exports:
 //       which_children/1, which_child/2, count_children/1,
 //       restart_child/2, terminate_child/2, start_child/2,
-//       delete_child/2, stop/1.
+//       stop/1; and reload/0 of the tree's folder.
 //     services/com bridges this to gRPC for the GUI; in-host clients
 //     can talk to it directly over TIPC.
 //
@@ -358,7 +358,7 @@ message ChildSelector {
 }
 
 // Mirror of supervisor::ChildSpec (the runtime data type) on the wire
-// — used by StartChild to inject a new child into a live tree. Field
+// — carried by StartChild, which reads the name alone (below). Field
 // set is OTP's child_spec map flattened to a flat proto message; the
 // runtime side reconstructs a ChildSpec from it.
 //
@@ -367,9 +367,8 @@ message ChildSelector {
 // shutdown: positive milliseconds, OR one of the sentinels -1=brutal_kill,
 //           -2=infinity.
 //
-// A child added this way lives in the supervisor's tree only. A restarted supervisor has
-// forgotten it, and it ends with the supervisor. Who added it adds it again each time the
-// supervisor's address appears; status 5 means that it is there already.
+// StartChild starts a child that this board's files declare and that does not run. It runs what the files say: a command, environment or parent in the message is not
+// used, and a name that is not declared is refused (status 7).
 message ChildSpec {
     string  name
     string  parent_supervisor   // name of the SupervisorNode to add into
@@ -400,10 +399,37 @@ message StartChildRequest {
     ChildSpec spec
 }
 
-// Use ChildSelector for DeleteChild — the spec exists; we want it gone.
-// Distinct message kept for naming clarity at the wire / RPC layer.
-message DeleteChildRequest {
-    string  name
+// The files of the tree's folder. Neither request says anything: what is started stands in the
+// files, which only root can write.
+message ReloadRequest {
+}
+
+message ListFragmentsRequest {
+}
+
+// What a file is, or what a Reload did with it. UNCHANGED is also the answer of ListFragments
+// for every file that is taken.
+enum FragmentResult {
+    UNCHANGED = 0
+    STARTED   = 1
+    CHANGED   = 2
+    REMOVED   = 3    // the file is gone: its group was stopped
+    REFUSED   = 4    // `why` says it; a group it had before was stopped
+}
+
+message FragmentState {
+    string         file     // "NAME.json"
+    string         group    // NAME: the group of the tree
+    string         version  // for people; nothing is decided by it
+    FragmentResult result
+    string         why [max_size:200]
+}
+
+// status: 0=ok, 4=refused as a whole (`message` says why: nothing was touched).
+message FragmentList {
+    uint32  status
+    string  message [max_size:200]
+    repeated FragmentState fragments [max_count:64]
 }
 
 // One trace-config entry. The supervisor stores these in memory per
@@ -574,7 +600,8 @@ message LoggerPolicy {
 //   status: 0=ok, 1=not_found, 2=already_running,
 //           3=already_stopped, 4=invalid_request,
 //           5=already_present (StartChild only),
-//           6=child_busy (delete/start while restart cascade in flight)
+//           6=child_busy (delete/start while restart cascade in flight),
+//           7=not_declared (StartChild: no such child in the board's files)
 message ControlReply {
     uint32  status
     string  message [max_size:160]   // optional human-readable diagnostic
@@ -730,7 +757,10 @@ interface clientServer SupervisorControlIf {
     operation GetTree(in req: GetTreeRequest) returns TreeSnapshot
     operation GetChild(in req: GetChildRequest) returns ChildState
     operation StartChild(in req: StartChildRequest) returns ControlReply
-    operation DeleteChild(in req: DeleteChildRequest) returns ControlReply
+    // The tree's folder (/usr/lib/theia/tree.d: one group per file). Reload reads it again and
+    // makes the tree what the files say; the reply has one row per file, and per group removed.
+    operation Reload(in req: ReloadRequest) returns FragmentList
+    operation ListFragments(in req: ListFragmentsRequest) returns FragmentList
     operation RestartChild(in sel: ChildSelector) returns ControlReply
     // TerminateChild with ChildSelector.no_restart=true is the test-harness
     // stop-and-hold (no restart/escalation) so RF can mock the node from a

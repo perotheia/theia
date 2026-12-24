@@ -123,18 +123,13 @@ interface senderReceiver LifecycleIn {
 
 // ─── Function Group state machine (AUTOSAR FunctionGroupState) ───────────────
 //
-// A Function Group is a bundle of processes SM moves between states as ONE unit;
-// in Theia each FG maps onto a supervisor supervision sub-tree (MachineFG=root,
-// PlatformFG=core_sup, NetworkFG=network_sup, HostSvcFG=host_svc_sup,
-// AppFG=app_sup — see docs/tasks/BACKLOG/State-Management.md §1). This is the
-// PER-FG lifecycle, distinct from SmDaemon's MACHINE-state FSM above: the machine
-// FSM picks the system mode, then drives each FG to a target state through this
-// one. Off → Startup → Running → Shutdown, with a Restart loop for the PHM
-// degraded-recovery path (the acceptance case: PHM fault → SM drops AppFG to
-// Restart while PlatformFG stays Running).
+// A Function Group is a bundle of processes with ONE state: 0 the machine, 1 the
+// platform, 2 the network, 3 the host's services, 4 the applications. The state is
+// a RECORD of the events below: nothing is stopped or started by it. Off → Startup →
+// Running → Shutdown, with a Restart loop for a group that PHM reports as degraded.
 
 enum FgState {
-    FG_OFF      = 0   // sub-tree stopped
+    FG_OFF      = 0   // stopped
     FG_STARTUP  = 1   // children being started (dependency order)
     FG_RUNNING  = 2   // all children up + healthy
     FG_SHUTDOWN = 3   // children being stopped
@@ -142,16 +137,16 @@ enum FgState {
 }
 
 // The FG FSM's persistent data + broadcast payload. `fg` identifies WHICH group
-// (an FgId ordinal mapping to the sub-tree); `state` is its current lifecycle
+// (its number, above); `state` is its current lifecycle
 // state. One FSM instance per deployment for now (MachineFG); `fg` lets a future
 // multi-instance fan-out address each group.
 message FgStatusMsg { uint32 fg    FgState state    uint64 ts_ns }
 
 // FG lifecycle events. Each carries `fg` — the Function Group id it targets — so
-// FgGate routes it to the right per-FG state (MULTI-FG: the gate tracks a
-// per-FG state map and drives each FG's mapped sub-tree independently). The
+// FgGate routes it to the right per-FG state (MULTI-FG: the gate keeps a
+// per-FG state map). The
 // FunctionGroupSm statem reference node ignores `fg` (it's the MachineFG=0
-// template); the gate is the per-FG authority. Distinct types → GenStateM /
+// template). Distinct types → GenStateM /
 // gate per-event overload dispatch.
 message FgStart    { uint32 fg }   // SM machine-mode → bring this FG up (Off → Startup)
 message FgStarted  { uint32 fg }   // every mapped child reported alive (Startup → Running)

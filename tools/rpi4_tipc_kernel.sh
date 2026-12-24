@@ -9,7 +9,7 @@
 # fallback), then loads tipc. See docs/tasks/PROGRESS/WIFI.md / VPN.md.
 #
 # Verified: built 6.12.93-v8+ (rpi-6.12.y) with CONFIG_TIPC=m from the Pi's own
-# .config (olddefconfig), booted it on a Pi 4 (192.168.50.213), `modprobe tipc`
+# .config (olddefconfig), booted it on a Pi 4, `modprobe tipc`
 # + AF_TIPC SOCK_SEQPACKET OK, and ran services/nm live over real TIPC + wlan0
 # (the FSM walked NETWORK_OFF→…→WIFI_ASSOCIATED→…→NETWORK_OPERATIONAL).
 #

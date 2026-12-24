@@ -1,7 +1,6 @@
 """theia tap (tools/tap/tap.py): name resolution, the JSON <-> wire codec, info.
 
-Hermetic: no TIPC, no RouDi. The live record/replay checks are in the step 7
-report (docs/HOST-PASCAL.md, "The tap").
+Hermetic: no TIPC, no RouDi. Live record / replay is not covered here.
 """
 import base64
 import json

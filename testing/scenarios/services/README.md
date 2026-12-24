@@ -1,5 +1,5 @@
 # Per-FC functional tests
 
-One subdirectory per AUTOSAR Functional Cluster: sm, com, exec, core,
-crypto, diag, log, nm, osi, idsm, per, phm, rds, tsync, ucm, vucm,
-shwa, fw. Each FC's tests live next to its system/ .art files.
+One subdirectory per AUTOSAR Functional Cluster that has tests here: com,
+diag, idsm, log, nm, rds, sm, vucm; and two named after what they test:
+`config_migration/` and `mender_adopt/`.

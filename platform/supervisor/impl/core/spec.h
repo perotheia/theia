@@ -92,7 +92,6 @@ struct WorkerNode {
     std::map<std::string, std::string>   env;
     std::string                          working_dir;
     std::vector<NodeInfo>                nodes;  // per-art-node metadata
-    bool                                 added{false};  // by StartChild, not in the manifest
 
     // run_on_start (executor.json, default true). When false, the worker is
     // DEFINED in the tree (so the supervisor knows it + a probe/operator can
@@ -218,6 +217,10 @@ struct Node {
 // is for); "" if absent.
 std::unique_ptr<Node> load_manifest(const std::string& path,
                                     std::string* machine_out = nullptr);
+
+// One group on its own: a file of the tree's folder (fragments.h). on_limit is 'stop_group'
+// when it is not written; `version` is required. Throws as load_manifest does.
+std::unique_ptr<Node> load_group(const std::string& text, std::string* version_out);
 
 // String <-> enum helpers (used by both loader and logging).
 RestartStrategy parse_strategy(const std::string& s);

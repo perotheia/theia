@@ -160,7 +160,7 @@ void poll_once(TsyncCtl& self, TsyncCtlState& s) {
         {
             FcHealthReport hr = system_services_phm_FcHealthReport_init_zero;
             std::snprintf(hr.entity, sizeof(hr.entity), "%s", TsyncCtl::kNodeName);
-            hr.fg    = 2;          // FG_NETWORK (sm sm_sup_link FgId — tsync ∈ network_sup)
+            hr.fg    = 2;          // FG_NETWORK (sm FgGate)
             hr.ts_ns = now;
             if (s.state == S_LOCKED) {
                 hr.level = system_services_phm_HealthLevel_HealthLevel_OK;

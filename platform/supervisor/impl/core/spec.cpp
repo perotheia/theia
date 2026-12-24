@@ -207,6 +207,25 @@ std::unique_ptr<Node> load_node(const json& j, SupervisorNode* parent) {
 
 }  // namespace
 
+std::unique_ptr<Node> load_group(const std::string& text, std::string* version_out) {
+    json j;
+    try {
+        j = json::parse(text);
+    } catch (const json::exception& e) {
+        throw std::runtime_error(std::string("not JSON: ") + e.what());
+    }
+    if (!j.is_object() || !j.contains("children") || !j["children"].is_array())
+        throw std::runtime_error("not a group (no 'children')");
+    const auto v = j.find("version");
+    if (v == j.end() || !v->is_string()) throw std::runtime_error("no 'version'");
+    *version_out = v->get<std::string>();
+    if (!j.contains("on_limit")) j["on_limit"] = "stop_group";
+    SupervisorNode above;               // the root it will hang under
+    auto g = load_node(j, &above);
+    g->sup.parent = nullptr;
+    return g;
+}
+
 std::unique_ptr<Node> load_manifest(const std::string& path,
                                     std::string* machine_out) {
     std::ifstream f(path);

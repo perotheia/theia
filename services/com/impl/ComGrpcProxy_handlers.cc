@@ -89,7 +89,6 @@ namespace {
 
 // op_kind values shared with platform/supervisor/src/runtime.cpp.
 constexpr uint32_t kOpStartChild        = 3;
-constexpr uint32_t kOpDeleteChild       = 4;
 constexpr uint32_t kOpRestartChild      = 5;
 constexpr uint32_t kOpTerminateChild    = 6;
 constexpr uint32_t kOpConfigureTrace    = 9;   // #361 (trace control path)
@@ -584,29 +583,22 @@ public:
     grpc::Status StartChild(grpc::ServerContext*,
                             const services::com::StartChildCall* req,
                             system_supervisor::ControlReply* reply) override {
-        const auto& gs = req->spec();
-        services_com::SupChildSpec spec;
-        // Route to the machine that owns the new child (mN/ on the name); the
-        // parent_supervisor shares the same machine, so strip its prefix too.
-        std::string parent_bare;
-        auto& link = route_target(gs.name(), spec.name);
-        (void)route_target(gs.parent_supervisor(), parent_bare);
-        spec.parent_supervisor = parent_bare;
-        spec.restart           = gs.restart();
-        spec.shutdown          = gs.shutdown();
-        spec.type              = gs.type();
-        for (const auto& a : gs.start_cmd()) spec.start_cmd.push_back(a);
-        for (const auto& m : gs.modules())   spec.modules.push_back(m);
+        // By the name alone (mN/ on it picks the machine): what runs is in that board's own files.
+        std::string name;
+        auto& link = route_target(req->spec().name(), name);
         services_com::SupReply r;
-        if (!link.start_child(spec, r))
+        if (!link.start_child(name, r))
             return unavailable();
         fill(reply, r);
         return grpc::Status::OK;
     }
-    grpc::Status DeleteChild(grpc::ServerContext*,
-                             const services::com::DeleteChildCall* req,
-                             system_supervisor::ControlReply* reply) override {
-        return name_op(kOpDeleteChild, req->name(), reply);
+    grpc::Status Reload(grpc::ServerContext*, const services::com::FragmentsCall* req,
+                        system_supervisor::FragmentList* reply) override {
+        return fragments(true, req->machine(), reply);
+    }
+    grpc::Status ListFragments(grpc::ServerContext*, const services::com::FragmentsCall* req,
+                               system_supervisor::FragmentList* reply) override {
+        return fragments(false, req->machine(), reply);
     }
     grpc::Status RestartChild(grpc::ServerContext*,
                               const ::system_supervisor::ChildSelector* sel,
@@ -828,6 +820,19 @@ private:
         }
         bare = target;
         return services_com::SupLink::instance();   // local (instance 0)
+    }
+    static grpc::Status fragments(bool reload, const std::string& machine,
+                                  system_supervisor::FragmentList* out) {
+        uint32_t inst = 0;
+        if (!machine.empty() && !machine_name_to_instance(machine, inst))
+            return grpc::Status(grpc::StatusCode::NOT_FOUND, "unknown machine: " + machine);
+        auto& link = services_com::SupLink::for_instance(inst);
+        if (!link.connected()) link.start(/*timeout_ms=*/1500);
+        services_com::SupReply r;
+        if (!link.fragments(reload, r)) return unavailable();
+        if (!out->ParseFromString(r.fragments))
+            return grpc::Status(grpc::StatusCode::INTERNAL, "malformed FragmentList from supervisor");
+        return grpc::Status::OK;
     }
     static void fill(::system_supervisor::ControlReply* out,
                      const services_com::SupReply& r) {

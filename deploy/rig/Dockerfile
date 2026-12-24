@@ -56,7 +56,7 @@ RUN apt-get update && \
 
 # ── Mender 4.x client (mender-update + mender-auth) — the ONE persistent OTA
 #    agent, the "Mender precedes Theia" model. The container checks into the
-#    dalek Mender server, so a preauthorized device auto-accepts + receives
+#    Mender server, so a preauthorized device auto-accepts + receives
 #    Distribution app deployments. Mirrors colony's install-mender.yml +
 #    ground-station/mender/server/enroll-rig.sh (the real-rig path). ───────────
 RUN curl -fsSL https://downloads.mender.io/repos/debian/gpg \
@@ -69,7 +69,7 @@ RUN curl -fsSL https://downloads.mender.io/repos/debian/gpg \
 
 # Mender server config + CA. The cert CN is docker.mender.io (not the IP), so the
 # entrypoint maps docker.mender.io → the server IP in /etc/hosts. ServerURL points
-# at it; ServerCertificate trusts the dalek server CA.
+# at it; ServerCertificate trusts that server's CA.
 COPY rig/mender.conf /etc/mender/mender.conf
 COPY rig/mender-server-ca.crt /etc/mender/server.crt
 # mender.conf sets ArtifactVerifyKey → /etc/mender/artifact-verify-key.pem, but the

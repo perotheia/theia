@@ -51,7 +51,7 @@ using PerRef = ::theia::runtime::RemoteRef<PerClientTag,
 // Singleton link to per's PerClient — its OWN TipcMux reply pump, lazily
 // connected. A bare RemoteRef + call() has NO reply path (the call times out
 // "no reply") unless its fd is watched by a running mux; this mirrors sm's
-// SmSupLink / com's per_link. One mutex serializes the blocking call.
+// com's per_link. One mutex serializes the blocking call.
 struct PerLink {
     PerRef                  ref;
     theia::runtime::TipcMux mux;

@@ -158,6 +158,7 @@ void SupervisorWorker::do_start() {
         g_engine = std::make_unique<::supervisor::Supervisor>(
             m.take_tree(), root, machine);
         g_engine->set_emit_sink(make_sink());
+        g_engine->set_tree(::supervisor::tree_folder(), manifest);
         // Engine writes through THIS node's logger so its lines wear the
         // [#supervisor_worker] tag. &this->log() outlives the engine (the node
         // owns the logger; the engine is destroyed first in do_stop/teardown).

@@ -1,9 +1,0 @@
-// Diag (DIAG) — Adaptive Platform Functional Cluster.
-//
-// DEFERRED. See README.md.
-
-package system.services.diag
-
-node atomic DiagDaemon {
-    tipc type=0x8001000C instance=0
-}

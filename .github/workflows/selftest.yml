@@ -80,6 +80,7 @@ jobs:
             --outputdir out \
             testing/scenarios/_selftest/components/ \
             testing/scenarios/_selftest/keywords_load/ \
+            testing/scenarios/_selftest/supervision/ \
             testing/scenarios/_selftest/topology/ \
             testing/scenarios/_selftest/temporal_logic/
 

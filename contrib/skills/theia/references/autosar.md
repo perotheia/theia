@@ -95,6 +95,6 @@ Each is one-shot regen; commit the output. To see the full surface:
 - **Generated `.art` is read-only.** Re-run the importer; if the output
   is wrong, the bug is in the importer (or the catalog schema), not in
   the emitted file.
-- The PSP lives in its OWN repo (now the `gataway_ws` consuming workspace,
+- The PSP lives in its OWN repo (now the gateway workspace, a consuming workspace,
   no longer vendored into the framework tree) — commit and push its regenerated
   `.art` independently of the framework.

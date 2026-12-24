@@ -1,0 +1,16 @@
+# HAND-OWNED. theia-tree: the files of the tree on a board and in an image being built.
+
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "theia-tree",
+    srcs = ["theia_tree.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    linkopts = ["-lpthread"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//platform/runtime:runtime",
+        "//platform/supervisor/impl:supervisor_engine",
+        "//platform/supervisor/lib:supervisor_lib",
+    ],
+)

@@ -8,7 +8,7 @@ How an FC's C++ is generated from its `.art` spec. Generator:
 
 ```sh
 PATH="$PWD/.venv/bin:$PATH" artheia gen-fc \
-    services/<fc>/system/<fc>/package.art \
+    system/services/<fc>/package.art \
     --out        services/<fc>/ \
     --proto-out  platform/proto/ \
     --ns         ara::<fc> \
@@ -17,8 +17,8 @@ PATH="$PWD/.venv/bin:$PATH" artheia gen-fc \
 
 | flag | meaning |
 | --- | --- |
-| `gen-fc` | FC mode (vs `psp`). |
-| `<art_file>` | the spec — `services/<fc>/system/<fc>/package.art` (loader merges the sibling `component.art`). |
+| `gen-fc` | per-composition / per-FC codegen: lib + impl + main (`gen-fc-lib` is the no-main variant). |
+| `<art_file>` | the spec — `system/services/<fc>/package.art` (loader merges the sibling `component.art`). |
 | `--out` | the impl tree root, `services/<fc>/`. |
 | `--proto-out` | where the `.proto` lands — `platform/proto/`. The committed `.proto` is the source; `.pb.*` are gitignored, genrule-derived. |
 | `--ns` | C++ namespace, e.g. `ara::log`. Defaults to the package FQN flattened with underscores. |
@@ -54,16 +54,16 @@ A single FC package may declare more than one node. gen-fc emits per-node
 `<Node>.hh`, `<Node>_netgraph.hh`, plus the **write-once** pair
 `impl/<Node>_handlers.cc` (handler bodies) and `impl/<Node>_state.hh` (the
 node's state struct), with shared `<fc>_codecs.hh` + `Log.hh`. So
-`services/log` (three nodes: `LogDaemon`, `TraceStreamPump`, `TraceCtl`)
-produces:
+`services/log` (three nodes: `LogDaemon`, `LogStreamPump`, `TraceStreamPump`)
+holds:
 
 ```
 lib/LogDaemon.hh        lib/LogDaemon_netgraph.hh
+lib/LogStreamPump.hh    lib/LogStreamPump_netgraph.hh
 lib/TraceStreamPump.hh  lib/TraceStreamPump_netgraph.hh
-lib/TraceCtl.hh         lib/TraceCtl_netgraph.hh
 lib/log_codecs.hh       lib/Log.hh
-impl/LogDaemon_handlers.cc   impl/TraceStreamPump_handlers.cc   impl/TraceCtl_handlers.cc
-impl/LogDaemon_state.hh      impl/TraceStreamPump_state.hh      impl/TraceCtl_state.hh
+impl/LogDaemon_handlers.cc   impl/LogStreamPump_handlers.cc   impl/TraceStreamPump_handlers.cc
+impl/LogDaemon_state.hh
 ```
 
 Regenerating one node never disturbs a sibling's hand-written handlers or
@@ -87,27 +87,29 @@ GenServer — choosing the `Daemon[.statem|.runnable].hh.j2` +
 
 ## The regen-stability guard
 
-`testing/rf_theia/scenarios/_selftest/fc_regen_stability/` enforces the
+`testing/scenarios/_selftest/fc_regen_stability/` enforces the
 contract: **committed `lib/`, `main/`, and `impl/BUILD.bazel` must equal
-gen-fc's output byte-for-byte.** Only `impl/<Node>_handlers.cc` is exempt
-(detected by its `HAND-OWNED` / `FIRST-TIME-ONLY SCAFFOLD` banner). The
-`FC_SPECS` table in `fc_regen_lib.py` maps each short → spec path → namespace:
+gen-fc's output byte-for-byte.** The files under `impl/` other than
+`BUILD.bazel` are not compared; a file in `lib/` or `main/` that carries a
+`HAND-OWNED` banner is skipped, and so is the `impl/BUILD.bazel` of an FC
+whose entry says `hand_owned_impl_build=True`. The
+`FC_SPECS` table in `fc_regen_lib.py` maps each short → spec path → namespace → `--out`:
 
 ```python
 FC_SPECS = [
-    ("sm",  "services/sm/system/sm/package.art",   "ara::sm"),
-    ("com", "services/com/system/com/package.art", "ara::com"),
-    ("per", "services/per/system/per/package.art", "ara::per"),
-    ("ucm", "services/ucm/system/ucm/package.art", "ara::ucm"),
-    ("log", "services/log/system/log/package.art", "ara::log"),
+    FcSpec("sm",  "system/services/sm/package.art",  "ara::sm",  "services/sm",
+           hand_owned_impl_build=True),
+    FcSpec("com", "system/services/com/package.art", "ara::com", "services/com"),
+    FcSpec("rds", "system/services/rds/package.art", "ara::rds", "services/rds"),
+    # ... one entry per FC that is checked
 ]
 ```
 
-Run it:
+Run it (from the repo root):
 
 ```sh
-cd testing && PATH="$PWD/.venv/bin:$PATH" \
-  python -m robot rf_theia/scenarios/_selftest/fc_regen_stability/fc_regen_stability.robot
+PATH="$PWD/.venv/bin:$PATH" \
+  python -m robot testing/scenarios/_selftest/fc_regen_stability/fc_regen_stability.robot
 ```
 
 If a test fails, the fix is **not** to commit a hand-edit to a generated
@@ -177,8 +179,8 @@ What lands where — the labels a consuming composition derives from
   dep is auto-correct).
 - `//src/impl:<X>_impl` + `//src/impl:<X>_state` — handler bodies + state structs.
   **Write-once**: the gen-fc family refuses to overwrite `src/impl/*` and its
-  `BUILD.bazel` without `--force` — so a custom algo target (e.g. v2v's
-  `v2v_algo`) or a `select()` survives regen. **`--force` CLOBBERS the write-once
+  `BUILD.bazel` without `--force` — so a custom algo target or a `select()`
+  survives regen. **`--force` CLOBBERS the write-once
   impl** — back it up first if you must refresh lib+proto that way; plain regen
   (no `--force`) skips impl.
 - `//proto/system/<X>:<X>_proto` — the package's own messages (a consuming SWP
@@ -186,8 +188,9 @@ What lands where — the labels a consuming composition derives from
 
 A `gen-fc` run on a `component.art` that `import`s the package then
 LINKS these prebuilt targets and does **not** regenerate the imported node
-(filtered in the per-node loop + `BUILD.lib/impl.j2`). Externally (package cloned
-into another workspace) the same node resolves as `//packages/<X>/src/lib:<X>_lib`.
+(filtered in the per-node loop + `BUILD.lib/impl.j2`). Externally (the package taken
+into another workspace as a bazel module of its own) the same node resolves
+module-qualified, as `@<X>//src/lib:<X>_lib`.
 
 Verify a fresh package end to end:
 

@@ -77,7 +77,8 @@ message SubscribeRequest {
 
 // Unary RPC carriers. Each wraps a supervisor-side request.
 message StartChildCall  { system_supervisor.ChildSpec     spec = 1; }
-message DeleteChildCall { string name = 1; }
+// The files of the tree's folder on one machine ("" = the local one).
+message FragmentsCall  { string machine = 1; }
 
 // (target_node, level) log-level set. Routed via the supervisor (#385):
 // tdb → com → supervisor → node. The supervisor stores the level
@@ -222,12 +223,16 @@ service SupervisorView {
     // Unary mutators — directly mirror OTP supervisor's child API.
     rpc StartChild     (StartChildCall)
         returns (system_supervisor.ControlReply);
-    rpc DeleteChild    (DeleteChildCall)
-        returns (system_supervisor.ControlReply);
     rpc RestartChild   (system_supervisor.ChildSelector)
         returns (system_supervisor.ControlReply);
     rpc TerminateChild (system_supervisor.ChildSelector)
         returns (system_supervisor.ControlReply);
+
+    // The tree's files (/usr/lib/theia/tree.d): read again, and listed.
+    rpc Reload         (FragmentsCall)
+        returns (system_supervisor.FragmentList);
+    rpc ListFragments  (FragmentsCall)
+        returns (system_supervisor.FragmentList);
 
     // Set a child's runtime log level (#385). Routes through the
     // supervisor (op_kind=11) which persists it across restart and
@@ -546,7 +551,7 @@ service NmView {
 // ---- Provisioning — rig enrollment over com (NOT SupervisorView) ----------
 //
 // The CENTRALIZED enrollment utility (colocated with Headscale in the cloud /
-// on dalek) calls this over com gRPC (:7700) to provision a rig's identity +
+// on its host) calls this over com gRPC (:7700) to provision a rig's identity +
 // PKI — the theia-native analog of mosaic's `cloud_provision` (which used nested
 // SSH; we use com). A separate service from SupervisorView because enrollment is
 // a distinct fleet-management concern with its own authz, not a debug/control op.

@@ -121,3 +121,6 @@ hook. Verify with `claude mcp list` (should show `work-with-me`).
 - If noisy files slip through, add them to `.gitignore`; the watcher reloads
   the rules immediately.
 - The server process exits cleanly when Claude Code shuts it down.
+- `statusline.sh` prints the watcher's state for Claude Code's `statusLine`
+  (`me:<files>/<cmds>`, `me:off`, a leading `*` when a focus is set); it reads
+  `.claude/work-with-me/state.json` and needs `jq`. The wiring is in the script's header.

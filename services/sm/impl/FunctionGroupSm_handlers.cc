@@ -70,12 +70,9 @@ void FunctionGroupSm::on_enter(FunctionGroupSmState new_s,
     // the lock + invokes outside it, so a slow subscriber can't stall the FSM.
     broadcast_broadcast_fg_state(d);
 
-    // NOTE: the SM→EM EXECUTE drive (stop/start the FG's sub-tree via the
-    // supervisor) now lives in FgGate — the MULTI-FG authority — which tracks a
-    // per-FG state map + drives each FG's sub-tree by msg.fg. This statem node is
-    // the MachineFG(0) REFERENCE FSM: it owns the canonical STATEM trace + the
-    // FgStateStream broadcast, but no longer drives EM itself (the gate does, so
-    // we don't double stop/start). See FgGate_handlers.cc fg_transition().
+    // The state is a record: nothing is stopped or started by it. This statem node
+    // is the MachineFG(0) reference with the STATEM trace and the FgStateStream
+    // broadcast; FgGate keeps the state of every group.
 }
 
 }  // namespace ara::sm

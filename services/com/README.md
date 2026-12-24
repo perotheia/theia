@@ -9,7 +9,7 @@ LogStream). The RPCs are defined in `proto/supervisor_bridge.proto`; the handler
 All three servers take their credentials from one helper, `impl/com_tls.hpp` (`make_server_creds`).
 On a deployed rig the launcher (`theia-run.sh`) exports `THEIA_COM_TLS_REQUIRED=1`: com serves mutual
 TLS against the fleet CA or does not start. A developer's `theia start` (no REQUIRED) keeps the opt-in
-behaviour. See `review/hardening/SPEC-COM-MTLS.md` for the full contract.
+behaviour.
 
 ## Per-RPC roles
 
@@ -45,7 +45,8 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 | NmView/WifiScan | rig |
 | SupervisorView/RestartChild | operator |
 | SupervisorView/TerminateChild | operator |
-| SupervisorView/DeleteChild | operator |
+| SupervisorView/Reload | operator |
+| SupervisorView/ListFragments | rig |
 | SupervisorView/ConfigureLogLevel | operator |
 | SupervisorView/ConfigureTrace | operator |
 | SupervisorView/GetTombstone | operator (crash memory, not for peers) |
@@ -67,7 +68,7 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 
 All names are `/services.com.<Service>/<Method>` on the wire. Who uses what: the ground station
 (gs-api, role `gs`, CN `fleet-gs`) calls ListMachines, PerView/GetSnapshot, the UcmView and VucmView
-RPCs, and is the only caller Provision admits; operators (supervisor-gui, rtdb, `tools/operator-cert.sh`, role `operator`) observe,
+RPCs, and is the only caller Provision admits; operators (supervisor-gui, rtdb, with a certificate from `tools/operator-cert.sh` of the `ground-station` repo, role `operator`) observe,
 manage the tree and configure trace and log levels.
 
 Adding an RPC to the proto means adding it to `kRpcTable`: `//services/com/test:com_roles_test` fails

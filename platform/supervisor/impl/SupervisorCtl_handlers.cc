@@ -584,61 +584,56 @@ ChildState SupervisorCtl::handle_call(
 ControlReply SupervisorCtl::handle_call(
         const StartChildRequest& req,
         SupervisorCtlState& /*s*/) {
-    const auto& spec = req.spec;
-    const std::string name   = s(spec.name);
-    const std::string parent = s(spec.parent_supervisor);
-    std::vector<std::string> cmd;
-    for (pb_size_t i = 0; i < spec.start_cmd_count; ++i) cmd.push_back(s(spec.start_cmd[i]));
-    std::vector<std::string> mods;
-    for (pb_size_t i = 0; i < spec.modules_count; ++i) mods.push_back(s(spec.modules[i]));
+    // Of the spec only the name counts: what a child runs is what this board's files say.
     using Op = ::supervisor::ExecCommand::Op;
+    const std::string name = s(req.spec.name);
     auto* eng = engine();
     uint32_t status = 4 /*invalid_request when no engine*/;
     if (eng) {
-        ::supervisor::ExecCommand c;
-        c.op        = Op::StartChild;
-        c.parent    = parent;
-        c.name      = name;
-        c.start_cmd = std::move(cmd);
-        c.modules   = std::move(mods);
-        for (pb_size_t i = 0; i < spec.env_count; ++i)
-            c.env[s(spec.env[i].name)] = s(spec.env[i].value);
-        for (pb_size_t i = 0; i < spec.nodes_count; ++i) {
-            const auto& n = spec.nodes[i];
-            ::supervisor::NodeInfo ni;
-            char type[16];
-            std::snprintf(type, sizeof(type), "0x%08X", n.tipc_type);
-            ni.name          = s(n.name);
-            ni.reporting     = !n.silent;
-            ni.tipc_type     = type;
-            ni.tipc_instance = std::to_string(n.tipc_instance);
-            c.nodes.push_back(std::move(ni));
-        }
-        c.restart   = static_cast<int>(spec.restart);
-        c.shutdown  = spec.shutdown;
-        c.type      = static_cast<int>(spec.type);
-        status = eng->call(std::move(c)).status;
-    }
-    ControlReply rep;
-    set_reply(rep, status, name);
-    return rep;
-}
-
-ControlReply SupervisorCtl::handle_call(
-        const DeleteChildRequest& req,
-        SupervisorCtlState& /*s*/) {
-    using Op = ::supervisor::ExecCommand::Op;
-    const std::string name = s(req.name);
-    auto* eng = engine();
-    uint32_t status = 4;
-    if (eng) {
-        auto c = exec_cmd(Op::DeleteChild);
+        auto c = exec_cmd(Op::StartChild);
         c.name = name;
         status = eng->call(std::move(c)).status;
     }
     ControlReply rep;
-    set_reply(rep, status, name);
+    set_reply(rep, status, name, status == 7 ? "not declared in this board's files: nothing was started" : "");
     return rep;
+}
+
+namespace {
+FragmentList fragment_list(::supervisor::ExecCommand::Op op) {
+    FragmentList out{};
+    auto* eng = engine();
+    if (!eng) {
+        out.status = 4;
+        std::snprintf(out.message, sizeof(out.message), "the supervisor is not up yet");
+        return out;
+    }
+    const auto rep = eng->call(exec_cmd(op));
+    out.status = rep.status;
+    std::snprintf(out.message, sizeof(out.message), "%s", rep.message.c_str());
+    for (const auto& r : rep.fragments) {
+        if (out.fragments_count >= sizeof(out.fragments) / sizeof(out.fragments[0])) {
+            std::snprintf(out.message, sizeof(out.message), "%zu files, only the first %u are listed",
+                          rep.fragments.size(), static_cast<unsigned>(out.fragments_count));
+            break;
+        }
+        auto& f = out.fragments[out.fragments_count++];
+        std::snprintf(f.file, sizeof(f.file), "%s", r.file.c_str());
+        std::snprintf(f.group, sizeof(f.group), "%s", r.group.c_str());
+        std::snprintf(f.version, sizeof(f.version), "%s", r.version.c_str());
+        std::snprintf(f.why, sizeof(f.why), "%s", r.why.c_str());
+        f.result = static_cast<system_supervisor_FragmentResult>(r.result);
+    }
+    return out;
+}
+}  // namespace
+
+FragmentList SupervisorCtl::handle_call(const ReloadRequest& /*req*/, SupervisorCtlState& /*s*/) {
+    return fragment_list(::supervisor::ExecCommand::Op::Reload);
+}
+
+FragmentList SupervisorCtl::handle_call(const ListFragmentsRequest& /*req*/, SupervisorCtlState& /*s*/) {
+    return fragment_list(::supervisor::ExecCommand::Op::ListFragments);
 }
 
 // RestartChild AND TerminateChild both take ChildSelector, so the runtime

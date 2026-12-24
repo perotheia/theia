@@ -1,6 +1,6 @@
 # The `manifest` / rig.py composition algebra
 
-How a deploy rig (`demo/manifest/<rig>/rig.py`) composes a `DeploymentLayer`.
+How a deploy rig (`manifest/<rig>/rig.py`) composes a `DeploymentLayer`.
 Source of truth: `artheia/artheia/manifest/algebra.py` (the monoid engine) +
 `artheia/artheia/manifest/deployment.py` (the four ARA axes). This is the
 deploy-side counterpart to [art-lang-grammar.md](art-lang-grammar.md): the
@@ -56,7 +56,6 @@ lower layer contributed (e.g. `BASE`), the overlay carries edits:
 - **`Remove(X)`** — drop the member matching `X`. For an `Identifiable`, match is
   by the IDENTITY field only — write `Remove(ProcessLayer(name="p1"))`; the other
   fields are ignored. (Else by `==`.)
-- Aliases: `Insert = Append`, `Delete = Remove`.
 - In one edit set, **all `Remove`s apply before `Append`s** → `{Remove(X),
   Append(X')}` is a deterministic REPLACE (drop old, add new), order-independent.
 
@@ -106,18 +105,21 @@ read what BASE contributed.)
 
 ## The rig shape
 
-A rig module exports three names `serialize-manifest` reads:
+A rig module exports three names `serialize-manifest` reads (the rig that
+`theia init --name <name>` scaffolds, `manifest/<name>/rig.py`, has this shape):
 
 ```python
-from manifest.assemble import BASE, BASE_SUPERVISORS, BASE_PROCESS_NODES, PROCESS_NAMES
+from manifest.<name>.manifest import DEPLOYMENT as BASE   # gen-manifest output
+from manifest.<name>.manifest import PROCESS_NODES        # per-process node metadata (prune to match RIG)
+from manifest.<name>.executor import SUPERVISORS          # the supervision-tree metadata
 
 RIG = BASE.combine(DeploymentLayer(...))   # the deployment (REQUIRED, via --attr)
-SUPERVISORS = BASE_SUPERVISORS             # the supervision-tree metadata
-PROCESS_NODES = BASE_PROCESS_NODES         # per-process node metadata (prune to match RIG)
 ```
 
-- `BASE` = the assembled services ⊕ apps deployment (open machines — no host
-  bound). A rig binds machines + processes and applies its deploy delta.
+- `BASE` = the generated deployment (open machines — no host bound); with
+  `--with-services` the scaffold combines the framework's services manifest
+  (`$THEIA_ROOT/manifest/services/manifest.py`) with the workspace's own.
+  A rig binds machines + processes and applies its deploy delta.
 - If a rig drops processes from `RIG`, prune `PROCESS_NODES` to match (a dict
   comprehension filtering the removed names) so the executor tree has no
   dangling children.
@@ -129,7 +131,8 @@ PROCESS_NODES = BASE_PROCESS_NODES         # per-process node metadata (prune to
 process→declared-machine, cpu-affinity core exists, service `provided_by`
 exists, app host + bundled processes resolve, `depends_on` resolves + acyclic,
 TIPC-endpoint uniqueness (ERROR on distinct providers sharing an address),
-empty-composition (WARNING). Fix errors in the rig, not by `--no-validate`.
+empty-composition (WARNING). Fix errors in the rig; `serialize-manifest` has no
+switch to skip the validation.
 
 ## A group that may fail alone: `on_limit`
 
@@ -154,6 +157,38 @@ them, each with a full budget. The default is `"escalate"`; the root cannot have
 A supervisor from before this ignores the word. A child that dies more slowly than the limit
 counts is restarted for ever, as in any group.
 
+## A group that comes with a package: the files of the tree
+
+A plugin does not change `executor.json`. Its package lays one file, `/usr/lib/theia/tree.d/NAME.json`,
+and tells the supervisor to look:
+
+```json
+{"name": "radio", "version": "1.2.0", "strategy": "one_for_one", "max_restarts": 3, "max_seconds": 5,
+ "children": [{"name": "radio_daemon", "type": "worker", "restart": "permanent", "shutdown": 1000,
+               "start_cmd": ["/usr/lib/plugins/radio/radio"],
+               "nodes": [{"name": "radio_plugin", "tipc_type": "0x80010100", "tipc_instance": "0"}]}]}
+```
+
+```sh
+theia-tree reload --check radio   # 0: its children run for 10 s without a restart; 1: why not
+theia-tree list                   # every file, its version, and why one is refused
+```
+
+- One file is one group, called like the file, of workers only. `version` is for people (`tdb ps` shows it).
+  The other words are those of `executor.json`. `on_limit` is `stop_group`: a plugin takes nobody with it.
+- The groups start after the base tree, in the order of the file names. A supervisor that starts anew reads
+  the same folder, so it has the same tree.
+- `reload`: a new file starts its group, a changed one is stopped and started anew, one that is gone is
+  stopped and out of the tree. A file with the same content is not touched, and what is held stays held.
+- Refused, with the reason in the log, in `theia-tree list` and in `tdb ps`: a name or a TIPC address that the
+  base tree or an earlier file has; a group in the group; a child `X` beside a group `X_sup`; a program that is
+  not an absolute path, that is missing, or under `/opt/theia`; a `shutdown` over 30 s. A refused file does
+  not keep its former group: that is stopped. The other files are taken.
+- Only root may be able to write the folder, the file, the program and the folders above them. `THEIA_TREE_DIR`
+  names another folder for a test; there they may be the supervisor's own user's too, and the log says so.
+- A changed `executor.json` is not taken by a reload, which then refuses as a whole: restart the supervisor.
+- When an image is built: `theia-tree check EXECUTOR_JSON /usr/lib/theia/tree.d ROOTFS`.
+
 ## How much memory a child may use: `memory_max_bytes`
 
 ```python
@@ -172,4 +207,22 @@ The supervisor needs a control group it may divide: `Delegate=yes` in the `[Serv
 unit, cgroup v2 with the memory controller, and no other program in that unit. With the first such child
 it moves itself and its children into `<its group>/supervisor`. Where that is not possible the child runs
 all the same, and at each start the log says `runs WITHOUT its memory_max_bytes` and why. A supervisor from
-before this ignores the word. A child added with `StartChild` has no such limit.
+before this ignores the word.
+
+## A process for tests only, and its own ports: `test_only`, `ports`
+
+```python
+RIG_VIZ = RIG.combine(DeploymentLayer(execution=ExecutionLayer(processes={
+    Append(ProcessLayer(name="viz", ..., machine=Explicit("central"),
+                        test_only=Explicit(True),             # production builds refuse it
+                        ports=Explicit((("tcp", 8090),)))),   # its own inbound port
+})))
+```
+
+Put such a process on a layer of its own beside `RIG`, never on the base rig, and name the layer when
+you serialize: `theia manifest <target> --attr RIG_VIZ`. `theia install` stages a `test_only` process;
+`theia dist` and `theia release-swp` refuse a manifest that holds one.
+
+`ports` are the process's own inbound ports, `("tcp"|"udp", 1..65535)` pairs; `validate()` reports any
+other value. From them `theia install` writes `config/fw.d/<process>.nft`, one `accept` rule a port, and
+the fw FC merges the files of `config/fw.d/` into its ruleset.

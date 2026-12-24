@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live smoke: a child added to a running supervisor (StartChild), held, crashed, deleted.
+"""Live smoke: StartChild starts what the manifest declares and nothing else; held, crashed.
 
   test_runtime_child.py <supervisor binary>
 
@@ -37,7 +37,16 @@ def main(binary):
     d = tempfile.mkdtemp()
     steady = {"name": "steady", "type": "worker", "restart": "permanent", "shutdown": 1000,
               "start_cmd": ["/bin/sleep", "1000"]}
-    tree = sup("root", sup("services_sup", steady), sup("app_sup"))
+    def late(name, *cmd, restart="permanent", shutdown=1000):
+        return {"name": name, "type": "worker", "restart": restart, "shutdown": shutdown,
+                "run_on_start": False, "start_cmd": list(cmd)}
+    tree = sup("root", sup("services_sup", steady), sup("app_sup",
+        late("declared", "/bin/sleep", "1000"),
+        late("once", "/bin/sleep", "1000", restart="temporary"),
+        # It ignores SIGTERM, so its own shutdown time decides.
+        late("stubborn", "/bin/sh", "-c", "trap '' TERM; while :; do sleep 0.1; done", shutdown=300),
+        late("looper", "/bin/sh", "-c", "sleep 0.1; exit 1")))
+    marker = Path(d, "ran")
     Path(d, "executor.json").write_text(json.dumps({**tree, "machine": "m"}))
     log = open(Path(d, "log"), "w")
     proc = subprocess.Popen([binary], stdout=log, stderr=log, env={
@@ -49,48 +58,52 @@ def main(binary):
     def call(op, **kw):
         return int(c.probe.call(c._target, op, timeout=5.0, **kw).get("status") or 0)
 
-    def start(name, *cmd, restart=0, shutdown=0):
-        return call("StartChild", spec=dict(name=name, parent_supervisor="app_sup", type=0,
-                                            start_cmd=list(cmd), restart=restart, shutdown=shutdown))
+    def start(name, *cmd):
+        return call("StartChild", spec=dict(name=name, parent_supervisor="app_sup", type=0, start_cmd=list(cmd)))
 
     def pid(name):
         rows = [r for r in c.get_tree()["children"] if r.name == name]
         return rows[0].pid if rows else None
 
     def crash(name):
-        os.kill(pid(name), signal.SIGKILL)
-        time.sleep(0.7)
+        old = pid(name)
+        os.kill(old, signal.SIGKILL)
+        end = time.monotonic() + 3      # a busy machine needs more than one turn of the loop
+        while time.monotonic() < end and pid(name) in (old, 0, -1):
+            time.sleep(0.2)
 
     try:
         p0 = pid("steady")
-        check(start("added", "/bin/sleep", "1000") == 0 and pid("added") > 0, "StartChild adds and starts a child")
-        check(start("added", "/bin/sleep", "1000") == 5, "a second child of that name is refused")
-        p = pid("added")
-        crash("added")
-        check(pid("added") not in (p, 0, -1), "permanent: restarted after a crash")
+        check(start("stranger", "/bin/sh", "-c", f"touch {marker}; sleep 1000") == 7, "a child that is not declared is refused")
+        check(pid("stranger") is None, "it is not in the tree")
+        check(pid("declared") <= 0, "run_on_start=false: declared, not started at boot")
+        check(start("declared", "/bin/sh", "-c", f"touch {marker}; sleep 1000") == 0 and pid("declared") > 0,
+              "StartChild starts a declared child")
+        check(Path(f"/proc/{pid('declared')}/cmdline").read_bytes().split(b"\0")[0] == b"/bin/sleep",
+              "it runs its own command, not the message's")
+        time.sleep(0.5)
+        check(not marker.exists(), "no command of a message has run")
+        check(start("declared") == 5, "one that runs is not started again")
+        p = pid("declared")
+        crash("declared")
+        check(pid("declared") not in (p, 0, -1), "permanent: restarted after a crash")
 
         for op in ("RestartChild", "StartChild"):
-            call("TerminateChild", name="added", no_restart=True)
+            call("TerminateChild", name="declared", no_restart=True)
             time.sleep(0.3)
-            check(pid("added") <= 0, "TerminateChild(no_restart) holds it down")
-            check((call(op, name="added", no_restart=False) if op == "RestartChild"
-                   else start("added", "/bin/sleep", "1000")) == 0, op + " starts the held child")
-            p = pid("added")
-            crash("added")
-            check(pid("added") not in (p, 0, -1), op + " cleared the hold: restarted after a crash")
+            check(pid("declared") <= 0, "TerminateChild(no_restart) holds it down")
+            check((call(op, name="declared", no_restart=False) if op == "RestartChild"
+                   else start("declared")) == 0, op + " starts the held child")
+            p = pid("declared")
+            crash("declared")
+            check(pid("declared") not in (p, 0, -1), op + " cleared the hold: restarted after a crash")
             time.sleep(5)    # an empty restart window for the next round
 
-        check(call("DeleteChild", name="added") == 4, "a running child cannot be deleted")
-        call("TerminateChild", name="added", no_restart=True)
-        time.sleep(0.3)
-        check(call("DeleteChild", name="added") == 0 and pid("added") is None, "a stopped child is deleted")
-
-        check(start("once", "/bin/sleep", "1000", restart=2) == 0, "a temporary child starts")
+        check(start("once") == 0, "a temporary child starts")
         crash("once")
         check(pid("once") <= 0, "temporary: stays down after a crash, still listed")
 
-        # It ignores SIGTERM, so its own shutdown time decides.
-        start("stubborn", "/bin/sh", "-c", "trap '' TERM; while :; do sleep 0.1; done", shutdown=300)
+        start("stubborn")
         time.sleep(0.3)
         t = time.monotonic()
         call("TerminateChild", name="stubborn", no_restart=True)
@@ -98,7 +111,7 @@ def main(binary):
         check(dt < 1.5, "the given shutdown time (0.3 s) is used: stopped in %.1f s" % dt)
         check(pid("steady") == p0 and proc.poll() is None, "the other children were not touched")
 
-        start("looper", "/bin/sh", "-c", "sleep 0.1; exit 1")
+        start("looper")
         try:
             rc = proc.wait(10)
         except subprocess.TimeoutExpired:

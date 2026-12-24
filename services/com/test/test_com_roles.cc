@@ -280,12 +280,13 @@ int main() {
         const char* observe[] = {
             "/services.com.SupervisorView/Subscribe", "/services.com.SupervisorView/ListMachines",
             "/services.com.SupervisorView/GetSystemInfo", "/services.com.SupervisorView/GetTraceConfig",
-            "/services.com.SupervisorView/GetLogLevelConfig", "/services.com.TraceStream/Subscribe",
+            "/services.com.SupervisorView/GetLogLevelConfig", "/services.com.SupervisorView/ListFragments",
+            "/services.com.TraceStream/Subscribe",
             "/services.com.LogStream/Subscribe", "/services.com.PerView/ListSchemas",
             "/services.com.NmView/GetStatus", "/services.com.NmView/WifiScan"};
         const char* control[] = {
             "/services.com.SupervisorView/RestartChild", "/services.com.SupervisorView/TerminateChild",
-            "/services.com.SupervisorView/DeleteChild", "/services.com.SupervisorView/ConfigureLogLevel",
+            "/services.com.SupervisorView/Reload", "/services.com.SupervisorView/ConfigureLogLevel",
             "/services.com.SupervisorView/ConfigureTrace", "/services.com.SupervisorView/GetTombstone",
             "/services.com.UcmView/GetProgress", "/services.com.VucmView/GetCampaignStatus",
             "/services.com.PerView/GetSnapshot", "/services.com.Provisioning/GetProvisionStatus"};

@@ -2,8 +2,7 @@
 
 How a node's **runtime config** evolves across versions, and the tooling that
 records, tests, and ships a migration. Read this when you change a `config
-<Msg>` shape, or write/extend a `transform.json`. The full design rationale is
-in [docs/artheia/transform.md](../../../artheia/transform.md).
+<Msg>` shape, or write/extend a `transform.json`.
 
 ## The model in one paragraph
 
@@ -89,8 +88,9 @@ does NOT trigger a migration). Three consumers read the one declaration:
   when undeclared.
 - **gen-config-defaults** emits a per-node first-boot seed:
   `artheia gen-config-defaults <component.art> --out config_defaults.json` →
-  `{prototype: {config_type, digest, values}}`. A seeder (`migration/seed.py
-  defaults --defaults config_defaults.json`) PutConfigs the declared values for
+  `{prototype: {config_type, digest, values}}`. A seeder (`tools/migrate/seed.py
+  defaults --defaults config_defaults.json --schema schema.json`, which
+  `theia start` runs) PutConfigs the declared values for
   any node with NO stored value — so a fresh node boots at its declared
   defaults instead of proto3 zeros. Nodes with an existing value are untouched
   (idempotent); fields without a declared default stay zero (opt-in).
@@ -177,8 +177,9 @@ A migration is keyed by **config_type**, and each node binds its own
 its generated plugin) covers exactly one config_type; `MigrateBulk` is invoked
 per config_type. There is no cross-node merge — per is strictly 1:1 per node, so
 "fold p1/p2/p3 fields into p4" is modeled as a *within-p4* schema bump (p4's own
-v1→v2 that ADDs those fields), not a 3→1 consolidation. The demo proves three
-distinct per-node migrations side by side:
+v1→v2 that ADDs those fields), not a 3→1 consolidation. Three
+distinct per-node migrations side by side, on the configs of the CI demo seed
+(`ci/demo/system-apps/package.art`):
 
 | node | config | rule kind |
 | --- | --- | --- |
@@ -197,18 +198,18 @@ The whole loop, proven against a live etcd-backed per (artefacts under
 ```sh
 # 1. clean etcd + schema of the v1 shapes
 ETCDCTL_API=3 etcdctl --endpoints=127.0.0.1:2379 del --prefix /theia/config/
-artheia gen-schema apps/system/apps/component.art --out migration/schema_v1.json
-theia install central && theia start central        # ← theia start/stop run install/
+artheia gen-schema system/apps/component.art --out migration/schema_v1.json
+theia install <target> && theia start -d central    # ← theia start/stop run install/
 
-# 2. seed v1 values (PutConfig), change some, snapshot
-python migration/seed.py seed --schema migration/schema_v1.json
+# 2. v1 values: `theia start` seeds the declared defaults (tools/migrate/seed.py
+#    defaults); snapshot them
 tdb get-snapshot snap_v1 --schema migration/schema_v1.json
 theia stop central
 
 # 3. evolve the .art (+ apps.options for new string fields), regen the FC,
 #    gen-schema of the v2 shapes, author migration/<node>_v1_to_v2.json
-artheia gen-schema apps/system/apps/component.art --out migration/schema_v2.json
-theia start central
+artheia gen-schema system/apps/component.art --out migration/schema_v2.json
+theia start -d central
 
 # 4. OFFLINE preview (design bench)
 tdb get-snapshot snap_v1b --schema migration/schema_v1.json
@@ -226,40 +227,37 @@ bazel build //migration:libper_migrate_<node>.so
 ```
 
 `theia start [machine]` / `theia stop [machine]` run the staged supervisor from
-`install/<machine>/` (detached + pidfile); they replace the hand-typed
+`install/<machine>/` (in the foreground, `-d` detaches; a pidfile either way); they replace the hand-typed
 `THEIA_SUPERVISOR_MANIFEST=… ./supervisor`.
 
-## RF wrapper — parametrized migration tests
+## RF suite — the live migration test
 
-`testing/rf_theia/scenarios/services/per_migration/` wraps the whole flow in a
-Robot Framework module, parametrized by node:
+`testing/scenarios/services/config_migration/` holds the Robot Framework suite:
 
-- `per_migration_lib.py` — a `MigrationCase` per node (`node`, `config_type`,
-  `from`/`to` digest, `rules`, `seed`, `expect`) in the `CASES` list. Add a node
-  there and both its per-node test and the sweep pick it up.
-- Keywords: `Migrate Offline` (runs the real `migrate.py`), `Assert Migrated
-  Value`, `Assert Nanopb Roundtrip` (decodes v1 bytes with the v2 struct — the
-  plugin's `pb_decode` half, hermetic), `Assert Digest Bumped`, and
-  `Migrate Online And Compare` (live: seed → build+load plugin → `MigrateBulk` →
-  assert online == offline; retries the per-restart TIPC race).
-- `per_migration.robot` — one test per node, tagged `hermetic` (no stack) or
-  `live` (needs `theia start` + etcd).
+- `config_migration.robot` — two tests, both tagged `live` (they need a running
+  stack whose `per` is backed by etcd, a seeded v1 config and a built plugin):
+  `theia-migrate forward` must flip the stored `CounterConfig` from the v1 to the
+  v2 shape digest, and `theia-migrate rollback` must restore v1.
+- `config_migration_lib.py` — the keywords `Migrate Forward`, `Migrate Rollback`,
+  `Config Digest Should Be V1` / `V2`, `Config Should Contain`. Its inputs are
+  environment variables: `CM_MIGRATION_DIR` (the dir with `migration.json` and the
+  plugin `.so`), `CM_V1_DIGEST` / `CM_V2_DIGEST`, `CM_CONFIG_KEY`,
+  `CM_ETCD_CONTAINER`, `THEIA_MIGRATE`.
 
 ```sh
-cd testing
-PYTHONPATH=. ../.venv/bin/robot --include hermetic rf_theia/scenarios/services/per_migration/
-PYTHONPATH=. ../.venv/bin/robot --include live    rf_theia/scenarios/services/per_migration/
+robot testing/scenarios/services/config_migration/
 ```
 
 ## Gotchas (battle-tested in the e2e run)
 
 - **The plugin `.so` MUST be self-contained.** per dlopens with `RTLD_NOW` and
   exports neither nanopb nor the proto descriptors, so the plugin needs them IN
-  it: compile `demo.pb.c` straight in as a `src` (the macro adds the pinned nanopb),
+  it: compile the package's `.pb.c` straight in as a `src` (the macro adds the pinned nanopb),
   and depend on the proto only via a
   **header-only** target (a compiled proto cc_library adds a `DT_NEEDED` on a
   shared lib that isn't on per's dlopen path → `dlopen failed`). See
-  `migration/plugin.bzl` for the macro.
+  `rules/migration.bzl` for the macro (`migration_plugin`, loaded as
+  `@pero_theia//rules:migration.bzl`).
 - **`dlerror()` clears on read** — read it ONCE. The loader used to read it
   twice in `x ? x : "unknown"`; the second call returned null and
   `std::string + null` segfaulted per. (Fixed in `migration_plugin.cc`.)
@@ -268,8 +266,7 @@ PYTHONPATH=. ../.venv/bin/robot --include live    rf_theia/scenarios/services/pe
   can't decode). Add `<pkg>.<Msg>.<field> max_size:N` to the FC's `.options`.
 - **Repeated `MigrateBulk` across probe sessions can hit the TIPC stale-binding
   race** (per crashes/restarts, a fresh probe load-balances onto a dead port).
-  It's a runtime hazard, not a migration bug — the RF live keyword retries on a
-  fresh probe ([[project-probe-connect-stale-bindings]]).
+  It's a runtime hazard, not a migration bug — retry on a fresh probe.
 
 ## Operations cheat sheet
 
@@ -281,11 +278,10 @@ forces in-memory (tests).
 
 ## See also
 
-- Design + decisions: [docs/artheia/transform.md](../../../artheia/transform.md)
 - Generators: `artheia/artheia/generators/{config_schema,migration_diff,transform_codegen}.py`
 - Reference applier: `tools/migrate/migrate.py`
 - per internals: `services/per/impl/` (etcd_store, migration_registry,
   migration_plugin, schema_registry, snapshot_ops)
-- Worked example + artefacts: `migration/` (schemas, per-node transforms +
-  plugins, `seed.py`, `plugin.bzl` macro, `README.md`)
-- RF suite: `testing/rf_theia/scenarios/services/per_migration/`
+- Example plugin: `services/per/migrations/` (`example/v1_to_v2.cc`); the Bazel
+  macro: `rules/migration.bzl`; the first-boot seeder: `tools/migrate/seed.py`
+- RF suite: `testing/scenarios/services/config_migration/`

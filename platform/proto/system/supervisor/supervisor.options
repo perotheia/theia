@@ -43,7 +43,12 @@ system_supervisor.ChildSpec.nodes   max_count:8
 system_supervisor.ChildEnv.name   max_size:64
 system_supervisor.ChildEnv.value   max_size:256
 system_supervisor.ChildNode.name   max_size:64
-system_supervisor.DeleteChildRequest.name   max_size:64
+system_supervisor.FragmentState.file   max_size:64
+system_supervisor.FragmentState.group   max_size:64
+system_supervisor.FragmentState.version   max_size:64
+system_supervisor.FragmentState.why   max_size:200
+system_supervisor.FragmentList.message   max_size:200
+system_supervisor.FragmentList.fragments   max_count:64
 system_supervisor.TraceConfig.target_node   max_size:64
 system_supervisor.TraceConfig.instances   max_count:32
 system_supervisor.TraceConfigList.configs   max_count:64

@@ -152,7 +152,7 @@ void NmDaemon::on_enter(NmDaemonState new_s,
         if (now_op != was_op) {   // edge only
             FcHealthReport hr = system_services_phm_FcHealthReport_init_zero;
             std::snprintf(hr.entity, sizeof(hr.entity), "%s", NmDaemon::kNodeName);
-            hr.fg    = 2;          // FG_NETWORK (sm sm_sup_link FgId)
+            hr.fg    = 2;          // FG_NETWORK (sm FgGate)
             hr.ts_ns = d.ts_ns;
             if (now_op) {
                 hr.level = system_services_phm_HealthLevel_HealthLevel_OK;

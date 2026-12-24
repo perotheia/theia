@@ -24,7 +24,8 @@ cc_test(
 )
 
 # The RDS path's own latency (Loan -> Take) for N streams written at once and polled
-# by one reader in another process; needs the host RouDi. docs/HOST-PASCAL.md.
+# by one reader in another process; needs a running RouDi
+# (deploy/iceoryx/).
 cc_binary(
     name = "rds_latency_bench",
     srcs = ["rds_latency_bench.cc"],

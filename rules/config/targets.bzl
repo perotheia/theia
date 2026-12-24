@@ -61,7 +61,7 @@ TARGETS = {
     # x86_64 fleet board on Ubuntu 22.04 jammy (glibc 2.35). Its OWN ABI, distinct
     # from noble (2.39) — a jammy binary links jammy's libs, NOT interchangeable.
     # Like noble, x86 NATIVE (cfg=host, no sysroot): built on a jammy box (the
-    # composer rig image + boxter are both jammy). The LSB codename in abi_key is
+    # composer rig image is jammy). The LSB codename in abi_key is
     # what the GS runtime-plane key + Distribution label match (targets.bzl ==
     # ground-station _rig_abi: "jammy" for 22.04). Without this entry a jammy
     # native build ships under the bare "amd64" key, which the GS never infers.

@@ -19,7 +19,7 @@
 #   docker compose -f deploy/docker-compose.yml build
 #   docker compose -f deploy/docker-compose.yml up -d
 #   # then, from the Ground Station UI:
-#   #   Connect a new device → SSH-probe central @ <dalek-ip>:2201 / compute :2202
+#   #   Connect a new device → SSH-probe central @ <host-ip>:2201 / compute :2202
 #   #   (colony-api's pubkey is already in the rig's authorized_keys)
 #   #   provision (runtime, from S3) → deploy a Distribution (app, via Mender)
 #
@@ -82,6 +82,7 @@ services:
       - central-mender:/var/lib/mender
     environment:
       - TZ=UTC
+      - MENDER_SERVER_IP=${MENDER_SERVER_IP:-}
     restart: unless-stopped
 
   # compute — a second bare rig (:2202). The compute board: runs the app's
@@ -105,6 +106,7 @@ services:
       - compute-mender:/var/lib/mender   # persist the Mender key + token (see central)
     environment:
       - TZ=UTC
+      - MENDER_SERVER_IP=${MENDER_SERVER_IP:-}
     restart: unless-stopped
 
   frontal:
@@ -125,6 +127,7 @@ services:
       - frontal-mender:/var/lib/mender
     environment:
       - TZ=UTC
+      - MENDER_SERVER_IP=${MENDER_SERVER_IP:-}
     restart: unless-stopped
 
 

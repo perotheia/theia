@@ -168,6 +168,10 @@ class SupervisorClient:
         return self.probe.call(self._target, "TerminateChild", timeout=timeout,
                                name=name, no_restart=True)
 
+    # The files of the tree (/usr/lib/theia/tree.d), as the supervisor has them.
+    def list_fragments(self, timeout: float = 2.0, machine: str = "") -> dict[str, Any]:
+        return self.probe.call(self._target, "ListFragments", timeout=timeout)
+
     # ---- firehose (SupervisorEventIf: NodeEdge / NodeState / snap_*) -------
     def on_edge(self, handler) -> None:
         self.probe.on_cast("NodeEdge", handler)

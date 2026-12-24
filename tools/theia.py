@@ -40,7 +40,7 @@ from pathlib import Path
 THEIA_ROOT = Path(os.environ.get("THEIA_ROOT") or Path(__file__).resolve().parent.parent)
 
 # WORKSPACE — the directory the user RAN `theia` from. For a consuming workspace
-# (gataway_ws, test_ws) that's the workspace itself; the rig, dist/manifest, and
+# (an integration workspace) that's the workspace itself; the rig, dist/manifest, and
 # install/ live HERE, not in the framework. THEIA_INVOCATION_CWD is set by main()
 # before it chdir's; falls back to THEIA_ROOT when run inside the framework repo.
 # The consuming workspace root. $THEIA_WORKSPACE (set authoritatively by the
@@ -783,7 +783,7 @@ def _seed_defaults(per_instance: "int | None" = None) -> None:
                       file=sys.stderr)
                 return
         print("theia: config-defaults seed did not land within ~20s "
-              "(per slow to start?) — non-fatal; run `tools/migrate/seed.py "
+              "(per slow to start, or etcd away?) — non-fatal; run `tools/migrate/seed.py "
               "defaults` manually.", file=sys.stderr)
     except Exception as e:  # noqa: BLE001 — best-effort, never fail the start
         print(f"theia: config-defaults seed errored ({e}) — non-fatal.",
@@ -1711,7 +1711,7 @@ _TARGETS = {
     "noble":  {"cfg": "host",   "cpu": "x86_64",  "abi_key": "noble-amd64",
                "deb_arch": "amd64", "libc_min": "2.39"},
     # x86_64 board on Ubuntu 22.04 jammy (glibc 2.35) — native, no sysroot; its
-    # OWN ABI distinct from noble. The composer rig image (+ boxter) are jammy;
+    # OWN ABI distinct from noble. The composer rig image is jammy;
     # the GS infers "jammy-amd64" for a 22.04 board, so the runtime plane key
     # must carry that codename, not the bare "amd64". Lockstep w/ targets.bzl.
     "jammy":  {"cfg": "host",   "cpu": "x86_64",  "abi_key": "jammy-amd64",
@@ -3396,7 +3396,7 @@ def cmd_release_swp(args: list[str]) -> int:
         --machine M      the manifest machine whose SWP slice to pack (default:
                          the app's host_machine from application.json)
         --s3 URL         publish to the package plane on this MinIO/S3 (e.g.
-                         http://10.0.0.99:9000); omit to only build the .mender
+                         http://192.0.2.10:9000); omit to only build the .mender
         --mender-only    just write dist/apps/<app>/<app>-<V>.mender (no S3 push)
         --deb            build a HOST-LOCAL RELEASE deb instead of the .mender:
                          theia-swp-<app>_<V>_<arch>.deb unpacks (dpkg -i) to
@@ -3946,9 +3946,14 @@ def cmd_release_swp(args: list[str]) -> int:
         # authenticated channel (no separate provisioning, no Mender-config change).
         # NON-SECRET only: the MinIO key/secret stay the plane default on the device
         # (MINIO_USER/PASSWORD), never travel in the artifact.
+        _models_ep = s3_url or os.environ.get("THEIA_S3")
+        if not _models_ep:
+            print("theia release-swp: this SWP has model: resources, and the device "
+                  "must be told where to fetch them: pass --s3 URL or set $THEIA_S3 "
+                  "(an address the DEVICE reaches).", file=sys.stderr)
+            return 1
         _models_s3 = {
-            "endpoint": s3_url or os.environ.get("THEIA_S3",
-                                                 "http://10.0.0.99:9000"),
+            "endpoint": _models_ep,
             "bucket": os.environ.get("THEIA_MODELS_BUCKET", "theia-models"),
             "fleet": fleet,
         }
@@ -4357,7 +4362,7 @@ def _swp_proc_prefixes(executor: dict, procs: list[str]) -> dict:
 
 
 # The mender-artifact CLI (the build host's .mender packer). Prefer the
-# OpenSSL-1.1-shim wrapper (taycann runs OpenSSL 3; mender-artifact links 1.1)
+# OpenSSL-1.1-shim wrapper (a host with OpenSSL 3; mender-artifact links 1.1)
 # if present, else the bare binary.
 def _mender_artifact_bin() -> "str | None":
     for cand in ("mender-artifact-wrap", "mender-artifact"):
@@ -4445,7 +4450,7 @@ def cmd_cert(args: list[str]) -> int:
                   or "theia-runtime")
         if not s3_url:
             print("theia cert: no --s3 URL (or $THEIA_S3_URL) — where should the "
-                  "verify key go? (e.g. --s3 http://10.0.0.99:9000)",
+                  "verify key go? (e.g. --s3 http://192.0.2.10:9000)",
                   file=sys.stderr)
             return 1
         if not shutil.which("aws"):
@@ -5023,7 +5028,7 @@ def cmd_init(args: list[str]) -> int:
     sourcing the framework — `source ../theia/env.sh` for a source checkout, or
     `source /opt/theia/setup.sh` for the installed deb:
 
-        cd ~/repo/launch-box/gataway_ws
+        cd ~/my_ws
         source ../theia/env.sh             # exports THEIA_ROOT (source checkout)
         theia init [--name <ws>]           # bare workspace (supervisor + your apps)
         theia init --with-services         # + the ARA services (com/log/per/sm/ucm/shwa)
@@ -5242,7 +5247,7 @@ def cmd_init(args: list[str]) -> int:
                                    .replace("@THEIA_ROOT@", str(theia_root)))
 
     # ── Bazel module: the workspace builds its OWN app C++ against the sibling
-    # Theia (the gataway_ws pattern). Its own MODULE.bazel consumes pero_theia
+    # Theia (the consuming-workspace pattern). Its own MODULE.bazel consumes pero_theia
     # via local_path_override; gen-fc emits the framework labels already
     # qualified as @pero_theia//platform/... (it detects the consuming-workspace
     # layout), so they resolve directly against the sibling module — NO per-
@@ -6312,7 +6317,7 @@ only inside the deb.)
 _INIT_MODULE_BAZEL = '''\
 # @MODNAME@ — a Theia consuming workspace's Bazel module. Builds this workspace's
 # OWN app C++ (apps/<App>/...) against the sibling Theia source tree, consumed as
-# the `pero_theia` module via local_path_override (the gataway_ws pattern). The
+# the `pero_theia` module via local_path_override (the consuming-workspace pattern). The
 # gen-fc BUILD files reference //platform/runtime, //proto,
 # //platform/supervisor/tombstone — resolved by the alias shims under platform/
 # that forward to @pero_theia//... (the app's OWN proto under proto/system/apps
@@ -6723,8 +6728,8 @@ robot test/@NAME@.robot
 
 ## Consuming this package from another workspace
 
-Clone this repo next to your workspace and depend on its bazel module; the
-package resolves as `//packages/@NAME@/src/lib:@NAME@_lib`. In your app's
+Clone this repo next to your workspace and depend on its bazel module; its
+library is `@@NAME@//src/lib:@NAME@_lib`. In your app's
 `.art`:  `import system.@NAME@.*`  then prototype `@CLS@Ctrl` in a composition —
 gen-fc links the prebuilt lib, it is never regenerated in your tree.
 '''
@@ -7134,27 +7139,28 @@ impl/@CLS@Ctrl_handlers.cc (your bodies).
 # deploy — colony (the runtime .debs over SSH) + Mender (the app SWP) — and owns
 # the stateful rollout entity; theia just wraps the HTTP.
 #
-#   base URL : $THEIA_GS_URL         (default http://10.0.0.99:8090)
-#   api key  : $THEIA_GS_KEY         (mutating routes need it; see gs-api
-#                                     GS_API_KEY. Read routes are open.)
+#   base URL : $THEIA_GS_URL         (default http://localhost:8088)
+#   api key  : $THEIA_GS_KEY         (gs-api's GS_API_KEY, sent as X-GS-Key; not
+#                                     needed through gs-web, the page's port)
 import json as _json_gs   # noqa: E402  (local alias; json is imported per-fn elsewhere)
 import urllib.request as _url_gs
 import urllib.error as _urlerr_gs
 
-_GS_URL = os.environ.get("THEIA_GS_URL", "http://10.0.0.99:8090").rstrip("/")
+_GS_URL = os.environ.get("THEIA_GS_URL", "http://localhost:8088").rstrip("/")
 _GS_KEY = os.environ.get("THEIA_GS_KEY", "")
 
 
 def _gs(method: str, path: str, body: dict | None = None, *, timeout: float = 120.0):
     """Call the Ground Station API. Returns (status_code, parsed_json_or_text).
-    Mutating routes (POST/DELETE) send X-API-Key from $THEIA_GS_KEY."""
+    Every call sends X-GS-Key from $THEIA_GS_KEY (gs-api asks for it on every
+    /api route except /api/health; gs-web, the page's port, adds its own)."""
     url = f"{_GS_URL}{path}"
     data = _json_gs.dumps(body).encode() if body is not None else None
     req = _url_gs.Request(url, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
     if _GS_KEY:
-        req.add_header("X-API-Key", _GS_KEY)
+        req.add_header("X-GS-Key", _GS_KEY)
     try:
         with _url_gs.urlopen(req, timeout=timeout) as r:
             raw = r.read().decode(errors="replace")
@@ -7170,7 +7176,7 @@ def _gs(method: str, path: str, body: dict | None = None, *, timeout: float = 12
 
 
 def _gs_device_id(name_or_id: str) -> "str | None":
-    """Resolve a device NAME (exo/taycann) → its GS device id (UUID). A value
+    """Resolve a device NAME (rig-a) → its GS device id (UUID). A value
     that is already an id (contains a '-' and matches a known id) passes through.
     Returns None if no device matches."""
     code, devs = _gs("GET", "/api/devices")
@@ -7204,7 +7210,7 @@ def cmd_provision(args: list[str]) -> int:
       theia provision status [rig]     the colony (base-plane) rows only
       theia provision --list           the published runtime builds (S3)
 
-    <rig> is a device NAME (exo / taycann) or its GS id. The colony backend
+    <rig> is a device NAME (rig-a) or its GS id. The colony backend
     resolves its SSH host from the fleet registry; pass --host for a
     registry-free rig (a raw IP/hostname colony SSHes to directly).
 
@@ -7215,7 +7221,7 @@ def cmd_provision(args: list[str]) -> int:
       --watch       poll the colony action to a terminal state and print it.
       --list        list the published runtime builds (S3) and exit.
 
-    Env: $THEIA_GS_URL (default http://10.0.0.99:8090), $THEIA_GS_KEY (mutating).
+    Env: $THEIA_GS_URL (default http://localhost:8088), $THEIA_GS_KEY (mutating).
     Colony/GS are STATELESS over S3: the runtime builds come from the runtime
     plane (`theia release <target> --s3`), not from GS-side state."""
     if "-h" in args or "--help" in args:
@@ -7281,23 +7287,16 @@ def cmd_provision(args: list[str]) -> int:
 
     body: dict = {"rig": rig}
     if version:
-        body["version"] = version
+        body["runtime_version"] = version
     if host:
-        # The GS base endpoint keys the reachable address on `ip` (+ optional
-        # `ssh_port`), NOT `host` — a --host of "10.0.0.23:2201" splits into
-        # ip=10.0.0.23, ssh_port=2201. A registry-free rig (not in colony's
-        # registry) needs this so colony SSHes to the right host:port; without
-        # the port colony defaults to :22 and silently no-ops on a rig whose
-        # sshd is on a non-standard port (the composer rigs are :2201/:2202).
-        if ":" in host and not host.startswith("["):
-            ip_part, _, port_part = host.rpartition(":")
-            body["ip"] = ip_part
-            if port_part.isdigit():
-                body["ssh_port"] = int(port_part)
-        else:
-            body["ip"] = host
+        # `ip` may carry the ssh port ("192.0.2.7:2201"): the GS hands it to colony's
+        # --host as it is. Without the port colony uses :22.
+        body["ip"] = host
 
-    code, res = _gs("POST", "/api/deployments/base", body)
+    # The GS answers when colony has FINISHED (it waits up to 600 s itself).
+    print(f"theia provision: colony is provisioning {rig} (some minutes)...",
+          file=sys.stderr)
+    code, res = _gs("POST", "/api/deployments/base", body, timeout=660.0)
     if code not in (200, 201, 202):
         print(f"theia provision: colony base deploy → {code}: {res}",
               file=sys.stderr)
@@ -7307,10 +7306,16 @@ def cmd_provision(args: list[str]) -> int:
                   file=sys.stderr)
         return 1
 
-    colony_id = (res.get("colony_id") or res.get("action_id")
-                 if isinstance(res, dict) else None)
-    print(f"theia provision: colony orchestrate started for {rig}"
-          f"{' (action ' + str(colony_id) + ')' if colony_id else ''}.")
+    dep = (res.get("deployment") or {}) if isinstance(res, dict) else {}
+    act = f" (action {dep['id']})" if dep.get("id") else ""
+    if dep.get("status") == "finished":
+        if res.get("ok"):
+            print(f"theia provision: {rig} runtime provisioned{act}.")
+            return 0
+        why = (dep.get("progress") or {}).get("failed_msg") or res.get("vpn") or "no reason given"
+        print(f"theia provision: {rig} FAILED{act}: {why}", file=sys.stderr)
+        return 1
+    print(f"theia provision: {rig} still running{act}.")
 
     if "--watch" not in args:
         print("  (poll with `theia provision status "
@@ -7355,7 +7360,7 @@ def cmd_deploy(args: list[str]) -> int:
       theia deploy --list             the available Distributions
 
     <distribution> is a GS Distribution name (see `theia deploy --list`). <device>
-    is a device NAME (exo / taycann) or its GS id. This drives the SAME GS
+    is a device NAME (rig-a) or its GS id. This drives the SAME GS
     two-plane deploy the UI does: colony orchestrate (the role's runtime_build via
     SSH) + Mender (the app SWP). ABI compatibility is enforced GS-side (the
     device's inferred abi must equal the role's).
@@ -7370,7 +7375,7 @@ def cmd_deploy(args: list[str]) -> int:
                     deployment) and print the terminal state.
       --list        list the available Distributions and exit.
 
-    Env: $THEIA_GS_URL (default http://10.0.0.99:8090), $THEIA_GS_KEY (mutating)."""
+    Env: $THEIA_GS_URL (default http://localhost:8088), $THEIA_GS_KEY (mutating)."""
     if "-h" in args or "--help" in args:
         print(cmd_deploy.__doc__, file=sys.stderr)
         return 0
@@ -7584,7 +7589,7 @@ def cmd_models(args: list[str]) -> int:
       theia models push <category>/<name>[@<ver>] [opts]   (from a registry host)
         --registry DIR   model registry root (default /bigdata/models)
         --fleet F        the fleet key (default theia-rig) — s3 dir is per-fleet
-        --s3 URL         MinIO/S3 endpoint (default $THEIA_S3 or 10.0.0.99:9000)
+        --s3 URL         MinIO/S3 endpoint (default $THEIA_S3; one of them is needed)
         --bucket B       plane bucket (default theia-models)
       theia models list [<category>] [--fleet F] [--s3 URL] [--bucket B]
         what's in the plane (per fleet), by category/name/version.
@@ -7622,7 +7627,11 @@ def cmd_models(args: list[str]) -> int:
         return default
 
     fleet = _opt("--fleet", "theia-rig")
-    s3_url = _opt("--s3") or os.environ.get("THEIA_S3", "http://10.0.0.99:9000")
+    s3_url = _opt("--s3") or os.environ.get("THEIA_S3")
+    if not s3_url:
+        print("theia models: no store address: pass --s3 URL or set $THEIA_S3.",
+              file=sys.stderr)
+        return 1
     bucket = _opt("--bucket") or os.environ.get("THEIA_MODELS_BUCKET",
                                                 "theia-models")
     if not shutil.which("aws"):
@@ -8662,7 +8671,7 @@ def cmd_target(args: list[str]) -> int:
       theia target clear  [device]     clear FINISHED deploy history (Action
                                        History). No device = GLOBAL prune.
 
-    <device> is a NAME (exo/taycann) or GS id. delete is the inverse of enroll —
+    <device> is a NAME (rig-a) or GS id. delete is the inverse of enroll —
     the board leaves the fleet. Env: $THEIA_GS_URL, $THEIA_GS_KEY."""
     if not args or "-h" in args or "--help" in args:
         print(cmd_target.__doc__, file=sys.stderr)

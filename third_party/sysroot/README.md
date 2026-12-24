@@ -39,6 +39,5 @@ aarch64-linux-gnu-g++ --sysroot="$SR" \
 qemu-aarch64-static -L "$SR" ./myprog
 ```
 
-See `docs/tasks/BACKLOG/cross-compile-rpi4.md` for the multi-step
-plan (sysroot is step 2 of 7; next is wiring CMake/Bazel toolchain
-files).
+How a board's target is used once its sysroot exists is in the wiki:
+[Cross-Compiling for Other Boards](https://github.com/perotheia/theia/wiki/Cross-Compiling-for-Other-Boards).

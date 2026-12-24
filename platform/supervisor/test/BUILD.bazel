@@ -60,7 +60,7 @@ cc_test(
 cc_test(
     name = "test_give_up",
     size = "small",
-    srcs = ["test_give_up.cc"],
+    srcs = ["stack.h", "test_give_up.cc"],
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = ["//platform/supervisor/impl:supervisor_engine"],
 )
@@ -69,6 +69,15 @@ cc_test(
     name = "test_memory_max",
     size = "small",
     srcs = ["test_memory_max.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//platform/supervisor/impl:supervisor_engine"],
+)
+
+cc_test(
+    name = "test_fragments",
+    size = "small",
+    srcs = ["stack.h", "test_fragments.cc"],
+    tags = ["local"],  # the sandbox's /tmp has no sticky bit: a folder in it is rightly refused
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = ["//platform/supervisor/impl:supervisor_engine"],
 )

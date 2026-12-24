@@ -324,13 +324,17 @@ s6() {
     if live_ok; then
         log "s6: live — load, event, call, unload, twice (in a network of its own)"
         python3 test/try_plugin.py || fail "s6 try_plugin"
-        log "s6: live — a plugin that a running supervisor and tdb learn of only now"
+        log "s6: live — a declared plugin that is started only now"
         ( cd "$ROOT" && quiet "s6 log" bazel build //services/log/main:log ) || return 1
         local late="$WORK/s6-late"; fresh_ws "$late"; cd "$late"
         $THEIA init --kind plugin --name my_radio --id 22 >/dev/null 2>&1 || fail "init --kind plugin my_radio"
         quiet "s6 late" bazel build //apps/... @pero_theia//platform/runtime:node_host \
             @pero_theia//platform/supervisor/main:supervisor || return 1
         python3 "$ROOT/platform/supervisor/test/test_late_child.py" "$late" my_radio || fail "s6 late child"
+        log "s6: live — a group laid as a file of the tree: started, changed, refused, gone"
+        ( cd "$ROOT" && quiet "s6 tree" bazel build //platform/supervisor/main:supervisor //platform/supervisor/tree:theia-tree ) || return 1
+        python3 "$ROOT/platform/supervisor/test/test_tree_files.py" "$ROOT/bazel-bin/platform/supervisor/main/supervisor" \
+            "$ROOT/bazel-bin/platform/supervisor/tree/theia-tree" || fail "s6 tree files"
         cd "$ws"
     fi
 

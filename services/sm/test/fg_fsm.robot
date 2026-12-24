@@ -6,8 +6,8 @@ Documentation    FunctionGroup gen_statem (the per-Function-Group lifecycle FSM)
 ...              FunctionGroupSm (tipc 0x8001003D) is the AUTOSAR FunctionGroupState
 ...              lifecycle: FG_OFF → FG_STARTUP → FG_RUNNING → FG_SHUTDOWN, with a
 ...              FG_RESTART recovery loop. Distinct from SmDaemon's MACHINE-state
-...              FSM: the machine FSM picks the system mode, then drives each FG
-...              through THIS one. It takes no wire messages; FgGate (tipc
+...              FSM. The state is a record: nothing is started or stopped by
+...              it. It takes no wire messages; FgGate (tipc
 ...              0x8001004D) receives FgLifecycleIn events AND the PHM health
 ...              stream and post_event()s the matching FG event into the FSM
 ...              in-process (the statem split). FgGate TRANSLATES a PhmHealthStatus
@@ -68,7 +68,8 @@ FG PHM Health Cast Drives Running To Restart
     ...                recovery hold-off.
 
     # PhmHealthStatus: FG_RUNNING → FG_RESTART (gate maps health → FgDegraded).
-    Emit Statem Event         PhmHealthStatus
+    # level=2 is DEGRADED; without a level it is OK, and the gate does nothing.
+    Emit Statem Event         PhmHealthStatus    level=${2}
     ${restart}=    Wait For Statem State     FG_RESTART    within=2s
     Assert Statem Data        state=4
 

@@ -9,7 +9,7 @@ Component map (standalone theia.git):
 
 The demo apps, the gateway / Hercules-firmware / AUTOSAR-PSP / per-vehicle vendor
 trees are NOT part of theia.git — they live in their own consuming workspaces
-(e.g. gataway_ws, the harness-scaffolded ci/.work workspaces) that import
+(e.g. a gateway workspace, the harness-scaffolded ci/.work workspaces) that import
 Theia as the `pero_theia` module. The
 per-rig synthetic deploy repos (@rig_apps etc.) are declared in those consuming
 workspaces' MODULE.bazel via `@pero_theia//rules:rig.bzl`, not here. See
@@ -58,7 +58,7 @@ http_archive(
 
 # ── Toolchain registrations ────────────────────────────────────────────────
 # (The Hercules/TMS570 firmware toolchains ti_arm_cgt_18 + arm_gcc_7_2017q4 were
-#  removed — the gateway firmware they built moved to gataway_ws. Registering
+#  removed — the gateway firmware they built moved to its own workspace. Registering
 #  them globally broke a bare consuming repo's host build; they are gone.)
 
 # aarch64-linux-gnu — cross-compile to Raspberry Pi 4 (aarch64, Debian bookworm)
@@ -101,4 +101,4 @@ use_repo(go_deps, "org_golang_google_protobuf", "org_golang_x_sys")
 # MODULE.bazel loads `@pero_theia//rules:rig.bzl` and declares its own rig.py
 # modules. The framework just ships the rig.bzl extension (under //rules) for
 # those workspaces to use. ci/run.sh s2 grafts the living example (rig_apps)
-# into its scaffold; gataway_ws declares its own.
+# into its scaffold; an integration workspace declares its own.

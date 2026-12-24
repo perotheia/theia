@@ -23,6 +23,7 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 namespace services_com {
 
@@ -143,35 +144,14 @@ uint32_t SupLink::next_correlation_id() { return impl_->corr++; }
 
 // ---- op-specific forwards -------------------------------------------------
 
-bool SupLink::start_child(const SupChildSpec& spec, SupReply& out,
+bool SupLink::start_child(const std::string& name, SupReply& out,
                           int timeout_ms) {
     if (!impl_->started) return false;
     std::lock_guard<std::mutex> lk(impl_->call_mu);
     system_supervisor_StartChildRequest req =
         system_supervisor_StartChildRequest_init_zero;
     req.has_spec = true;
-    auto& sp = req.spec;
-    set_str(sp.name, sizeof(sp.name), spec.name);
-    set_str(sp.parent_supervisor, sizeof(sp.parent_supervisor),
-            spec.parent_supervisor);
-    sp.restart  = spec.restart;
-    sp.shutdown = spec.shutdown;
-    sp.type     = spec.type;
-    sp.start_cmd_count = 0;
-    for (const auto& arg : spec.start_cmd) {
-        if (sp.start_cmd_count >=
-            (pb_size_t)(sizeof(sp.start_cmd) / sizeof(sp.start_cmd[0]))) break;
-        set_str(sp.start_cmd[sp.start_cmd_count],
-                sizeof(sp.start_cmd[0]), arg);
-        ++sp.start_cmd_count;
-    }
-    sp.modules_count = 0;
-    for (const auto& m : spec.modules) {
-        if (sp.modules_count >=
-            (pb_size_t)(sizeof(sp.modules) / sizeof(sp.modules[0]))) break;
-        set_str(sp.modules[sp.modules_count], sizeof(sp.modules[0]), m);
-        ++sp.modules_count;
-    }
+    set_str(req.spec.name, sizeof(req.spec.name), name);
     return impl_->call_reply(req, out, timeout_ms);
 }
 
@@ -179,19 +159,30 @@ bool SupLink::name_op(uint32_t op_kind, const std::string& name, SupReply& out,
                       int timeout_ms) {
     if (!impl_->started) return false;
     std::lock_guard<std::mutex> lk(impl_->call_mu);
-    // Delete has its own request; Restart + Terminate share ChildSelector
-    // (no_restart distinguishes terminate-and-hold from restart).
-    if (op_kind == kSupOpDeleteChild) {
-        system_supervisor_DeleteChildRequest req =
-            system_supervisor_DeleteChildRequest_init_zero;
-        set_str(req.name, sizeof(req.name), name);
-        return impl_->call_reply(req, out, timeout_ms);
-    }
+    // Restart + Terminate share ChildSelector (no_restart distinguishes them).
     system_supervisor_ChildSelector req =
         system_supervisor_ChildSelector_init_zero;
     set_str(req.name, sizeof(req.name), name);
     req.no_restart = (op_kind == kSupOpTerminateChild);
     return impl_->call_reply(req, out, timeout_ms);
+}
+
+bool SupLink::fragments(bool reload, SupReply& out) {
+    if (!impl_->started) return false;
+    std::lock_guard<std::mutex> lk(impl_->call_mu);
+    const auto ask = [&](const auto& req, int timeout_ms) {
+        auto result = theia::runtime::call<system_supervisor_FragmentList>(
+            impl_->ref, req, /*act=*/0, timeout_ms);
+        if (result.tag != theia::runtime::CallTag::Reply) return false;
+        std::vector<uint8_t> buf(system_supervisor_FragmentList_size);
+        pb_ostream_t os = pb_ostream_from_buffer(buf.data(), buf.size());
+        if (!pb_encode(&os, theia::runtime::RemoteCodec<system_supervisor_FragmentList>::fields(),
+                       &result.reply)) return false;
+        out.fragments.assign(reinterpret_cast<const char*>(buf.data()), os.bytes_written);
+        return true;
+    };
+    if (reload) return ask(system_supervisor_ReloadRequest{}, 60000);
+    return ask(system_supervisor_ListFragmentsRequest{}, 5000);
 }
 
 bool SupLink::stop_supervisor(SupReply& out, int timeout_ms) {

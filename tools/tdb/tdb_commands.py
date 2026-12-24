@@ -360,7 +360,7 @@ def cmd_ps(args, sup, _tf) -> int:
             if ch is None:
                 return f"no process/node named {name!r} in the supervisor tree"
             return _render_proc(ch)
-        body = _render_ps(list(_g(reply, "children", []) or []))
+        body = _render_ps(list(_g(reply, "children", []) or [])) + _tree_files(sup, machine)
         note = _truncation_note(reply)
         return (note + "\n\n" + body) if note else body
 
@@ -379,6 +379,19 @@ def cmd_ps(args, sup, _tf) -> int:
             time.sleep(interval)
     except KeyboardInterrupt:
         return 0
+
+
+def _tree_files(sup, machine: str) -> str:
+    """The plugins' files under the process list: name and version; a refused one with its reason."""
+    try:
+        files = _g(sup.list_fragments(machine=machine), "fragments", []) or []
+    except Exception:  # a supervisor or a com of before: it has no such call
+        return ""
+    if not files:
+        return ""
+    return "\n\nfiles of the tree:" + "".join(
+        f"\n  {_g(f, 'file')} {_g(f, 'version', '')}" + (f"  REFUSED: {_g(f, 'why')}" if _g(f, "why", "") else "")
+        for f in files)
 
 
 def _is_number(s: str) -> bool:

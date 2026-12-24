@@ -70,7 +70,7 @@ mcp = FastMCP(
 _WORKSPACE = Path(os.environ.get("THEIA_INVOCATION_CWD") or os.getcwd()).resolve()
 
 # colony web API base + optional mutating-route key (X-Colony-Key).
-_COLONY_URL = os.environ.get("COLONY_API_URL", "http://dalek:8081").rstrip("/")
+_COLONY_URL = os.environ.get("COLONY_API_URL", "http://localhost:8081").rstrip("/")
 _COLONY_KEY = os.environ.get("COLONY_API_KEY", "")
 
 

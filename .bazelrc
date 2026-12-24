@@ -36,7 +36,7 @@ build:rpi4 --platforms=//rules/config:rpi4
 build:rpi4 --strategy=CppCompile=local --strategy=CppLink=local
 
 # (The Hercules/TMS570 firmware configs — ti_arm_cgt_18 + cortex_r4f — were
-#  removed with their toolchains; the gateway firmware moved to gataway_ws.)
+#  removed with their toolchains; the gateway firmware moved to its own workspace.)
 
 # ── CI mode (no interactive output) ───────────────────────────────────────
 build:ci --show_progress_rate_limit=30

@@ -53,7 +53,7 @@ PACKAGES=(
     libboost-thread-dev
     libboost-random-dev
     libssl-dev
-    libcpprest-dev     # etcd's optional async client (docs/HOST-PASCAL.md list)
+    libcpprest-dev     # etcd's optional async client
     # Per-FC native libs
     libnftables-dev    # services/fw
     libbpf-dev         # services/idsm (opt-in eBPF backend)

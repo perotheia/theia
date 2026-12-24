@@ -153,3 +153,23 @@ group runs on. The log says `GIVEN UP on group plugins_sup` once, `tdb ps` shows
 them, each with a full budget. The default is `"escalate"`; the root cannot have `stop_group`.
 A supervisor from before this ignores the word. A child that dies more slowly than the limit
 counts is restarted for ever, as in any group.
+
+## How much memory a child may use: `memory_max_bytes`
+
+```python
+ProcessLayer(name="radio", ..., memory_max_bytes=Explicit(64 * 1024 * 1024))
+```
+
+In `executor.json` it is `"memory_max_bytes": 67108864` in the worker's entry. It counts real memory, of
+all the child's processes together, held by a control group. Over it the kernel ends the child, the log
+says `OVER ITS MEMORY LIMIT`, its row in the state call has `ChildState.flags` bit 3 until it ends another
+way, and the restart type and the group's `on_limit` apply as for any death.
+
+`mem_limit_bytes` is something else: address space (`RLIMIT_AS`). A process with ten threads reserves
+hundreds of megabytes that it never uses, so give it only as a wide bound, or not at all.
+
+The supervisor needs a control group it may divide: `Delegate=yes` in the `[Service]` part of its systemd
+unit, cgroup v2 with the memory controller, and no other program in that unit. With the first such child
+it moves itself and its children into `<its group>/supervisor`. Where that is not possible the child runs
+all the same, and at each start the log says `runs WITHOUT its memory_max_bytes` and why. A supervisor from
+before this ignores the word. A child added with `StartChild` has no such limit.

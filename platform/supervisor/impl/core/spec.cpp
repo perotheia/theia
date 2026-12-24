@@ -135,6 +135,7 @@ std::unique_ptr<Node> load_worker(const json& j) {
 
     // Per-process memory cap (RLIMIT_AS), bytes. 0/absent = no cap.
     w.mem_limit_bytes = j.value("mem_limit_bytes", static_cast<uint64_t>(0));
+    w.memory_max_bytes = j.value("memory_max_bytes", static_cast<uint64_t>(0));
 
     auto modules = j.find("modules");
     if (modules != j.end() && modules->is_array()) {

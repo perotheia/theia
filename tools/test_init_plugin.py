@@ -139,3 +139,66 @@ node atomic {name} {{ tipc type={type_} instance=0 reporting = true
     assert "0xd0500009u" in net and "0xd050000au" in net
     builds = "".join(b.read_text() for b in (ws / "apps").rglob("BUILD.bazel"))
     assert "system/host" not in builds and "host_impl" not in builds and "voice" not in builds
+
+
+def _template(tmp_path):
+    t = tmp_path / "template"
+    for rel, text in {
+            "plugin.yaml": "name: @PACKAGE@\nid: @ID@\nnode: @NTYPE@\nowner: @OWNER@\n",
+            "nina/@NAME@.md": "@CLS@\n", "test/BUILD.bazel.tmpl": 'rig(name = "@NAME@")\n',
+            "README.md": "# @CLS@, one of ours\n", "run.sh": "#!/bin/sh\necho user@host.x @ @a@\n",
+            "__pycache__/x.pyc": "@NOBODY@"}.items():
+        (t / rel).parent.mkdir(parents=True, exist_ok=True)
+        (t / rel).write_text(text)
+    (t / "run.sh").chmod(0o755)
+    (t / "icon.png").write_bytes(b"\x89PNG\xff@NAME@")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    return t, ws
+
+
+@needs_artheia
+def test_a_template_is_filled_in_once_and_remembered(tmp_path, monkeypatch, capsys):
+    t, ws = _template(tmp_path)
+    more = ("--template", "../template", "--set", "OWNER=a=b c")
+    assert _init(ws, monkeypatch, "--name", "my-radio", "--id", "7", *more) == 0
+    manifest = "name: my-radio\nid: 7\nnode: 0xD0500001\nowner: a=b c\n"
+    assert (ws / "plugin.yaml").read_text() == manifest
+    assert (ws / "nina/my_radio.md").read_text() == "MyRadio\n"
+    assert (ws / "test/BUILD.bazel").read_text() == 'rig(name = "my_radio")\n'
+    assert (ws / "README.md").read_text() == "# MyRadio, one of ours\n"         # not the scaffold's
+    assert (ws / "run.sh").read_text().endswith("user@host.x @ @a@\n")
+    assert (ws / "run.sh").stat().st_mode & 0o100
+    assert (ws / "icon.png").read_bytes() == b"\x89PNG\xff@NAME@"
+    assert not (ws / "__pycache__").exists() and (ws / "test/try_plugin.py").is_file()
+
+    # Again with no option: mine stays, what is missing or new comes, the id from the model.
+    (ws / "README.md").write_text("mine\n")
+    (ws / "plugin.yaml").unlink()
+    (t / "new.txt").write_text("@ID@ @OWNER@\n")
+    assert _init(ws, monkeypatch, "--name", "my-radio") == 0
+    assert (ws / "README.md").read_text() == "mine\n"
+    assert (ws / "plugin.yaml").read_text() == manifest
+    assert (ws / "new.txt").read_text() == "7 a=b c\n"
+    marker = (ws / ".theia").read_text()
+    assert marker.count("template=../template\n") == 1 and marker.count("set=OWNER=a=b c\n") == 1
+
+    # Its folder is gone: said, and the rest is made. Asked for by name, it is refused.
+    shutil.rmtree(t)
+    assert _init(ws, monkeypatch, "--name", "my-radio") == 0
+    assert "go on without it" in capsys.readouterr().err
+    assert (ws / ".theia").read_text() == marker
+    assert _init(ws, monkeypatch, "--name", "my-radio", "--template", "../template") == 2
+
+
+@pytest.mark.parametrize("args, says", [
+    ((), "OWNER"), (("--set", "ID=4"), "--set ID=4"), (("--set", "owner=x"), "--set owner=x"),
+    (("--set",), "--set needs"), (("--set", "OWNER=x", "--set", "PACKAGE=../../../out"), None)])
+def test_a_template_that_cannot_be_filled_in_is_refused(tmp_path, monkeypatch, capsys, args, says):
+    t, ws = _template(tmp_path)
+    if says is None:
+        (t / "@PACKAGE@").write_text("x")
+        says = "would be written to"
+    assert _init(ws, monkeypatch, "--name", "x", "--id", "3", "--template", "../template", *args) == 2
+    assert says in capsys.readouterr().err
+    assert not list(ws.iterdir())

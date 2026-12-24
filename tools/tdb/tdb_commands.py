@@ -31,7 +31,7 @@ _STATE = {0: "stopped", 2: "running", 3: "terminating"}
 def _state(row) -> str:
     # NodeFlag GIVEN_UP: its group used up its restarts and stays stopped (on_limit).
     if _g(row, "flags", 0) & 4 and _g(row, "state", 0) == 0:
-        return "given up"
+        return "given up, over memory" if _g(row, "flags", 0) & 8 else "given up"
     return _STATE.get(_g(row, "state", 0), str(_g(row, "state")))
 
 

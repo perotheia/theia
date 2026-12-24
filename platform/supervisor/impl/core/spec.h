@@ -119,6 +119,12 @@ struct WorkerNode {
     // Process.mem_limit (manifest), carried in executor.json as mem_limit_bytes.
     uint64_t                             mem_limit_bytes{0};
 
+    // The child's limit of REAL memory (bytes), held by a control group: over it, the kernel ends the
+    // child (SIGKILL), the log says so, and its restart type and its group's on_limit apply. 0 = none.
+    // Where the supervisor has no group to divide, the child runs without it and the log says why
+    // (memory_group.h).
+    uint64_t                             memory_max_bytes{0};
+
     // Runtime state.
     int                                  pid{-1};      // -1 when not running
     std::chrono::steady_clock::time_point last_start{};
@@ -127,6 +133,7 @@ struct WorkerNode {
     // Bitmask: bit0 CORE_DUMPED (last exit dumped core), bit1 DEGRADED
     // (restart budget nearing exhaustion). Cleared on a clean (re)start.
     // bit2 GIVEN_UP: stopped because its group reached the limit (OnLimit::StopGroup).
+    // bit3 OVER_MEMORY: its last end was over memory_max_bytes; kept over the restart, as last_exit_code.
     uint32_t                             flags{0};
     // Cumulative restart count + last observed exit code, for NodeState.
     uint32_t                             restart_count{0};

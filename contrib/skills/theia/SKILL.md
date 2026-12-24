@@ -138,9 +138,12 @@ links `system/platform/runtime`, `system/supervisor`, `system/services` and
 a re-copy. `.theia` records the bound `THEIA_ROOT` and the name.
 
 How `theia` resolves work in a consuming workspace (`theia.py`):
-- **WORKSPACE** = where you ran `theia` (`$THEIA_INVOCATION_CWD`); **THEIA_ROOT**
-  = the framework. The CLI chdir's into THEIA_ROOT for framework verbs but keeps
-  WORKSPACE for your targets.
+- **WORKSPACE** = `$THEIA_WORKSPACE` when it is set, else where you ran `theia`
+  (`$THEIA_INVOCATION_CWD`); **THEIA_ROOT** = the framework. `env.sh` sets
+  `THEIA_WORKSPACE` to the directory it was sourced from, and `theia` uses that
+  over the current directory: **source `env.sh` again in every workspace you
+  `cd` into** (or source that workspace's `setup_local.sh`, which pins its own
+  directory from anywhere).
 - `_is_framework_target` partitions Bazel labels: `//platform/…` and
   `//services/…` build in **THEIA_ROOT**; your `//apps/…` build in **WORKSPACE**
   against `@pero_theia` (via `local_path_override`).
@@ -151,6 +154,83 @@ How `theia` resolves work in a consuming workspace (`theia.py`):
 
 CI runs this same path against the real framework: `ci/run.sh` scaffolds a
 workspace per scenario (s1..s7) with `theia init`, builds it and runs it.
+
+**The platform services on your own machine.** The framework root's manifest
+target (`services`) is the fleet's deployment, not a development stack. To run
+the supervisor and the services locally, scaffold a workspace with
+`--with-services` (CI: `ci/run.sh` s3):
+
+```sh
+cd ~/my_ws && source ../theia/env.sh
+theia init --name pilot --with-services
+artheia gen-fc system/pilot/component.art --out apps --proto-out proto
+artheia gen-manifest system/pilot/component.art manifest/pilot/manifest.py
+theia manifest pilot && theia install pilot   # from a source build, install runs `sudo setcap` on the staged supervisor
+theia start -d                                # -d detaches; without it the supervisor keeps this terminal
+tdb ps                                        # the services and the placeholder app
+theia call PilotNode Ping --data '{}'         # the scaffold's placeholder node
+theia call RdsCtl GetStatus --data '{}'
+theia cast PhmGate FcHealthReport --data '{"entity":"x","level":"HealthLevel_WARNING"}'
+theia call PhmGate GetHealthStatus --data '{}'
+theia stop
+```
+
+- **What the machine needs:** the TIPC kernel module, an etcd at `127.0.0.1:2379`
+  for `per`, and for `rds` the iceoryx broker and a pool file (wiki: Tutorial 1,
+  section 1.7; `AUTOSAR-rds`). To keep a service defined but not started, set
+  `run_on_start: false` for it in `deploy/config/<machine>/executor.json`
+  (wiki: Tutorial 9, section 9.13).
+- **Logs:** with `-d` the supervisor's output, and what its children print, is in
+  `install/<machine>/supervisor.log` (the scaffold's machine is `central`). Each
+  process's own log is `/tmp/theia/<process>.log`; RouDi's output is in
+  `/tmp/theia/rds.log`.
+- **Enum fields in `--data`** take the label of the generated proto,
+  `<Enum>_<LABEL>` (`HealthLevel_WARNING`), or the number, not the bare `.art`
+  label (`WARNING`).
+- **`theia start` refuses** while this workspace's pid file names a live
+  supervisor ("already running": `theia stop` first), and while another
+  workspace's supervisor holds the same TIPC address (next section).
+- **Per-machine values** go in `deploy/config/<machine>/<process>.json`; `theia
+  manifest` and `theia install` merge them over the generated
+  `config/<process>.json`. `${THEIA_WORKSPACE}` and `${THEIA_ROOT}` in their
+  strings become this host's paths at `theia install` only.
+
+## Several stacks on one host (`theia start --instance N`)
+
+A host has one TIPC name table (per network namespace): a second `theia start`
+would bind the supervisor's address `0x80020001:0` again, and `theia start`
+refuses (it reads `tipc nametable show`). `--instance N` starts a second stack
+beside the first, from another workspace:
+
+```sh
+cd ~/other_ws && source ../theia/env.sh
+theia start -d --instance 2
+tdb -i 2 ps
+theia call PilotNode Ping --data '{}' --instance 2
+theia tap record ~/rec/run1 --tipc PilotStateFeed --instance 2
+```
+
+With `--instance N` (N not 0) on a rig whose manifest gives the machine index 0
+or none, the stack is isolated. What moves to N and what does not:
+
+| Plane | Stack N |
+| --- | --- |
+| supervisor | its control address is `0x80020001:N`; every node's TIPC instance is shifted by N |
+| process groups, heartbeats | go to the stack's own supervisor: `theia start` exports `THEIA_PG_SUPERVISOR_INSTANCE=N` to every child |
+| `theia call` / `cast` | `--instance N` |
+| `tdb` | `tdb -i N <verb>`; `tracecat` and `logcat` follow stack N's groups |
+| `theia tap` | `--instance N` records and replays stack N's interfaces and streams |
+| config | the defaults are seeded into the stack's own `per`, which keeps its own etcd keyspace, `/theia/i<N>/config/<node>` (the default stack: `/theia/config/<node>`). One etcd serves every stack |
+| RDS | the process registers with RouDi as `<process>@N`, and a stream's iceoryx service is `<Writer>@N`. RouDi itself is one per host |
+| logs | a `file:` log goes one directory down: `/tmp/theia/i<N>/<process>.log` |
+
+Names in `.art`, in manifests and in code do not change. Machine N of a real
+multi-machine rig is not an isolated stack: its groups are supervisor 0's and
+its names stay bare.
+
+The probe that `theia init --kind package` scaffolds (`test/<X>.robot`) calls the
+node at the instance its `.art` declares, so it reaches the default stack only.
+On stack N use `theia call <Node> <Op> --instance N`.
 
 ## Packages (`theia init --kind package`) — the reusable-unit flow
 
@@ -260,6 +340,12 @@ ln -s ../packages/<X>/system/<X> system/<X>       # → import system.<X>
     --out src --proto-out proto --ns ara::<X> )
 artheia gen-fc system/apps/component.art --out apps --proto-out proto
 bazel build //apps/MyApp/main:apps       # links @<X>//src/{lib,impl} — NOT regenerated
+
+# 6. run it and call the imported node (the package scaffold's node is <Cls>Ctrl):
+artheia gen-manifest system/apps/component.art manifest/apps/manifest.py
+theia manifest apps && theia install apps && theia start -d
+theia call <Cls>Ctrl Ping --data '{}'    # answers; `ready` is false until you write the handler
+theia stop
 ```
 
 `gen-fc` emits `@<X>//src/lib:<X>_lib` + `@<X>//src/impl:<X>_impl` +

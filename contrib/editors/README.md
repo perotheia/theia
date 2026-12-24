@@ -54,8 +54,9 @@ Requires Emacs 27.1+ and [`lsp-mode`](https://emacs-lsp.github.io/lsp-mode/)
 ```
 
 Override the server command with
-`M-x customize-variable RET artheia-lsp-server-command` (default
-`'("artheia-lsp")`). `artheia-mode` works standalone (font-lock, comments,
+`M-x customize-variable RET artheia-lsp-server-command` (default `nil`: the
+server is then looked for in a workspace's `.venv/bin/artheia-lsp`, then
+`~/.local/bin`, then `artheia-lsp` on the path). `artheia-mode` works standalone (font-lock, comments,
 indentation) even without `lsp-mode`; the LSP client only registers when
 `lsp-mode` is present.
 

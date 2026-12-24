@@ -22,9 +22,9 @@ one. Four audiences:
 
 | Audience | Installs | Gets |
 | --- | --- | --- |
-| **Run-only target** (deploy machine, docker, Pi) | `theia-runtime` [`+ theia-services`] | `supervisor` + service binaries + bundled libs. **Zero build files.** |
+| **Run-only target** (deploy machine, docker, Pi) | `theia-runtime` [`+ theia-services`] | `supervisor` (+ `theia-migrate`) + service binaries. **Zero build files.** |
 | **App developer** (builds apps on Theia) | + `theia-framework` + `theia-runtime-dev` [`+ theia-services-dev` `+ theia-system-dev`] | the above + the `artheia` **wheel**, runtime sources/headers, protos, `.art` tree, Python manifest, the full `system/` contract tree |
-| **Test author** | + `theia-rf` | the `rf_theia` harness (minus `scenarios/_selftest`) |
+| **Test author** | + `theia-rf` | the `rf_theia` harness library (the `.robot` scenarios are not in it) |
 | **Operator** (GUI / live debug) | + `theia-tools` (Ubuntu 24.04) | supervisor-GUI + rtdb (speak com's gRPC) |
 
 The packages and their `Depends:` DAG (clean, acyclic):
@@ -32,10 +32,10 @@ The packages and their `Depends:` DAG (clean, acyclic):
 ```
 theia-framework  (artheia + rf wheels + bazel rules + setup.sh; Architecture: all)
       │
-      ├─► theia-runtime         supervisor binary                 ← run
+      ├─► theia-runtime         supervisor + theia-migrate binaries ← run
       │        └─► theia-runtime-dev    runtime src/hdrs + proto + .art   ← build
       │
-      ├─► theia-services        com/per/sm/ucm/log/shwa + libetcd  ← run
+      ├─► theia-services        the 16 service binaries            ← run
       │        └─► theia-services-dev   service protos + .art tree + py manifest ← build
       │                └─► theia-system-dev  full system/ .art tree + .proto (probe clients: tdb/rtdb/rf) ← build
       │
@@ -45,19 +45,24 @@ theia-framework  (artheia + rf wheels + bazel rules + setup.sh; Architecture: al
 
 ### What each package carries (authoritative: `packaging/theia/BUILD.bazel`)
 
-- **theia-runtime** — `/opt/theia/bin/supervisor` ONLY. `section misc`, no
-  build deps. (tdb, a Python probe, is added by `theia build-debs`, not a bazel
-  artifact.)
+- **theia-runtime** — `/opt/theia/bin/supervisor` and
+  `/opt/theia/bin/theia-migrate`, nothing else. `section misc`, no
+  build deps. (tdb and rtdb, Python CLIs, are not here: `theia build-debs` puts
+  them into theia-framework, under `/opt/theia/tools/`.)
 - **theia-runtime-dev** — runtime sources a workspace compiles against:
   `GenServer`/`GenStateM`/`GenRunnable` headers + `.cc`, tombstone, the
   runtime control proto (`.proto` + the **built `.pb.{c,h}`** — git-untracked,
   shipped so the workspace links them without re-running nanopb), and the
-  runtime `.art` (defines `ChildControlIf` etc.). Lands at `/opt/theia/src`.
-  `Depends: theia-runtime, theia-framework, libnanopb-dev, build-essential`.
-- **theia-services** — `/opt/theia/bin/{com,per,sm,ucm,log,shwa}` +
-  `/opt/theia/lib/libetcd-cpp-api.so` (per's etcd client, not in apt; the
-  postinst `ldconfig`'s it). `Depends: theia-runtime, libgrpc++1,
-  libprotobuf23, libcpprest2.10`.
+  runtime `.art` (defines `ChildControlIf` etc.). Lands at
+  `/opt/theia/platform/...`, the same paths as in the repo, so that
+  `@pero_theia//platform/runtime:runtime` resolves.
+  `Depends: theia-runtime, theia-framework, theia-system-dev, libnanopb-dev, build-essential`.
+- **theia-services** — the 16 service binaries,
+  `/opt/theia/bin/{com,per,sm,ucm,vucm,log,shwa,nm,osi,phm,rds,tsync,crypto,diag,fw,idsm}`
+  (per's etcd client is linked statically; no `.so` is shipped).
+  `Depends: theia-runtime, libgrpc++1, libprotobuf23` on an Ubuntu 22.04 x86
+  build; the names follow the build distro, and an arm64 build depends on
+  `theia-runtime` alone.
 - **theia-services-dev** — service protos (`/opt/theia/proto/...`), the
   services `.art` tree at its FQN-mirrored path **`/opt/theia/system/services`**
   (the workspace's `system/services` symlink target — the SOLE services `.art`
@@ -81,8 +86,9 @@ theia-framework  (artheia + rf wheels + bazel rules + setup.sh; Architecture: al
   `system.services.*`; the services `.art` those imports resolve against comes
   from **theia-services-dev** (a hard `Depends`), so it's never duplicated here.
   `Depends: theia-services-dev, theia-framework`.
-- **theia-rf** — the `rf_theia` harness wheel, MINUS `scenarios/_selftest`
-  (excluded by `testing/pyproject.toml` `find.exclude`). `Architecture: all`.
+- **theia-rf** — the `rf_theia` harness wheel, built from the `rf-theia/`
+  submodule (its `pyproject.toml` packages `rf_theia*` only; the `.robot`
+  scenarios are not part of it). `Architecture: all`.
 
 > **Single services `.art` location**: the services tree lives ONLY at
 > `/opt/theia/system/services` (owned by theia-services-dev). Earlier builds
@@ -117,7 +123,7 @@ What it does (`cmd_build_debs` / `_RELEASE_BAZEL_PKGS` in `theia.py`):
 1. **framework** — `_build_framework_deb`: `pip wheel`s artheia + rf-theia and
    `pip download`s their deps into `/opt/theia/wheels` (no install), ships
    `rules/` + `toolchains/` + `setup.sh`. `Architecture: all`.
-2. **rf** — `pip wheel testing/` (the harness, sans `_selftest`).
+2. **rf** — `pip wheel rf-theia/` (the harness library).
 3. **runtime + services + system** — `bazel build //packaging/theia:theia-runtime_deb
    theia-runtime-dev_deb theia-services_deb theia-services-dev_deb
    theia-system-dev_deb` per `--platforms` (`_RELEASE_BAZEL_PKGS`). With `--ipk`,
@@ -126,7 +132,7 @@ What it does (`cmd_build_debs` / `_RELEASE_BAZEL_PKGS` in `theia.py`):
 4. **collect** — copies `bazel-bin/packaging/theia/*.deb` into
    `dist/debian/<pkg>/` (+ `*.ipk` → `dist/ipkg/`).
 
-Bazel filegroups in `packaging/theia/BUILD.bazel`: `:debs` (all four C++
+Bazel filegroups in `packaging/theia/BUILD.bazel`: `:debs` (all five bazel-built
 packages), `:machine_debs` (run-only: runtime + services), `:ipks`.
 
 > If a prior run sudo-staged files into `dist/`, `sudo rm -rf dist/debian
@@ -148,10 +154,7 @@ sudo apt install ./theia-framework_*.deb \
                  ./theia-system-dev_*.deb
 ```
 
-Via Puppet (`deploy/puppet/modules/theia/manifests/pkg_install.pp`): a pure
-deploy target installs the machine set; pass `dev => true` to also pull the
-`-dev` packages (sequenced after their machine package). See
-[provision-orchestrate.md](provision-orchestrate.md) for the remote-install
+See [provision-orchestrate.md](provision-orchestrate.md) for the remote-install
 flow.
 
 After install, `source /opt/theia/setup.sh` — a single POSIX file (works from
@@ -168,24 +171,23 @@ section).
 
 ## The downstream workspace
 
-`theia init [--with-services]` scaffolds a NEW consuming workspace beside the
-framework (the gataway_ws/demo pattern). It builds the user's app C++ against
+`theia init [--name <name>] [--with-services]` scaffolds a NEW consuming workspace
+beside the framework. It builds the user's app C++ against
 the framework as a **sibling Bazel module** — no vendored runtime, no alias
 shims:
 
 ```sh
-theia init my_ws                                          # scaffold beside theia
+theia init --name apps                                    # scaffold the current dir; the name is the app and the manifest target
 artheia gen-fc system/apps/component.art \
         --out apps --proto-out proto                      # emits @pero_theia//… labels
 bazel build //apps/...                                    # compiles against @pero_theia
-theia manifest bootstrap && theia install && theia start  # the ws's own rig drives the tree
+theia manifest apps && theia install apps && theia start  # the ws's own rig drives the tree
 ```
 
-- `MODULE.bazel` is a stripped Theia module (keeps `rules_cc`/`rules_python`/
-  `nanopb`/`rules_pkg` + the `rig_ext` extension; drops the PERO
-  gateway/PSP/firmware toolchains), consumes the framework via
-  `bazel_dep(pero_theia)` + `local_path_override` (relative ws→theia), and
-  declares the user's rig (`@rig_myapp`).
+- `MODULE.bazel` is small: `platforms`, `rules_cc`, `rules_pkg`,
+  `rules_python`, and the framework via
+  `bazel_dep(pero_theia)` + `local_path_override` (relative ws→theia). It
+  declares no rig repo; the `rig_ext` block of build-system.md is yours to add.
 - **No platform shims.** gen-fc detects the consuming-workspace layout and
   emits the framework labels already qualified —
   `@pero_theia//platform/runtime:runtime`,
@@ -193,31 +195,9 @@ theia manifest bootstrap && theia install && theia start  # the ws's own rig dri
   straight against the sibling module. (Earlier `theia init` wrote per-label
   `alias()` shims under `platform/`; gen-fc emitting `@pero_theia//…` directly
   removed them.)
-- The app's OWN proto stays local: gen-fc writes `proto/system/apps/*` and the
+- The app's OWN proto stays local: gen-fc writes `proto/system/<name>/*` and the
   `//proto:platform_protos` aggregator the lib links is in-workspace (a
   consumer whose `.art` differs from the framework's gets its own wire types).
-
-## Name-independence: rig discovery + aggregator manifest
-
-So Theia doesn't hardcode `apps`/`demo`:
-
-- **rig discovery** — `theia install` finds the deploy rig via
-  `_discover_rig_module` (`$THEIA_RIG_MODULE`, else a `*/manifest/rig.py`
-  scan that skips `.venv`/`bazel-*`/`artheia`/`templates`/`vendor`); the rig
-  name is `$THEIA_RIG` (default `CentralRig`).
-- **aggregator-driven manifest** — `gen-manifest` derives the manifest from
-  `system/system.art` (the aggregator), resolving empty cluster stubs by
-  walking imports to the defining file; each cluster carries its own
-  source-tree `base_dir`. It also emits an `executor.py` sidecar (an
-  `app_sup` `one_for_one` SupervisorNode holding every app).
-- **prebuilt owners** — `$THEIA_PREBUILT_OWNERS` (e.g. `services`) marks a
-  cluster non-bazel-buildable; its start_cmd becomes `/opt/theia/bin/<ident>`
-  so the rig stages the prebuilt binary from the installed deb instead of
-  building it.
-- **`gen-rig-combine`** merges a services `.py` manifest + an apps `.py`
-  manifest (each with its executor sidecar) into one final `rig.py` —
-  combining `<Cluster>Software` specs + the supervisor trees, app_sup
-  children Appended into the services tree.
 
 ## Mental model
 

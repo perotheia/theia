@@ -2,10 +2,11 @@
 
 > **Note (repo split):** this dir now holds ONLY the **on-device** Mender pieces —
 > the `theia-release` update module (`modules/`) + the Mender→UCM handoff
-> (`state-scripts/`), which ship in theia's runtime `.deb`. The **server side**
+> (`state-scripts/`), which are not in a `.deb`: `theia release --s3` ships them
+> with the S3 runtime manifest and colony puts them on the rig. The **server side**
 > (Mender GW compose, `build-artifact.sh`, `fleet.py`, enrollment) moved to the
 > **`ground-station`** repo; the **provision/orchestrate** playbooks moved to the
-> **`colony`** repo. See `docs/tasks/BACKLOG/repo-separation.md`.
+> **`colony`** repo.
 
 Theia does **not** use Mender's rootfs A/B partition flip. We deploy a release as
 `/opt/theia/releases/<version>/` plus an atomic `current` symlink switch — the same
@@ -18,7 +19,7 @@ Mender's supported extension point for non-rootfs payloads.
 Mender's update modules are scripts the integrator writes; `mender-artifact write
 module-image --type <name>` produces a CUSTOM (non-rootfs) artifact that the module
 installs. Verified end-to-end with the **actual `mender` client 3.4.0 on the rpi4
-rig** (rig1-central) — full standalone `mender install` / `commit` / `rollback`:
+rig** — full standalone `mender install` / `commit` / `rollback`:
 
 ```
 install v1.0.0  → current → releases/1.0.0          (com runs v1)
@@ -53,13 +54,14 @@ rootfs-image — no A/B). Quirks found on the live run:
   - `ArtifactRollback` → restore `current → previous` (rollback in seconds)
   - `SupportsRollback`=Yes, `NeedsArtifactReboot`=No (theia restarts only the
     affected FCs via UCM; it never reboots for an update)
-- **`build-artifact.sh`** — packs a theia release tree (`bin/ lib/ config/ …`) into a
+- **`build-artifact.sh`** (not here: `mender/artifact/build-artifact.sh` in the
+  `ground-station` repo) — packs a theia release tree (`bin/ lib/ config/ …`) into a
   `theia-release` Mender artifact. Wraps `mender-artifact write module-image
   --type theia-release`. Usage:
   `build-artifact.sh <version> <release-dir> [device-type] [out.mender]`.
 - **`state-scripts/ArtifactInstall_Leave_01_ucm-request`** — the Mender → UCM bridge.
-  After the module lands the bits, this signals `UcmDaemon.RequestUpdate` (reusing
-  `deploy/vucm/campaign.sh`'s probe path) so the on-device UCM agent runs the AUTOSAR
+  After the module lands the bits, this signals `UcmDaemon.RequestUpdate` (through
+  `$THEIA_ROOT/bin/theia-migrate adopt`) so the on-device UCM agent runs the AUTOSAR
   lifecycle: stop/restart the affected FCs → PHM-health verify → ACTIVE or ROLLBACK.
   Non-zero exit → Mender rolls the install back (module restores `previous`).
   **Fail-closed:** UCM unreachable / not wired, or no `theia-migrate` on the rig,
@@ -181,7 +183,7 @@ sh platform/runtime/ota/test/test_modules.sh        # -v shows module output
 python3 -m pytest testing/deploy/test_ucm_adopt.py
 ```
 
-## Role split (see docs/tasks/TODO/ansible-mender-migration.md)
+## Role split
 
 - **Mender** = how the release *arrives*: download, integrity, the standalone
   install/commit/rollback state machine, and on-disk landing (release dir + symlink).
@@ -189,15 +191,16 @@ python3 -m pytest testing/deploy/test_ucm_adopt.py
   FSM (validate → stage → switch → supervisor restart → PHM verify → ACTIVE|ROLLBACK).
   UCM never downloads — Mender does. Mender never sequences services — UCM does.
 - **VUCM** = the fleet/campaign surface = a Mender server deployment group (OTA) plus
-  the Ansible controller (provisioning). `deploy/vucm/campaign.sh` drives one update;
+  the Ansible controller (provisioning). `fleet/campaign.sh` (in the `ground-station` repo) drives one update;
   in production a Mender deployment's state-script does the same `RequestUpdate`.
 
 ## Quick test (standalone, no server)
 
 ```sh
 # on the rig, as root:
-cp deploy/mender/modules/theia-release /usr/share/mender/modules/v3/ && chmod 755 $_
-deploy/mender/build-artifact.sh 2.0.0 /opt/theia/releases/2.0.0 theia-rig 2.0.0.mender
+cp platform/runtime/ota/modules/theia-release /usr/share/mender/modules/v3/ && chmod 755 $_
+# build-artifact.sh is mender/artifact/build-artifact.sh of the ground-station repo:
+build-artifact.sh 2.0.0 /opt/theia/releases/2.0.0 theia-rig 2.0.0.mender
 mender install 2.0.0.mender   # → lands releases/2.0.0 + switches current
 mender commit                 # keep   (or `mender rollback` to revert)
 ```

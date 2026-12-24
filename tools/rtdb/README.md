@@ -17,9 +17,9 @@ surface over gRPC).
 ./tools/rtdb/gen_protos.sh
 
 # 2. Use it (env.sh puts `rtdb` on PATH alongside `tdb`).
-rtdb ps                          # live tree (against 127.0.0.1:7700)
-rtdb --target 10.0.0.5:7700 ps   # a remote machine's com
-rtdb ps --follow                 # poll-stream the tree (Subscribe)
+rtdb ps                          # live process list (against 127.0.0.1:7700)
+rtdb --target 192.0.2.10:7700 ps # a remote machine's com
+rtdb ps --follow                 # the same, polled (Subscribe)
 rtdb supervisor                  # host facts
 rtdb loglevel sm debug           # set a node's log level live
 rtdb trace sm CAST_OUT           # enable a trace kind (control path)
@@ -29,19 +29,27 @@ rtdb                             # interactive REPL
 
 ## Verbs
 
-Identical to `tdb`, **minus `get-snapshot`** (per snapshots are a TIPC/artheia
-path with no gRPC surface). `--target host:port` selects the `com` endpoint
+The verbs it shares with `tdb`, **minus `get-snapshot`** (tdb's own, over TIPC;
+rtdb has `snapshot` through com), plus the verbs that go through com's `PerView`
+and `NmView`. `--target host:port` selects the `com` endpoint
 (default `127.0.0.1:7700`).
 
 | verb | purpose |
 |---|---|
-| `ps [--follow [s]]` | live supervisor tree (GetTree poll via Subscribe) |
+| `machines` | the cluster's machines (com's ListMachines) |
+| `apps [--follow [s]]` | the supervisor tree |
+| `ps [--follow [s]]` | flat process list: PID/TID/name |
 | `supervisor` / `info` | host facts (GetSystemInfo) |
 | `trace [off] <node> [KIND]` | ConfigureTrace — rtdb → com → supervisor → node |
 | `trace-config` | stored trace config (GetTraceConfig) |
 | `loglevel [<node> [lvl]]` | read / set a node's log level (live) |
-| `tracecat [--json]` | follow the trace stream (collector TraceStream gRPC; alias: `logcat`) |
+| `tracecat [--json]` | follow the TRACE stream (com's TraceForwarder, gRPC `:7710`) |
+| `logcat [<tag-glob>:<lvl> ...] [--json]` | follow the LOG stream (com's LogForwarder, gRPC `:7711`) |
 | `restart <name>` / `terminate <name>` | child lifecycle |
+| `schemas [<config_type>]` | per's schema registry (PerView) |
+| `snapshot [<label>]` | trigger a per config backup (PerView) |
+| `wifi scan\|status`, `vpn on\|off` | nm's wifi view and VPN policy (NmView) |
+| `sw` | each machine's software state, read from per |
 
 ## How the wire path looks
 
@@ -56,19 +64,17 @@ The live tree is a **poll**, not a push: the supervisor's event firehose is
 in-process only (no remote egress), so `com`'s `Subscribe` polls `GetTree` and
 streams each `TreeSnapshot` — exactly what `tdb ps --follow` does locally.
 
-`tracecat` (alias `logcat`) subscribes to the collector's own `TraceStream`
-gRPC (default `:7710`, `services/log` egress-direct); that endpoint moves into
-a `com` `TraceForwarder` runnable in a later phase. It follows TRACES, not logs
-— a real log-tailing `logcat` (a `svc/log` syslog-sink watcher) is a separate,
-unimplemented feature.
+`tracecat` and `logcat` are two verbs on two more gRPC servers of `com`, on the
+`--target` host: `tracecat` follows TRACES from the `TraceForwarder` (`:7710`),
+`logcat` follows the nodes' LOG lines from the `LogForwarder` (`:7711`).
 
 ## Regenerating stubs
 
 `./tools/rtdb/gen_protos.sh` runs `grpc_tools.protoc` against
 `services/com/proto/supervisor_bridge.proto` +
 `platform/proto/system/supervisor/supervisor.proto` +
-`platform/runtime/proto/platform_runtime/runtime.proto`
-(+ `services/log/proto/trace_stream.proto` when present), dropping
+`platform/runtime/proto/platform_runtime/runtime.proto` +
+`platform/proto/system/services/ucm/ucm.proto`, dropping
 `*_pb2.py` / `*_pb2_grpc.py` under `tools/rtdb/_gen/` (gitignored). Re-run
 after any `.art` edit that changes a supervisor message type.
 

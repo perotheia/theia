@@ -7,8 +7,8 @@ patches `bearer.c` to use `tipc_devmap.h` (an RCU side table keyed by the
 (eth bearer only: no udp_media, no crypto, no diag).
 
 Run `./build-tipc-ko.sh` **on the board** (kernel headers must be installed —
-L4T ships them). Proven on jason (AGX, 5.10.104-tegra) and exo (Orin Nano,
-5.15.148-tegra). The module tainting (out-of-tree, unsigned) is harmless —
+L4T ships them). Proven on an AGX (5.10.104-tegra) and an Orin Nano
+(5.15.148-tegra). The module tainting (out-of-tree, unsigned) is harmless —
 L4T does not enforce module signatures.
 
 Persisted: `/lib/modules/<ver>/extra/tipc.ko` + depmod + modules-load.d, so

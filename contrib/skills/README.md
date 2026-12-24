@@ -1,13 +1,15 @@
 # Skills
 
 Project skills for Claude Code, tracked here in `contrib/skills/` so they're
-versioned with the repo and shared across the team. Each subdirectory is one
-skill (a `SKILL.md` plus optional `references/`).
+versioned with the repo and shared across the team. A subdirectory with a
+`SKILL.md` (plus optional `references/`) is one skill; `work-with-me/` has
+none and is an MCP plugin.
 
 | Skill | What it's for |
 | --- | --- |
 | [`theia/`](theia/SKILL.md) | Orientation refresher for the whole project — the `.art` DSL, FCs, the Theia runtime, the supervisor, and the .art→manifest→build→deploy pipeline. Start here. |
-| [`tasks/`](tasks/) | The `docs/tasks/{BACKLOG,TODO,PROGRESS,DONE}` task-note workflow. |
+| [`tasks/`](tasks/) | A task-note kanban workflow (BACKLOG, TODO, PROGRESS, DONE). The board it works on is not part of this repository. |
+| [`work-with-me/`](work-with-me/README.md) | Not a skill: an MCP plugin that watches the human's edits so the agent can review them. `.mcp.json` wires it; it needs no link under `.claude/skills/`. |
 
 ## First-time setup: link them into `.claude/skills/`
 
@@ -19,8 +21,9 @@ tracked skills into it once. From the repo root:
 mkdir -p .claude/skills
 # Prune any dangling links (e.g. a skill that was renamed or removed).
 for l in .claude/skills/*; do [ -e "$l" ] || rm -f "$l"; done
-# (Re)link every tracked skill.
+# (Re)link every tracked skill (a directory that has a SKILL.md).
 for d in contrib/skills/*/; do
+    [ -f "${d}SKILL.md" ] || continue
     name=$(basename "$d")
     ln -sfn "../../contrib/skills/$name" ".claude/skills/$name"
 done

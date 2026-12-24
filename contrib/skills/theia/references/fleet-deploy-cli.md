@@ -18,6 +18,9 @@ The **usual order**: `enroll` a board → confirm with `fleet` → check builds 
 `releases` → `deploy` (or `rollout`) → watch with `deploy status` → `target
 delete` to decommission.
 
+`theia provision <rig>` installs the runtime plane alone through the same API;
+it is described in [provision-orchestrate.md](provision-orchestrate.md).
+
 Both verbs are thin clients over the GS web API. They mutate the fleet
 (orchestrate runtime debs, create Mender deployments), so they are **operator
 verbs**, not dev-loop verbs — they live in `tools/theia.py`, NOT in the theia
@@ -26,13 +29,20 @@ MCP server (which is dev-loop + inspect only, release/deploy human-gated).
 ## Environment
 
 ```
-$THEIA_GS_URL   GS base URL     (default http://10.0.0.99:8090)
+$THEIA_GS_URL   GS base URL     (http://<gs-host>:<port>; set it, the built-in default is one lab's address)
 $THEIA_GS_KEY   GS API key      (sent as X-API-Key on POST/DELETE; GET is open)
 ```
 
 `$THEIA_GS_KEY` must match the gs-api `GS_API_KEY` env (each ground station has its
 own; its value is never written in a document). GETs (`--list`, `status`, `list`) work without it;
 anything that mutates the fleet needs it.
+
+The two sides do not agree on the header today. The CLI sends the key as `X-API-Key`, on every
+call for which `$THEIA_GS_KEY` is set (`_gs` in `tools/theia.py`). The ground station's API reads
+only `X-GS-Key` and wants it on every `/api` route except `/api/health`, reads included
+(`api/gs_api/app.py` and `auth.py` in the `ground-station` repository), and its web server adds
+that header itself to each `/api` call it passes on (`web/nginx.conf.template`): so the CLI is
+let in when `$THEIA_GS_URL` is the web port, whatever its key, and gets a 401 from the API's own port.
 
 ## The two-plane model (why deploy touches two systems)
 
@@ -50,7 +60,7 @@ device = colony(runtime_build) + Mender(swp_build), gated on the device's
 inferred ABI matching the role's `abi`.
 
 ABI is LSB-codenamed: `bookworm-arm64` (rpi4), `focal-arm64` (jetson AGX),
-`jammy-arm64` (orin nano / exo), `noble-amd64` (taycann). The device's
+`jammy-arm64` (orin nano), `noble-amd64` (x86_64, Ubuntu 24.04). The device's
 `_rig_abi` tag must equal the role's `abi` or GS rejects the deploy.
 
 ## `theia enroll` — onboard a board (GS Connect / Create-Target)
@@ -71,10 +81,10 @@ theia enroll probe <host>                   # SSH-probe MAC+hostname (prefill)
 Two onboarding paths, matching the GS Connect modal:
 
 - **connect (reactive)** — the board is already checking in as `pending`
-  (`enroll pending` lists them by MAC). `enroll connect <mac> --name exo` accepts
+  (`enroll pending` lists them by MAC). `enroll connect <mac> --name <name>` accepts
   it. `--watch` polls until it shows present in the cluster.
 - **preauth (proactive)** — pre-authorize BEFORE the board checks in:
-  `enroll preauth --id <uuid> --pubkey @exo.pem --name exo`. Mender auto-accepts
+  `enroll preauth --id <uuid> --pubkey @<name>.pem --name <name>`. Mender auto-accepts
   when the board first connects reporting that UUID identity + key. `--id`
   defaults to a fresh UUID (printed).
 
@@ -164,7 +174,7 @@ theia deploy --list
 ```
 
 - `<distribution>` — a GS Distribution name (`theia deploy --list` to see them).
-- `<device>` — a device **NAME** (`exo`, `taycann`) or its GS UUID. The verb
+- `<device>` — a device **NAME** or its GS UUID. The verb
   resolves NAME → UUID via `GET /api/devices`.
 - `--version V` — the Distribution version; default is the **newest** for that name.
 - `--ip IP` — the IP colony SSHes to; default is the device's reachable_ip.
@@ -178,14 +188,14 @@ The verb is **arity-1**: one role → one device (the common single-board case).
 A multi-role Distribution errors out and points you at the GS UI. Extend the
 verb if a multi-board CLI deploy is ever needed.
 
-**Proven on exo:**
+**What it prints:**
 ```
-$ theia deploy exo-base exo --publish --watch
+$ theia deploy <distribution> <device> --publish --watch
 theia deploy: publish base-0.1.0-jammy-arm64 → mender: ok
-theia deploy: exo-base:0.1.0 → exo
-  role master: runtime 0.3.0-jammy-arm64 (colony a44f259c) + swp base-... (mender 7d009ba7)
-  colony a44f259c: finished (ok)
-  mender 7d009ba7: already-installed
+theia deploy: <distribution>:0.1.0 → <device>
+  role master: runtime 0.3.0-jammy-arm64 (colony <id>) + swp base-... (mender <id>)
+  colony <id>: finished (ok)
+  mender <id>: already-installed
 ```
 
 `--watch` reads both planes from `GET /api/deployments` (colony `base` rows,
@@ -198,14 +208,14 @@ if either plane fails.
 
 ```
 theia deploy status            # every deployment, both planes
-theia deploy status exo        # only rows naming this device
+theia deploy status <device>   # only rows naming this device
 ```
 
 Prints the aggregated `[base]`/`[app]` rows (colony + Mender), each with its
 `status` and non-zero `statistics.status` counts (`success=1`,
 `already-installed=1`, `failure=1`, …). The aggregate rows carry no device-id
 list, so the optional `[device]` filter matches the device **name** as a
-substring of the deployment name (`orchestrate-exo`, `exo-base-…`) — the same
+substring of the deployment name (`orchestrate-<device>`, `<device>-base-…`) — the same
 linkage the GS Action History surfaces.
 
 ## `theia rollout` — phased app-SWP upgrade across a fleet
@@ -242,7 +252,7 @@ with `theia deploy` if the gate rejects.)
 as the index — not counts. `status` also prints `sw_compare`: per-board
 current→target with a ✓ when a board is already at target.
 
-**Proven on exo (full lifecycle, 3-device `theia-rig` fleet, 2 phases):**
+**The full lifecycle (2 phases):**
 `create` → phase 1 launched (Mender deploying) → `status` (phase 1/2, sw_compare) →
 `advance` → `abort` → `delete`.
 
@@ -304,6 +314,8 @@ that rig. `<device>` is a NAME or GS id.
 | `rollout abort` | `POST /api/deployments/rollouts/{name}/abort` |
 | `rollout list` | `GET /api/deployments/rollouts` |
 | `rollout delete` | `DELETE /api/deployments/rollouts/{name}` |
+| `provision` | `POST /api/deployments/base` |
+| `provision --list` / `provision status` | `GET /api/planes/runtime`, `GET /api/deployments` |
 
 ## Mental model
 

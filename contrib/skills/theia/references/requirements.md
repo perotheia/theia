@@ -44,9 +44,3 @@ O(N²) parse). That's backwards. The whole psp-bus-node session became
 **regression recovery**: rebuilding state we already had. The non-functional
 problem was real, but the fix was a catalog/lazy-parse projection, not deleting
 the bus nodes.
-
-## See also
-
-- The recovered impl + its lazy-parse fix: `project-psp-bus-node-catalog-fallback`
-  memory.
-- Reuse, don't strip (the runtime): `feedback-dont-rewrite-runtime` memory.

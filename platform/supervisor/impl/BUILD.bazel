@@ -52,6 +52,7 @@ cc_library(
     name = "supervisor_engine",
     srcs = [
         "core/bridge.cpp",
+        "core/fragments.cpp",
         "core/memory_group.cpp",
         "core/registry.cpp",
         "core/runtime.cpp",
@@ -59,6 +60,7 @@ cc_library(
     ],
     hdrs = [
         "core/bridge.h",
+        "core/fragments.h",
         "core/memory_group.h",
         "core/registry.h",
         "core/runtime.h",

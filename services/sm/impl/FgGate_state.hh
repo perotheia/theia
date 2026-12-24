@@ -15,11 +15,9 @@
 
 namespace ara::sm {
 
-// FgGate is the MULTI-FG authority: it tracks each Function Group's lifecycle
-// state in a map (fg id → FgState ordinal) and drives that FG's mapped
-// supervision sub-tree via the supervisor (sm_sup_link). A single FunctionGroupSm
-// statem node remains as the MachineFG(0) reference for trace/observability, but
-// the per-FG fan-out lives here.
+// FgGate records each Function Group's lifecycle state in a map (fg id → FgState
+// ordinal); nothing is stopped or started by it. A single FunctionGroupSm statem
+// node remains as the MachineFG(0) reference for trace/observability.
 struct FgGateState {
     // fg id → current FgState (0 FG_OFF .. 4 FG_RESTART). A missing fg defaults
     // to FG_OFF on first reference.

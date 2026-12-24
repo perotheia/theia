@@ -1,0 +1,220 @@
+#include "fragments.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <stdexcept>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
+
+namespace supervisor {
+
+namespace {
+
+constexpr size_t kMaxFile        = 256 * 1024;
+constexpr int    kMaxShutdownMs  = 30000;   // the supervisor waits this long, doing nothing else
+
+[[noreturn]] void refuse(const std::string& why) { throw std::runtime_error(why); }
+
+std::string cause() { return std::strerror(errno); }
+
+void judge(const struct stat& st, const std::string& what, const std::set<uid_t>& owners) {
+    if (!owners.count(st.st_uid)) refuse(what + " belongs to user " + std::to_string(st.st_uid));
+    // In a folder with the sticky bit nobody moves another's file away.
+    const bool sticky = S_ISDIR(st.st_mode) && (st.st_mode & S_ISVTX);
+    if ((st.st_mode & 022) && !sticky) refuse(what + " can be written by group or others");
+}
+
+// `path` and every folder above it: who may write one of these may put another file there.
+void judge_path(const std::string& path, const std::set<uid_t>& owners, const std::string& root) {
+    char real[PATH_MAX];
+    if (!::realpath(path.c_str(), real)) refuse(path + ": " + cause());
+    std::string p = real, top = "/";
+    if (!root.empty()) {
+        char r[PATH_MAX];
+        if (!::realpath(root.c_str(), r)) refuse(root + ": " + cause());
+        top = r;
+        const std::string in = top == "/" ? top : top + "/";
+        if (p != top && p.compare(0, in.size(), in) != 0) refuse(path + " leads out of " + root);
+    }
+    for (;;) {
+        struct stat st;
+        if (::stat(p.c_str(), &st) != 0) refuse(p + ": " + cause());
+        judge(st, p, owners);
+        if (p == top || p == "/") return;
+        const size_t cut = p.rfind('/');
+        p = cut == 0 ? "/" : p.substr(0, cut);
+    }
+}
+
+std::string read_file(const std::string& path, const std::set<uid_t>& owners) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) refuse(errno == ELOOP ? "a link, not a file" : "cannot be read: " + cause());
+    struct Close { int fd; ~Close() { ::close(fd); } } closer{fd};
+    struct stat st;
+    if (::fstat(fd, &st) != 0) refuse("cannot be read: " + cause());
+    if (!S_ISREG(st.st_mode)) refuse("not a file");
+    judge(st, "the file", owners);
+    std::string text;
+    char buf[4096];
+    for (;;) {
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) refuse("cannot be read: " + cause());
+        if (n == 0) return text;
+        text.append(buf, static_cast<size_t>(n));
+        if (text.size() > kMaxFile) refuse("larger than 256 KB");
+    }
+}
+
+bool good_name(const std::string& n) {
+    return !n.empty() && n.size() < 64 &&
+           std::all_of(n.begin(), n.end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; });
+}
+
+using Address = std::pair<unsigned long, unsigned long>;
+
+struct Taken {
+    std::set<std::string> names, nodes;
+    std::set<Address>     addresses;
+};
+
+bool address_of(const NodeInfo& n, Address& a) {
+    if (n.tipc_type.empty()) return false;
+    a.first  = std::stoul(n.tipc_type, nullptr, 0);
+    a.second = n.tipc_instance.empty() ? 0 : std::stoul(n.tipc_instance, nullptr, 0);
+    return true;
+}
+
+void collect(const Node& n, Taken& t) {
+    if (n.is_supervisor()) {
+        t.names.insert(n.sup.name);
+        for (const auto& c : n.sup.children) collect(*c, t);
+        return;
+    }
+    t.names.insert(n.worker.name);
+    for (const auto& i : n.worker.nodes) {
+        t.nodes.insert(i.name);
+        Address a;
+        try { if (address_of(i, a)) t.addresses.insert(a); } catch (const std::exception&) {}
+    }
+}
+
+void judge_name(const std::string& n, const std::set<std::string>& taken) {
+    if (!good_name(n)) refuse("'" + n + "' is not a name (letters, digits, _ and -, at most 63)");
+    if (taken.count(n)) refuse("the name '" + n + "' is taken");
+    // RestartChild X_sup means the child X when there is one (runtime.cpp, do_restart_child).
+    const std::string suf = "_sup";
+    if (taken.count(n + suf)) refuse("child '" + n + "' and group '" + n + suf + "' cannot be told apart");
+    if (n.size() > suf.size() && n.compare(n.size() - suf.size(), suf.size(), suf) == 0 &&
+        taken.count(n.substr(0, n.size() - suf.size())))
+        refuse("'" + n + "' and '" + n.substr(0, n.size() - suf.size()) + "' cannot be told apart");
+}
+
+void judge_program(const WorkerNode& w, const TreeFolder& f) {
+    if (w.start_cmd.empty()) refuse("child '" + w.name + "' has no start_cmd");
+    const std::string& p = w.start_cmd[0];
+    if (p.empty() || p[0] != '/') refuse("child '" + w.name + "': '" + p + "' is not an absolute path");
+    const std::string at = f.root + p;
+    char real[PATH_MAX];
+    if (!::realpath(at.c_str(), real)) refuse("child '" + w.name + "': " + p + ": " + cause());
+    struct stat st;
+    if (::stat(real, &st) != 0 || !S_ISREG(st.st_mode) || !(st.st_mode & 0111))
+        refuse("child '" + w.name + "': " + p + " is not a program");
+    const std::string opt = f.root + "/opt/theia/";
+    if (at.compare(0, opt.size(), opt) == 0 || std::string(real).compare(0, opt.size(), opt) == 0)
+        refuse("child '" + w.name + "': " + p + " lies under /opt/theia, which its own user may write");
+    try {
+        judge_path(at, f.owners, f.root);
+    } catch (const std::exception& e) {
+        refuse("child '" + w.name + "': " + e.what());
+    }
+}
+
+void judge_group(const Node& group, const std::string& name, const TreeFolder& f, Taken& all) {
+    const SupervisorNode& g = group.sup;
+    if (g.name != name) refuse("the group is called '" + g.name + "', the file '" + name + "'");
+    if (g.on_limit != OnLimit::StopGroup) refuse("on_limit can only be 'stop_group'");
+    if (g.children.empty()) refuse("no children");
+    Taken t = all;
+    judge_name(g.name, t.names);
+    t.names.insert(g.name);
+    for (const auto& c : g.children) {
+        if (c->is_supervisor()) refuse("a group in the group ('" + c->sup.name + "')");
+        const WorkerNode& w = c->worker;
+        judge_name(w.name, t.names);
+        t.names.insert(w.name);
+        if (w.shutdown.kind == Shutdown::kInfinity || w.shutdown.timeout_ms < 0 ||
+            w.shutdown.timeout_ms > kMaxShutdownMs)
+            refuse("child '" + w.name + "': shutdown is longer than 30 s, and the supervisor would wait");
+        for (const auto& n : w.nodes) {
+            if (!t.nodes.insert(n.name).second) refuse("the node name '" + n.name + "' is taken");
+            Address a;
+            bool has = false;
+            try { has = address_of(n, a); } catch (const std::exception&) {
+                refuse("node '" + n.name + "': '" + n.tipc_type + ":" + n.tipc_instance + "' is not an address");
+            }
+            if (has && !t.addresses.insert(a).second)
+                refuse("the address " + n.tipc_type + ":" + std::to_string(a.second) + " of node '" + n.name + "' is taken");
+        }
+        judge_program(w, f);
+    }
+    all = std::move(t);
+}
+
+}  // namespace
+
+TreeFolder tree_folder() {
+    TreeFolder f;
+    const char* d = std::getenv("THEIA_TREE_DIR");
+    f.is_default = !(d && *d);
+    f.path = f.is_default ? kTreeDir : d;
+    if (!f.is_default) f.owners.insert(::geteuid());
+    return f;
+}
+
+std::vector<Fragment> read_fragments(const TreeFolder& folder, const Node& base) {
+    std::vector<Fragment> out;
+    const std::string dir = folder.root + folder.path;
+    DIR* d = ::opendir(dir.c_str());
+    if (!d) {
+        if (errno == ENOENT) return out;
+        throw std::runtime_error(dir + ": " + cause());
+    }
+    while (const dirent* e = ::readdir(d)) {
+        const std::string n = e->d_name;
+        if (n.size() <= 5 || n[0] == '.' || n.compare(n.size() - 5, 5, ".json") != 0) continue;
+        Fragment f;
+        f.file  = n;
+        f.group = n.substr(0, n.size() - 5);
+        out.push_back(std::move(f));
+    }
+    ::closedir(d);
+    std::sort(out.begin(), out.end(), [](const Fragment& a, const Fragment& b) { return a.file < b.file; });
+
+    std::string folder_bad;
+    try { judge_path(dir, folder.owners, folder.root); } catch (const std::exception& e) { folder_bad = e.what(); }
+
+    Taken all;
+    collect(base, all);
+    for (Fragment& f : out) {
+        try {
+            if (!folder_bad.empty()) refuse("the folder: " + folder_bad);
+            f.text = read_file(dir + "/" + f.file, folder.owners);
+            auto g = load_group(f.text, &f.version);
+            judge_group(*g, f.group, folder, all);
+            f.tree = std::move(g);
+        } catch (const std::exception& e) {
+            f.why = e.what();
+        }
+    }
+    return out;
+}
+
+}  // namespace supervisor

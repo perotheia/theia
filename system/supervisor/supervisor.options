@@ -20,7 +20,6 @@ services.supervisor.ControlReply.message            max_size:160
 services.supervisor.ControlReply.child_name         max_size:64
 services.supervisor.ControlReply.trace_config_list  max_size:1024
 services.supervisor.ChildSelector.name              max_size:64
-services.supervisor.DeleteChildRequest.name         max_size:64
 services.supervisor.GetChildRequest.name            max_size:64
 
 # ---- trace config (read-back) --------------------------------------------

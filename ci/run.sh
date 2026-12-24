@@ -331,6 +331,10 @@ s6() {
         quiet "s6 late" bazel build //apps/... @pero_theia//platform/runtime:node_host \
             @pero_theia//platform/supervisor/main:supervisor || return 1
         python3 "$ROOT/platform/supervisor/test/test_late_child.py" "$late" my_radio || fail "s6 late child"
+        log "s6: live — a group laid as a file of the tree: started, changed, refused, gone"
+        ( cd "$ROOT" && quiet "s6 tree" bazel build //platform/supervisor/main:supervisor //platform/supervisor/tree:theia-tree ) || return 1
+        python3 "$ROOT/platform/supervisor/test/test_tree_files.py" "$ROOT/bazel-bin/platform/supervisor/main/supervisor" \
+            "$ROOT/bazel-bin/platform/supervisor/tree/theia-tree" || fail "s6 tree files"
         cd "$ws"
     fi
 

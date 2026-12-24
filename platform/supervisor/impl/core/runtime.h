@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "fragments.h"
 #include "memory_group.h"
 #include "registry.h"
 #include "spec.h"
@@ -219,6 +220,13 @@ struct TreeRow {
 //
 // Flat fields (not a union): only the ones an op needs are populated. Trivially
 // movable; the queue owns it by value.
+// One file of the tree's folder, as ListFragments and Reload tell it.
+struct FragmentRow {
+    enum Result { kTaken, kStarted, kChanged, kRemoved, kRefused };   // the wire's ordinals
+    std::string file, group, version, why;
+    Result      result{kTaken};
+};
+
 struct ExecReply {
     uint32_t                    status{0};   // ControlReply.status ordinal
     bool                        ok{false};   // configure_* resolve result
@@ -239,11 +247,13 @@ struct ExecReply {
     uint64_t                    tomb_total{0};   // full file size
     bool                        tomb_truncated{false};
     HealthData                  health;          // GetHealth
+    std::vector<FragmentRow>    fragments;       // Reload, ListFragments
+    std::string                 message;         // Reload: why it was refused as a whole
 };
 
 struct ExecCommand {
     enum class Op {
-        StartChild, DeleteChild, RestartChild, SuspendChild, ResumeChild,
+        StartChild, Reload, ListFragments, RestartChild, SuspendChild, ResumeChild,
         TerminateChild, OnHeartbeat, OnSendTimeout, ConfigureTrace,
         ConfigureLogLevel, GetTree, GetSystemInfo, GetTraceConfig,
         GetLogLevelConfig, GetLoggerPolicy, GetTombstone, GetHealth, Shutdown,
@@ -400,14 +410,22 @@ public:
 
     // StartChild: start a declared child that does not run (by name alone).
     uint32_t ctl_start_child(const ExecCommand& c);
-    uint32_t ctl_delete_child(const std::string& name);
+
+    // The files of the tree (fragments.h). set_tree(): before run(); without it there are none.
+    // ctl_reload reads the folder again and makes the tree what the files say: a file that is new
+    // or changed starts its group, one that is gone or refused has it stopped. The base manifest
+    // is not read anew: a changed one refuses the whole reload (status 4), the restart takes it.
+    void     set_tree(TreeFolder folder, std::string manifest_path);
+    uint32_t ctl_reload(std::vector<FragmentRow>& rows, std::string& message);
+    std::vector<FragmentRow> ctl_list_fragments() const { return fragment_rows_; }
+
     uint32_t ctl_restart_child(const std::string& name);
     uint32_t ctl_terminate_child(const std::string& name);
     uint32_t ctl_suspend_child(const std::string& name);
     uint32_t ctl_resume_child(const std::string& name);
 
-    // The name → TIPC address index: the manifest's nodes and those of the children
-    // added since. SupervisorCtl resolves a trace/log target off it DIRECTLY from its
+    // The name → TIPC address index: the nodes of the manifest and of the tree's
+    // files. SupervisorCtl resolves a trace/log target off it DIRECTLY from its
     // own thread (no command-queue hop). See registry.h.
     const Registry& registry() const { return registry_; }
 
@@ -501,10 +519,18 @@ private:
 
     std::unique_ptr<Node>            root_node_;
     SupervisorNode*                  root_;
-    // Name → TIPC address index of root_node_, rebuilt when a child is added or
-    // deleted; resolve() is safe from any thread. See registry.h.
+    // Name → TIPC address index of root_node_, rebuilt at a reload; resolve() is safe from any thread. See registry.h.
     Registry                         registry_;
     MemoryGroups                     memory_groups_;
+
+    // The root's children from base_children_ on are the groups of fragments_, in this order.
+    struct Laid { std::string file, text; };
+    TreeFolder                       tree_folder_;
+    std::string                      manifest_path_, manifest_text_;
+    size_t                           base_children_{0};
+    std::vector<Laid>                laid_;
+    std::vector<FragmentRow>         fragment_rows_;   // as they are now
+    void forget_group(SupervisorNode& group);          // stop its children, drop what is kept of them
     std::vector<std::string>         install_dirs_;  // THEIA_INSTALL_DIR colon-split
     std::string                      machine_name_;   // this board (GetSystemInfo)
     std::atomic<bool>                shutdown_requested_{false};
@@ -567,14 +593,8 @@ private:
     WorkerNode*     find_worker_by_name(const std::string& name);
     SupervisorNode* find_supervisor_by_name(const std::string& name);
 
-    // OTP start_child / delete_child: hot-add and hot-remove. Both
-    // mutate the parent supervisor's children vector in place.
-    // start_child returns the newly-spawned pid (or -1 if start_cmd
-    // is missing / fork failed).
-    // delete_child fails with status=running if the spec is still
-    // running; the caller must terminate_child first.
+    // StartChild, by name: returns the pid, or -1.
     pid_t        do_start_child(const ExecCommand& c, uint32_t& status);
-    uint32_t     do_delete_child(const std::string& name);
 
     // RestartChild = stop then start. TerminateChild = stop with the
     // spec retained for a later RestartChild.

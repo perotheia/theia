@@ -216,6 +216,9 @@ class SupervisorClient:
         return self._stub.TerminateChild(
             _sup.ChildSelector(name=name, no_restart=True), timeout=timeout)
 
+    def list_fragments(self, timeout: float = 2.0, machine: str = "") -> Any:
+        return self._stub.ListFragments(_br.FragmentsCall(machine=machine), timeout=timeout)
+
     def stop(self) -> None:
         self._channel.close()
 

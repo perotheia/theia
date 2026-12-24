@@ -45,7 +45,8 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 | NmView/WifiScan | rig |
 | SupervisorView/RestartChild | operator |
 | SupervisorView/TerminateChild | operator |
-| SupervisorView/DeleteChild | operator |
+| SupervisorView/Reload | operator |
+| SupervisorView/ListFragments | rig |
 | SupervisorView/ConfigureLogLevel | operator |
 | SupervisorView/ConfigureTrace | operator |
 | SupervisorView/GetTombstone | operator (crash memory, not for peers) |

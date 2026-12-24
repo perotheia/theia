@@ -157,6 +157,38 @@ them, each with a full budget. The default is `"escalate"`; the root cannot have
 A supervisor from before this ignores the word. A child that dies more slowly than the limit
 counts is restarted for ever, as in any group.
 
+## A group that comes with a package: the files of the tree
+
+A plugin does not change `executor.json`. Its package lays one file, `/usr/lib/theia/tree.d/NAME.json`,
+and tells the supervisor to look:
+
+```json
+{"name": "radio", "version": "1.2.0", "strategy": "one_for_one", "max_restarts": 3, "max_seconds": 5,
+ "children": [{"name": "radio_daemon", "type": "worker", "restart": "permanent", "shutdown": 1000,
+               "start_cmd": ["/usr/lib/plugins/radio/radio"],
+               "nodes": [{"name": "radio_plugin", "tipc_type": "0x80010100", "tipc_instance": "0"}]}]}
+```
+
+```sh
+theia-tree reload --check radio   # 0: its children run for 10 s without a restart; 1: why not
+theia-tree list                   # every file, its version, and why one is refused
+```
+
+- One file is one group, called like the file, of workers only. `version` is for people (`tdb ps` shows it).
+  The other words are those of `executor.json`. `on_limit` is `stop_group`: a plugin takes nobody with it.
+- The groups start after the base tree, in the order of the file names. A supervisor that starts anew reads
+  the same folder, so it has the same tree.
+- `reload`: a new file starts its group, a changed one is stopped and started anew, one that is gone is
+  stopped and out of the tree. A file with the same content is not touched, and what is held stays held.
+- Refused, with the reason in the log, in `theia-tree list` and in `tdb ps`: a name or a TIPC address that the
+  base tree or an earlier file has; a group in the group; a child `X` beside a group `X_sup`; a program that is
+  not an absolute path, that is missing, or under `/opt/theia`; a `shutdown` over 30 s. A refused file does
+  not keep its former group: that is stopped. The other files are taken.
+- Only root may be able to write the folder, the file, the program and the folders above them. `THEIA_TREE_DIR`
+  names another folder for a test; there they may be the supervisor's own user's too, and the log says so.
+- A changed `executor.json` is not taken by a reload, which then refuses as a whole: restart the supervisor.
+- When an image is built: `theia-tree check EXECUTOR_JSON /usr/lib/theia/tree.d ROOTFS`.
+
 ## How much memory a child may use: `memory_max_bytes`
 
 ```python

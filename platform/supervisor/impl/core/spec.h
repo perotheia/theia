@@ -218,6 +218,10 @@ struct Node {
 std::unique_ptr<Node> load_manifest(const std::string& path,
                                     std::string* machine_out = nullptr);
 
+// One group on its own: a file of the tree's folder (fragments.h). on_limit is 'stop_group'
+// when it is not written; `version` is required. Throws as load_manifest does.
+std::unique_ptr<Node> load_group(const std::string& text, std::string* version_out);
+
 // String <-> enum helpers (used by both loader and logging).
 RestartStrategy parse_strategy(const std::string& s);
 RestartType     parse_restart_type(const std::string& s);

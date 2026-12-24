@@ -48,7 +48,9 @@ using GetChildRequest = system_supervisor_GetChildRequest;
 using ChildState = system_supervisor_ChildState;
 using StartChildRequest = system_supervisor_StartChildRequest;
 using ControlReply = system_supervisor_ControlReply;
-using DeleteChildRequest = system_supervisor_DeleteChildRequest;
+using ReloadRequest = system_supervisor_ReloadRequest;
+using FragmentList = system_supervisor_FragmentList;
+using ListFragmentsRequest = system_supervisor_ListFragmentsRequest;
 using ChildSelector = system_supervisor_ChildSelector;
 using Stop = system_supervisor_Stop;
 using PgJoinReq = system_supervisor_PgJoinReq;
@@ -222,7 +224,10 @@ public:
     ControlReply handle_call(const StartChildRequest& req,
                                             SupervisorCtlState& s);
 
-    ControlReply handle_call(const DeleteChildRequest& req,
+    FragmentList handle_call(const ReloadRequest& req,
+                                            SupervisorCtlState& s);
+
+    FragmentList handle_call(const ListFragmentsRequest& req,
                                             SupervisorCtlState& s);
 
     ControlReply handle_call(const ChildSelector& req,

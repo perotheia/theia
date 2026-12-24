@@ -431,9 +431,9 @@ each.
 ## The supervisor
 
 `platform/supervisor/` — a fork/exec orchestrator (one Process
-per FC binary + per vendor app), owning Function-Group state. It exposes a
+per FC binary + per vendor app). It exposes a
 **control surface** (`RestartChild`/`TerminateChild`/`StartChild`/
-`DeleteChild`, `ConfigureTrace`, `ConfigureLogLevel`) as a `gen_server`
+`Reload`, `ConfigureTrace`, `ConfigureLogLevel`) as a `gen_server`
 node on the standard Theia transport (nanopb `ControlRequest`), runs a
 **heartbeat watchdog**.
 
@@ -441,7 +441,9 @@ The supervisor starts what the board's files declare, and nothing else. `StartCh
 name alone: it starts a declared child that does not run (one with `run_on_start: false`, one
 that was held, one that was given up); a command, environment or parent in the message is not
 used. Status 7 = the name is not declared, 5 = it runs already, 4 = the name is a group. A
-process that is not in the manifest cannot be added to a running tree.
+process that is in no file cannot be added to a running tree. A plugin's package brings its own
+file, one group in `/usr/lib/theia/tree.d/`, and `theia-tree reload` takes it
+([the files of the tree](references/manifest-py-syntax.md)).
 
 The `com` FC bridges theia↔gRPC to external tools (`rtdb`, `supervisor-gui`, `rf-theia`).
 

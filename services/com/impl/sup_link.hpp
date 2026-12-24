@@ -38,7 +38,6 @@ constexpr uint32_t kMaxSupInstance     = 16u;         // machine-count ceiling
 // (platform/supervisor/src/control_node.cpp + ComGrpcProxy_handlers.cc).
 enum SupOpKind : uint32_t {
     kSupOpStartChild        = 3,
-    kSupOpDeleteChild       = 4,
     kSupOpRestartChild      = 5,
     kSupOpTerminateChild    = 6,
     kSupOpStop              = 7,
@@ -61,6 +60,7 @@ struct SupReply {
     std::string system_info;         // raw SystemInfo bytes (GetSystemInfo)
     std::string log_level_list;      // raw LogLevelConfigList bytes
     std::string health;              // raw HealthBeacon bytes (GetHealth)
+    std::string fragments;           // raw FragmentList bytes (Reload, ListFragments)
     // GetTombstone — a crashed child's tombstone (capped at the source).
     bool        tomb_found     = false;
     bool        tomb_truncated = false;
@@ -103,7 +103,9 @@ public:
     bool start_child(const std::string& name, SupReply& out,
                      int timeout_ms = 5000);
     bool name_op(uint32_t op_kind, const std::string& name, SupReply& out,
-                 int timeout_ms = 5000);   // Delete/Restart/Terminate
+                 int timeout_ms = 5000);   // Restart/Terminate
+    // The files of the tree. A reload stops and starts groups before it answers.
+    bool fragments(bool reload, SupReply& out);
     bool stop_supervisor(SupReply& out, int timeout_ms = 5000);
     bool configure_log_level(const std::string& target_node,
                              const std::string& level, SupReply& out,

@@ -190,7 +190,9 @@ int main(int argc, char** argv) {
             supervisor_ctl_cfg, supervisor_ctl);
         config_mux.register_call<StartChildRequest, ControlReply>(
             supervisor_ctl_cfg, supervisor_ctl);
-        config_mux.register_call<DeleteChildRequest, ControlReply>(
+        config_mux.register_call<ReloadRequest, FragmentList>(
+            supervisor_ctl_cfg, supervisor_ctl);
+        config_mux.register_call<ListFragmentsRequest, FragmentList>(
             supervisor_ctl_cfg, supervisor_ctl);
         config_mux.register_call<ChildSelector, ControlReply>(
             supervisor_ctl_cfg, supervisor_ctl);

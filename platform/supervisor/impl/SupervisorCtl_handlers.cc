@@ -599,21 +599,41 @@ ControlReply SupervisorCtl::handle_call(
     return rep;
 }
 
-ControlReply SupervisorCtl::handle_call(
-        const DeleteChildRequest& req,
-        SupervisorCtlState& /*s*/) {
-    using Op = ::supervisor::ExecCommand::Op;
-    const std::string name = s(req.name);
+namespace {
+FragmentList fragment_list(::supervisor::ExecCommand::Op op) {
+    FragmentList out{};
     auto* eng = engine();
-    uint32_t status = 4;
-    if (eng) {
-        auto c = exec_cmd(Op::DeleteChild);
-        c.name = name;
-        status = eng->call(std::move(c)).status;
+    if (!eng) {
+        out.status = 4;
+        std::snprintf(out.message, sizeof(out.message), "the supervisor is not up yet");
+        return out;
     }
-    ControlReply rep;
-    set_reply(rep, status, name);
-    return rep;
+    const auto rep = eng->call(exec_cmd(op));
+    out.status = rep.status;
+    std::snprintf(out.message, sizeof(out.message), "%s", rep.message.c_str());
+    for (const auto& r : rep.fragments) {
+        if (out.fragments_count >= sizeof(out.fragments) / sizeof(out.fragments[0])) {
+            std::snprintf(out.message, sizeof(out.message), "%zu files, only the first %u are listed",
+                          rep.fragments.size(), static_cast<unsigned>(out.fragments_count));
+            break;
+        }
+        auto& f = out.fragments[out.fragments_count++];
+        std::snprintf(f.file, sizeof(f.file), "%s", r.file.c_str());
+        std::snprintf(f.group, sizeof(f.group), "%s", r.group.c_str());
+        std::snprintf(f.version, sizeof(f.version), "%s", r.version.c_str());
+        std::snprintf(f.why, sizeof(f.why), "%s", r.why.c_str());
+        f.result = static_cast<system_supervisor_FragmentResult>(r.result);
+    }
+    return out;
+}
+}  // namespace
+
+FragmentList SupervisorCtl::handle_call(const ReloadRequest& /*req*/, SupervisorCtlState& /*s*/) {
+    return fragment_list(::supervisor::ExecCommand::Op::Reload);
+}
+
+FragmentList SupervisorCtl::handle_call(const ListFragmentsRequest& /*req*/, SupervisorCtlState& /*s*/) {
+    return fragment_list(::supervisor::ExecCommand::Op::ListFragments);
 }
 
 // RestartChild AND TerminateChild both take ChildSelector, so the runtime

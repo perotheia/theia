@@ -6,6 +6,14 @@ package system_supervisor;
 
 import "platform_runtime/runtime.proto";
 
+enum FragmentResult {
+    FragmentResult_UNCHANGED = 0;
+    FragmentResult_STARTED = 1;
+    FragmentResult_CHANGED = 2;
+    FragmentResult_REMOVED = 3;
+    FragmentResult_REFUSED = 4;
+}
+
 message ChildState {
     string name = 1;
     string parent_name = 2;
@@ -181,8 +189,26 @@ message StartChildRequest {
     ChildSpec spec = 1;
 }
 
-message DeleteChildRequest {
-    string name = 1;
+message ReloadRequest {
+    // empty body
+}
+
+message ListFragmentsRequest {
+    // empty body
+}
+
+message FragmentState {
+    string file = 1;
+    string group = 2;
+    string version = 3;
+    FragmentResult result = 4;
+    string why = 5;
+}
+
+message FragmentList {
+    uint32 status = 1;
+    string message = 2;
+    repeated FragmentState fragments = 3;
 }
 
 message TraceConfig {

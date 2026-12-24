@@ -1,21 +1,17 @@
-// User handler bodies for FgGate — the MULTI-FG authority.
+// User handler bodies for FgGate — the state of every Function Group.
 //
 // HAND-OWNED (regenerated only with --force). FgGate is the only TIPC-reachable
 // surface for FG events: it receives FgLifecycleIn events (each carrying its
-// target `fg`) + the PHM health stream, and now OWNS the per-FG lifecycle —
-// tracking each Function Group's FgState in a map and DRIVING that FG's mapped
-// supervision sub-tree via the supervisor (sm_sup_link). This realises the
-// SM-decides → EM-executes contract PER FUNCTION GROUP (not just one MachineFG):
-// PHM degrades FC X (fg=N) → FgGate drops FG N to Restart → supervisor stops
-// network_sup/app_sup/… while the OTHER FGs stay up.
+// target `fg`) + the PHM health stream, and keeps the state of each Function Group in a map.
+// The states are a RECORD: nothing is stopped or started by them. The supervisor starts what the
+// board's files declare, and which groups run is decided there.
 //
 // The FunctionGroupSm statem node remains as the MachineFG(0) reference (its
 // STATEM trace shows the canonical lifecycle); fg=0 events still drive it for
-// observability. Every fg (incl. 0) is also tracked + executed here.
+// observability. Every fg (incl. 0) is also tracked here.
 
 #include "lib/FgGate.hh"
 #include "lib/FunctionGroupSm.hh"   // the MachineFG reference FSM
-#include "impl/sm_sup_link.hpp"     // FgId/fg_subtree + the supervisor RemoteRef
 
 #include "NodeRef.hh"   // theia::runtime::LocalRef
 
@@ -45,34 +41,19 @@ void mirror_machine_fg(const char* node, const char* name, Evt evt) {
     theia::runtime::post_event(ref.target(), std::move(evt));
 }
 
-// The per-FG transition + EXECUTE. Apply the FgState transition for `fg`, then
-// drive its mapped supervision sub-tree (stop on OFF/RESTART/SHUTDOWN-desired,
-// start on STARTUP/RUNNING). The supervisor REALISES the desired state; crash-
-// recovery stays its own job (stop_subtree uses no_restart so SM's desired-OFF
-// doesn't fight an autonomous restart).
-void fg_transition(FgGate* self, FgGateState& s, uint32_t fg,
-                   uint8_t to_state, const char* ev) {
+// The Function Groups that this gate names itself; the others come with their number.
+constexpr uint32_t FG_MACHINE = 0;   // the whole machine
+constexpr uint32_t FG_NETWORK = 2;   // nm and what stands on it
+
+void fg_transition(FgGate* self, FgGateState& s, uint32_t fg, uint8_t to_state, const char* ev) {
     s.set_state(fg, to_state);
-    const std::string sub = fg_subtree(fg);
-    self->log().info(std::string("FG[") + std::to_string(fg) + " " + sub +
-        "] " + ev + " → state=" + std::to_string((unsigned)to_state));
-    switch (to_state) {
-    case 1 /*FG_STARTUP*/:
-    case 2 /*FG_RUNNING*/:
-        SmSupLink::instance().start_subtree(sub);   // desired-ON
-        break;
-    case 3 /*FG_SHUTDOWN*/:
-    case 4 /*FG_RESTART*/:
-        SmSupLink::instance().stop_subtree(sub);    // desired-OFF (no_restart hold)
-        break;
-    default: /*FG_OFF*/ break;                       // already stopped
-    }
+    self->log().info("FG[" + std::to_string(fg) + "] " + ev + " → state=" + std::to_string(unsigned(to_state)));
 }
 
 }  // namespace
 
 void FgGate::init(FgGateState& /*s*/) {
-    this->log().info("fg gate up — multi-FG authority (per-FG state + EM drive)");
+    this->log().info("fg gate up — the state of each Function Group, as a record");
     // PG: consume phm's health broadcast. phm now PG-multicasts PhmHealthStatus
     // (no longer a direct cast); join the group so the supervisor adds us as a
     // member and the multicast reaches handle_cast(const PhmHealthStatus&). The
@@ -87,7 +68,7 @@ void FgGate::init(FgGateState& /*s*/) {
 void FgGate::handle_info(const char* /*info*/, FgGateState& /*s*/) {
 }
 
-// ---- FgLifecycleIn events — route by msg.fg to that FG's state + sub-tree. --
+// ---- FgLifecycleIn events — route by msg.fg to that FG's state. --
 
 void FgGate::handle_cast(const FgStart& msg, FgGateState& s) {
     fg_transition(this, s, msg.fg, 1 /*FG_STARTUP*/, "FgStart");
@@ -122,8 +103,8 @@ void FgGate::handle_cast(const FgRetry& msg, FgGateState& s) {
 // ---- PHM health (comm-matrix phm → sm) — TRANSLATE + route to msg.fg. -------
 //
 // PhmHealthStatus carries { entity, level, kind, fg, detail, ts_ns }. A DEGRADED
-// (2) / FAILED (3) verdict drops THAT FG (msg.fg) into Restart — stopping its
-// sub-tree while the other FGs stay Running. OK/WARNING are informational.
+// (2) / FAILED (3) verdict puts THAT FG (msg.fg) into Restart in the
+// record; the other FGs keep theirs. OK/WARNING are informational.
 void FgGate::handle_cast(const PhmHealthStatus& msg, FgGateState& s) {
     const bool critical =
         msg.level == system_services_phm_HealthLevel_HealthLevel_DEGRADED ||

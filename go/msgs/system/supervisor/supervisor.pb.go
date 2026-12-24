@@ -24,6 +24,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type FragmentResult int32
+
+const (
+	FragmentResult_FragmentResult_UNCHANGED FragmentResult = 0
+	FragmentResult_FragmentResult_STARTED   FragmentResult = 1
+	FragmentResult_FragmentResult_CHANGED   FragmentResult = 2
+	FragmentResult_FragmentResult_REMOVED   FragmentResult = 3
+	FragmentResult_FragmentResult_REFUSED   FragmentResult = 4
+)
+
+// Enum value maps for FragmentResult.
+var (
+	FragmentResult_name = map[int32]string{
+		0: "FragmentResult_UNCHANGED",
+		1: "FragmentResult_STARTED",
+		2: "FragmentResult_CHANGED",
+		3: "FragmentResult_REMOVED",
+		4: "FragmentResult_REFUSED",
+	}
+	FragmentResult_value = map[string]int32{
+		"FragmentResult_UNCHANGED": 0,
+		"FragmentResult_STARTED":   1,
+		"FragmentResult_CHANGED":   2,
+		"FragmentResult_REMOVED":   3,
+		"FragmentResult_REFUSED":   4,
+	}
+)
+
+func (x FragmentResult) Enum() *FragmentResult {
+	p := new(FragmentResult)
+	*p = x
+	return p
+}
+
+func (x FragmentResult) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FragmentResult) Descriptor() protoreflect.EnumDescriptor {
+	return file_system_supervisor_supervisor_proto_enumTypes[0].Descriptor()
+}
+
+func (FragmentResult) Type() protoreflect.EnumType {
+	return &file_system_supervisor_supervisor_proto_enumTypes[0]
+}
+
+func (x FragmentResult) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FragmentResult.Descriptor instead.
+func (FragmentResult) EnumDescriptor() ([]byte, []int) {
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{0}
+}
+
 type ChildState struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -1640,27 +1695,26 @@ func (x *StartChildRequest) GetSpec() *ChildSpec {
 	return nil
 }
 
-type DeleteChildRequest struct {
+type ReloadRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DeleteChildRequest) Reset() {
-	*x = DeleteChildRequest{}
+func (x *ReloadRequest) Reset() {
+	*x = ReloadRequest{}
 	mi := &file_system_supervisor_supervisor_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DeleteChildRequest) String() string {
+func (x *ReloadRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DeleteChildRequest) ProtoMessage() {}
+func (*ReloadRequest) ProtoMessage() {}
 
-func (x *DeleteChildRequest) ProtoReflect() protoreflect.Message {
+func (x *ReloadRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_system_supervisor_supervisor_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1672,16 +1726,181 @@ func (x *DeleteChildRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DeleteChildRequest.ProtoReflect.Descriptor instead.
-func (*DeleteChildRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use ReloadRequest.ProtoReflect.Descriptor instead.
+func (*ReloadRequest) Descriptor() ([]byte, []int) {
 	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{20}
 }
 
-func (x *DeleteChildRequest) GetName() string {
+type ListFragmentsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFragmentsRequest) Reset() {
+	*x = ListFragmentsRequest{}
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFragmentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFragmentsRequest) ProtoMessage() {}
+
+func (x *ListFragmentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[21]
 	if x != nil {
-		return x.Name
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFragmentsRequest.ProtoReflect.Descriptor instead.
+func (*ListFragmentsRequest) Descriptor() ([]byte, []int) {
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{21}
+}
+
+type FragmentState struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	File          string                 `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
+	Group         string                 `protobuf:"bytes,2,opt,name=group,proto3" json:"group,omitempty"`
+	Version       string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	Result        FragmentResult         `protobuf:"varint,4,opt,name=result,proto3,enum=system_supervisor.FragmentResult" json:"result,omitempty"`
+	Why           string                 `protobuf:"bytes,5,opt,name=why,proto3" json:"why,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FragmentState) Reset() {
+	*x = FragmentState{}
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FragmentState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FragmentState) ProtoMessage() {}
+
+func (x *FragmentState) ProtoReflect() protoreflect.Message {
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FragmentState.ProtoReflect.Descriptor instead.
+func (*FragmentState) Descriptor() ([]byte, []int) {
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *FragmentState) GetFile() string {
+	if x != nil {
+		return x.File
 	}
 	return ""
+}
+
+func (x *FragmentState) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+func (x *FragmentState) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *FragmentState) GetResult() FragmentResult {
+	if x != nil {
+		return x.Result
+	}
+	return FragmentResult_FragmentResult_UNCHANGED
+}
+
+func (x *FragmentState) GetWhy() string {
+	if x != nil {
+		return x.Why
+	}
+	return ""
+}
+
+type FragmentList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        uint32                 `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Fragments     []*FragmentState       `protobuf:"bytes,3,rep,name=fragments,proto3" json:"fragments,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FragmentList) Reset() {
+	*x = FragmentList{}
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FragmentList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FragmentList) ProtoMessage() {}
+
+func (x *FragmentList) ProtoReflect() protoreflect.Message {
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FragmentList.ProtoReflect.Descriptor instead.
+func (*FragmentList) Descriptor() ([]byte, []int) {
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *FragmentList) GetStatus() uint32 {
+	if x != nil {
+		return x.Status
+	}
+	return 0
+}
+
+func (x *FragmentList) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *FragmentList) GetFragments() []*FragmentState {
+	if x != nil {
+		return x.Fragments
+	}
+	return nil
 }
 
 type TraceConfig struct {
@@ -1695,7 +1914,7 @@ type TraceConfig struct {
 
 func (x *TraceConfig) Reset() {
 	*x = TraceConfig{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[21]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1707,7 +1926,7 @@ func (x *TraceConfig) String() string {
 func (*TraceConfig) ProtoMessage() {}
 
 func (x *TraceConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[21]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1720,7 +1939,7 @@ func (x *TraceConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TraceConfig.ProtoReflect.Descriptor instead.
 func (*TraceConfig) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{21}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *TraceConfig) GetTargetNode() string {
@@ -1753,7 +1972,7 @@ type ConfigureTraceRequest struct {
 
 func (x *ConfigureTraceRequest) Reset() {
 	*x = ConfigureTraceRequest{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[22]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1765,7 +1984,7 @@ func (x *ConfigureTraceRequest) String() string {
 func (*ConfigureTraceRequest) ProtoMessage() {}
 
 func (x *ConfigureTraceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[22]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1778,7 +1997,7 @@ func (x *ConfigureTraceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureTraceRequest.ProtoReflect.Descriptor instead.
 func (*ConfigureTraceRequest) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{22}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ConfigureTraceRequest) GetConfig() *TraceConfig {
@@ -1796,7 +2015,7 @@ type GetTraceConfigRequest struct {
 
 func (x *GetTraceConfigRequest) Reset() {
 	*x = GetTraceConfigRequest{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[23]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1808,7 +2027,7 @@ func (x *GetTraceConfigRequest) String() string {
 func (*GetTraceConfigRequest) ProtoMessage() {}
 
 func (x *GetTraceConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[23]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1821,7 +2040,7 @@ func (x *GetTraceConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTraceConfigRequest.ProtoReflect.Descriptor instead.
 func (*GetTraceConfigRequest) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{23}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{26}
 }
 
 type TraceConfigList struct {
@@ -1833,7 +2052,7 @@ type TraceConfigList struct {
 
 func (x *TraceConfigList) Reset() {
 	*x = TraceConfigList{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[24]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1845,7 +2064,7 @@ func (x *TraceConfigList) String() string {
 func (*TraceConfigList) ProtoMessage() {}
 
 func (x *TraceConfigList) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[24]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1858,7 +2077,7 @@ func (x *TraceConfigList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TraceConfigList.ProtoReflect.Descriptor instead.
 func (*TraceConfigList) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{24}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *TraceConfigList) GetConfigs() []*TraceConfig {
@@ -1879,7 +2098,7 @@ type LogLevelConfig struct {
 
 func (x *LogLevelConfig) Reset() {
 	*x = LogLevelConfig{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[25]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1891,7 +2110,7 @@ func (x *LogLevelConfig) String() string {
 func (*LogLevelConfig) ProtoMessage() {}
 
 func (x *LogLevelConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[25]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1904,7 +2123,7 @@ func (x *LogLevelConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLevelConfig.ProtoReflect.Descriptor instead.
 func (*LogLevelConfig) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{25}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *LogLevelConfig) GetTargetNode() string {
@@ -1937,7 +2156,7 @@ type ConfigureLogLevelRequest struct {
 
 func (x *ConfigureLogLevelRequest) Reset() {
 	*x = ConfigureLogLevelRequest{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[26]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1949,7 +2168,7 @@ func (x *ConfigureLogLevelRequest) String() string {
 func (*ConfigureLogLevelRequest) ProtoMessage() {}
 
 func (x *ConfigureLogLevelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[26]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1962,7 +2181,7 @@ func (x *ConfigureLogLevelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureLogLevelRequest.ProtoReflect.Descriptor instead.
 func (*ConfigureLogLevelRequest) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{26}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ConfigureLogLevelRequest) GetConfig() *LogLevelConfig {
@@ -1980,7 +2199,7 @@ type GetLogLevelConfigRequest struct {
 
 func (x *GetLogLevelConfigRequest) Reset() {
 	*x = GetLogLevelConfigRequest{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[27]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1992,7 +2211,7 @@ func (x *GetLogLevelConfigRequest) String() string {
 func (*GetLogLevelConfigRequest) ProtoMessage() {}
 
 func (x *GetLogLevelConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[27]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2005,7 +2224,7 @@ func (x *GetLogLevelConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLogLevelConfigRequest.ProtoReflect.Descriptor instead.
 func (*GetLogLevelConfigRequest) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{27}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{30}
 }
 
 type GetTombstoneRequest struct {
@@ -2017,7 +2236,7 @@ type GetTombstoneRequest struct {
 
 func (x *GetTombstoneRequest) Reset() {
 	*x = GetTombstoneRequest{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[28]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2029,7 +2248,7 @@ func (x *GetTombstoneRequest) String() string {
 func (*GetTombstoneRequest) ProtoMessage() {}
 
 func (x *GetTombstoneRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[28]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2042,7 +2261,7 @@ func (x *GetTombstoneRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTombstoneRequest.ProtoReflect.Descriptor instead.
 func (*GetTombstoneRequest) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{28}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *GetTombstoneRequest) GetChildName() string {
@@ -2065,7 +2284,7 @@ type GetTombstoneReply struct {
 
 func (x *GetTombstoneReply) Reset() {
 	*x = GetTombstoneReply{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[29]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2077,7 +2296,7 @@ func (x *GetTombstoneReply) String() string {
 func (*GetTombstoneReply) ProtoMessage() {}
 
 func (x *GetTombstoneReply) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[29]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2090,7 +2309,7 @@ func (x *GetTombstoneReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTombstoneReply.ProtoReflect.Descriptor instead.
 func (*GetTombstoneReply) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{29}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GetTombstoneReply) GetFound() bool {
@@ -2140,7 +2359,7 @@ type LogLevelStatus struct {
 
 func (x *LogLevelStatus) Reset() {
 	*x = LogLevelStatus{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[30]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2152,7 +2371,7 @@ func (x *LogLevelStatus) String() string {
 func (*LogLevelStatus) ProtoMessage() {}
 
 func (x *LogLevelStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[30]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2165,7 +2384,7 @@ func (x *LogLevelStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLevelStatus.ProtoReflect.Descriptor instead.
 func (*LogLevelStatus) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{30}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *LogLevelStatus) GetTargetNode() string {
@@ -2205,7 +2424,7 @@ type LogLevelConfigList struct {
 
 func (x *LogLevelConfigList) Reset() {
 	*x = LogLevelConfigList{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[31]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2217,7 +2436,7 @@ func (x *LogLevelConfigList) String() string {
 func (*LogLevelConfigList) ProtoMessage() {}
 
 func (x *LogLevelConfigList) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[31]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2230,7 +2449,7 @@ func (x *LogLevelConfigList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLevelConfigList.ProtoReflect.Descriptor instead.
 func (*LogLevelConfigList) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{31}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *LogLevelConfigList) GetConfigs() []*LogLevelStatus {
@@ -2252,7 +2471,7 @@ type LoggerEntry struct {
 
 func (x *LoggerEntry) Reset() {
 	*x = LoggerEntry{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[32]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2264,7 +2483,7 @@ func (x *LoggerEntry) String() string {
 func (*LoggerEntry) ProtoMessage() {}
 
 func (x *LoggerEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[32]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2277,7 +2496,7 @@ func (x *LoggerEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoggerEntry.ProtoReflect.Descriptor instead.
 func (*LoggerEntry) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{32}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *LoggerEntry) GetNode() string {
@@ -2316,7 +2535,7 @@ type GetLoggerPolicyRequest struct {
 
 func (x *GetLoggerPolicyRequest) Reset() {
 	*x = GetLoggerPolicyRequest{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[33]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2328,7 +2547,7 @@ func (x *GetLoggerPolicyRequest) String() string {
 func (*GetLoggerPolicyRequest) ProtoMessage() {}
 
 func (x *GetLoggerPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[33]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2341,7 +2560,7 @@ func (x *GetLoggerPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLoggerPolicyRequest.ProtoReflect.Descriptor instead.
 func (*GetLoggerPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{33}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{36}
 }
 
 type LoggerPolicy struct {
@@ -2354,7 +2573,7 @@ type LoggerPolicy struct {
 
 func (x *LoggerPolicy) Reset() {
 	*x = LoggerPolicy{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[34]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2366,7 +2585,7 @@ func (x *LoggerPolicy) String() string {
 func (*LoggerPolicy) ProtoMessage() {}
 
 func (x *LoggerPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[34]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2379,7 +2598,7 @@ func (x *LoggerPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoggerPolicy.ProtoReflect.Descriptor instead.
 func (*LoggerPolicy) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{34}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *LoggerPolicy) GetMachineSink() string {
@@ -2408,7 +2627,7 @@ type ControlReply struct {
 
 func (x *ControlReply) Reset() {
 	*x = ControlReply{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[35]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2420,7 +2639,7 @@ func (x *ControlReply) String() string {
 func (*ControlReply) ProtoMessage() {}
 
 func (x *ControlReply) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[35]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2433,7 +2652,7 @@ func (x *ControlReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlReply.ProtoReflect.Descriptor instead.
 func (*ControlReply) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{35}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ControlReply) GetStatus() uint32 {
@@ -2479,7 +2698,7 @@ type HeartbeatReport struct {
 
 func (x *HeartbeatReport) Reset() {
 	*x = HeartbeatReport{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[36]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2491,7 +2710,7 @@ func (x *HeartbeatReport) String() string {
 func (*HeartbeatReport) ProtoMessage() {}
 
 func (x *HeartbeatReport) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[36]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2504,7 +2723,7 @@ func (x *HeartbeatReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatReport.ProtoReflect.Descriptor instead.
 func (*HeartbeatReport) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{36}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *HeartbeatReport) GetNodeName() string {
@@ -2570,7 +2789,7 @@ type SendTimeoutReport struct {
 
 func (x *SendTimeoutReport) Reset() {
 	*x = SendTimeoutReport{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[37]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2582,7 +2801,7 @@ func (x *SendTimeoutReport) String() string {
 func (*SendTimeoutReport) ProtoMessage() {}
 
 func (x *SendTimeoutReport) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[37]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2595,7 +2814,7 @@ func (x *SendTimeoutReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendTimeoutReport.ProtoReflect.Descriptor instead.
 func (*SendTimeoutReport) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{37}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *SendTimeoutReport) GetCallerNode() string {
@@ -2652,7 +2871,7 @@ type PgJoinReq struct {
 
 func (x *PgJoinReq) Reset() {
 	*x = PgJoinReq{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[38]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2664,7 +2883,7 @@ func (x *PgJoinReq) String() string {
 func (*PgJoinReq) ProtoMessage() {}
 
 func (x *PgJoinReq) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[38]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2677,7 +2896,7 @@ func (x *PgJoinReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PgJoinReq.ProtoReflect.Descriptor instead.
 func (*PgJoinReq) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{38}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *PgJoinReq) GetNodeName() string {
@@ -2719,7 +2938,7 @@ type PgJoinReply struct {
 
 func (x *PgJoinReply) Reset() {
 	*x = PgJoinReply{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[39]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2731,7 +2950,7 @@ func (x *PgJoinReply) String() string {
 func (*PgJoinReply) ProtoMessage() {}
 
 func (x *PgJoinReply) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[39]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2744,7 +2963,7 @@ func (x *PgJoinReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PgJoinReply.ProtoReflect.Descriptor instead.
 func (*PgJoinReply) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{39}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *PgJoinReply) GetStatus() uint32 {
@@ -2780,7 +2999,7 @@ type PgLeaveReq struct {
 
 func (x *PgLeaveReq) Reset() {
 	*x = PgLeaveReq{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[40]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2792,7 +3011,7 @@ func (x *PgLeaveReq) String() string {
 func (*PgLeaveReq) ProtoMessage() {}
 
 func (x *PgLeaveReq) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[40]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2805,7 +3024,7 @@ func (x *PgLeaveReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PgLeaveReq.ProtoReflect.Descriptor instead.
 func (*PgLeaveReq) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{40}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *PgLeaveReq) GetNodeName() string {
@@ -2846,7 +3065,7 @@ type PgMember struct {
 
 func (x *PgMember) Reset() {
 	*x = PgMember{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[41]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2858,7 +3077,7 @@ func (x *PgMember) String() string {
 func (*PgMember) ProtoMessage() {}
 
 func (x *PgMember) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[41]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2871,7 +3090,7 @@ func (x *PgMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PgMember.ProtoReflect.Descriptor instead.
 func (*PgMember) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{41}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *PgMember) GetTipcType() uint32 {
@@ -2901,7 +3120,7 @@ type PgWatchReq struct {
 
 func (x *PgWatchReq) Reset() {
 	*x = PgWatchReq{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[42]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2913,7 +3132,7 @@ func (x *PgWatchReq) String() string {
 func (*PgWatchReq) ProtoMessage() {}
 
 func (x *PgWatchReq) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[42]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2926,7 +3145,7 @@ func (x *PgWatchReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PgWatchReq.ProtoReflect.Descriptor instead.
 func (*PgWatchReq) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{42}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *PgWatchReq) GetNodeName() string {
@@ -2976,7 +3195,7 @@ type PgMembership struct {
 
 func (x *PgMembership) Reset() {
 	*x = PgMembership{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[43]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2988,7 +3207,7 @@ func (x *PgMembership) String() string {
 func (*PgMembership) ProtoMessage() {}
 
 func (x *PgMembership) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[43]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3001,7 +3220,7 @@ func (x *PgMembership) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PgMembership.ProtoReflect.Descriptor instead.
 func (*PgMembership) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{43}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *PgMembership) GetStatus() uint32 {
@@ -3040,7 +3259,7 @@ type Stop struct {
 
 func (x *Stop) Reset() {
 	*x = Stop{}
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[44]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3052,7 +3271,7 @@ func (x *Stop) String() string {
 func (*Stop) ProtoMessage() {}
 
 func (x *Stop) ProtoReflect() protoreflect.Message {
-	mi := &file_system_supervisor_supervisor_proto_msgTypes[44]
+	mi := &file_system_supervisor_supervisor_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3065,7 +3284,7 @@ func (x *Stop) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Stop.ProtoReflect.Descriptor instead.
 func (*Stop) Descriptor() ([]byte, []int) {
-	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{44}
+	return file_system_supervisor_supervisor_proto_rawDescGZIP(), []int{47}
 }
 
 var File_system_supervisor_supervisor_proto protoreflect.FileDescriptor
@@ -3224,9 +3443,19 @@ const file_system_supervisor_supervisor_proto_rawDesc = "" +
 	"\rtipc_instance\x18\x03 \x01(\rR\ftipcInstance\x12\x16\n" +
 	"\x06silent\x18\x04 \x01(\bR\x06silent\"E\n" +
 	"\x11StartChildRequest\x120\n" +
-	"\x04spec\x18\x01 \x01(\v2\x1c.system_supervisor.ChildSpecR\x04spec\"(\n" +
-	"\x12DeleteChildRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\x8f\x01\n" +
+	"\x04spec\x18\x01 \x01(\v2\x1c.system_supervisor.ChildSpecR\x04spec\"\x0f\n" +
+	"\rReloadRequest\"\x16\n" +
+	"\x14ListFragmentsRequest\"\xa0\x01\n" +
+	"\rFragmentState\x12\x12\n" +
+	"\x04file\x18\x01 \x01(\tR\x04file\x12\x14\n" +
+	"\x05group\x18\x02 \x01(\tR\x05group\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\x129\n" +
+	"\x06result\x18\x04 \x01(\x0e2!.system_supervisor.FragmentResultR\x06result\x12\x10\n" +
+	"\x03why\x18\x05 \x01(\tR\x03why\"\x80\x01\n" +
+	"\fFragmentList\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\rR\x06status\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12>\n" +
+	"\tfragments\x18\x03 \x03(\v2 .system_supervisor.FragmentStateR\tfragments\"\x8f\x01\n" +
 	"\vTraceConfig\x12\x1f\n" +
 	"\vtarget_node\x18\x01 \x01(\tR\n" +
 	"targetNode\x12A\n" +
@@ -3336,7 +3565,13 @@ const file_system_supervisor_supervisor_proto_rawDesc = "" +
 	"\n" +
 	"group_type\x18\x03 \x01(\rR\tgroupType\x125\n" +
 	"\amembers\x18\x04 \x03(\v2\x1b.system_supervisor.PgMemberR\amembers\"\x06\n" +
-	"\x04Stopb\x06proto3"
+	"\x04Stop*\x9e\x01\n" +
+	"\x0eFragmentResult\x12\x1c\n" +
+	"\x18FragmentResult_UNCHANGED\x10\x00\x12\x1a\n" +
+	"\x16FragmentResult_STARTED\x10\x01\x12\x1a\n" +
+	"\x16FragmentResult_CHANGED\x10\x02\x12\x1a\n" +
+	"\x16FragmentResult_REMOVED\x10\x03\x12\x1a\n" +
+	"\x16FragmentResult_REFUSED\x10\x04b\x06proto3"
 
 var (
 	file_system_supervisor_supervisor_proto_rawDescOnce sync.Once
@@ -3350,79 +3585,86 @@ func file_system_supervisor_supervisor_proto_rawDescGZIP() []byte {
 	return file_system_supervisor_supervisor_proto_rawDescData
 }
 
-var file_system_supervisor_supervisor_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
+var file_system_supervisor_supervisor_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_system_supervisor_supervisor_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
 var file_system_supervisor_supervisor_proto_goTypes = []any{
-	(*ChildState)(nil),                        // 0: system_supervisor.ChildState
-	(*SocketInfo)(nil),                        // 1: system_supervisor.SocketInfo
-	(*ThreadSample)(nil),                      // 2: system_supervisor.ThreadSample
-	(*TreeSnapshot)(nil),                      // 3: system_supervisor.TreeSnapshot
-	(*SnapshotBegin)(nil),                     // 4: system_supervisor.SnapshotBegin
-	(*SnapshotEnd)(nil),                       // 5: system_supervisor.SnapshotEnd
-	(*NodeEdge)(nil),                          // 6: system_supervisor.NodeEdge
-	(*NodeState)(nil),                         // 7: system_supervisor.NodeState
-	(*SupervisionEvent)(nil),                  // 8: system_supervisor.SupervisionEvent
-	(*HealthBeacon)(nil),                      // 9: system_supervisor.HealthBeacon
-	(*GetTreeRequest)(nil),                    // 10: system_supervisor.GetTreeRequest
-	(*GetHealthRequest)(nil),                  // 11: system_supervisor.GetHealthRequest
-	(*GetChildRequest)(nil),                   // 12: system_supervisor.GetChildRequest
-	(*GetSystemInfoRequest)(nil),              // 13: system_supervisor.GetSystemInfoRequest
-	(*SystemInfo)(nil),                        // 14: system_supervisor.SystemInfo
-	(*ChildSelector)(nil),                     // 15: system_supervisor.ChildSelector
-	(*ChildSpec)(nil),                         // 16: system_supervisor.ChildSpec
-	(*ChildEnv)(nil),                          // 17: system_supervisor.ChildEnv
-	(*ChildNode)(nil),                         // 18: system_supervisor.ChildNode
-	(*StartChildRequest)(nil),                 // 19: system_supervisor.StartChildRequest
-	(*DeleteChildRequest)(nil),                // 20: system_supervisor.DeleteChildRequest
-	(*TraceConfig)(nil),                       // 21: system_supervisor.TraceConfig
-	(*ConfigureTraceRequest)(nil),             // 22: system_supervisor.ConfigureTraceRequest
-	(*GetTraceConfigRequest)(nil),             // 23: system_supervisor.GetTraceConfigRequest
-	(*TraceConfigList)(nil),                   // 24: system_supervisor.TraceConfigList
-	(*LogLevelConfig)(nil),                    // 25: system_supervisor.LogLevelConfig
-	(*ConfigureLogLevelRequest)(nil),          // 26: system_supervisor.ConfigureLogLevelRequest
-	(*GetLogLevelConfigRequest)(nil),          // 27: system_supervisor.GetLogLevelConfigRequest
-	(*GetTombstoneRequest)(nil),               // 28: system_supervisor.GetTombstoneRequest
-	(*GetTombstoneReply)(nil),                 // 29: system_supervisor.GetTombstoneReply
-	(*LogLevelStatus)(nil),                    // 30: system_supervisor.LogLevelStatus
-	(*LogLevelConfigList)(nil),                // 31: system_supervisor.LogLevelConfigList
-	(*LoggerEntry)(nil),                       // 32: system_supervisor.LoggerEntry
-	(*GetLoggerPolicyRequest)(nil),            // 33: system_supervisor.GetLoggerPolicyRequest
-	(*LoggerPolicy)(nil),                      // 34: system_supervisor.LoggerPolicy
-	(*ControlReply)(nil),                      // 35: system_supervisor.ControlReply
-	(*HeartbeatReport)(nil),                   // 36: system_supervisor.HeartbeatReport
-	(*SendTimeoutReport)(nil),                 // 37: system_supervisor.SendTimeoutReport
-	(*PgJoinReq)(nil),                         // 38: system_supervisor.PgJoinReq
-	(*PgJoinReply)(nil),                       // 39: system_supervisor.PgJoinReply
-	(*PgLeaveReq)(nil),                        // 40: system_supervisor.PgLeaveReq
-	(*PgMember)(nil),                          // 41: system_supervisor.PgMember
-	(*PgWatchReq)(nil),                        // 42: system_supervisor.PgWatchReq
-	(*PgMembership)(nil),                      // 43: system_supervisor.PgMembership
-	(*Stop)(nil),                              // 44: system_supervisor.Stop
-	(*platform_runtime.TraceControlPush)(nil), // 45: platform_runtime.TraceControlPush
-	(*platform_runtime.LogLevelPush)(nil),     // 46: platform_runtime.LogLevelPush
-	(platform_runtime.LogLevelValue)(0),       // 47: platform_runtime.LogLevelValue
+	(FragmentResult)(0),                       // 0: system_supervisor.FragmentResult
+	(*ChildState)(nil),                        // 1: system_supervisor.ChildState
+	(*SocketInfo)(nil),                        // 2: system_supervisor.SocketInfo
+	(*ThreadSample)(nil),                      // 3: system_supervisor.ThreadSample
+	(*TreeSnapshot)(nil),                      // 4: system_supervisor.TreeSnapshot
+	(*SnapshotBegin)(nil),                     // 5: system_supervisor.SnapshotBegin
+	(*SnapshotEnd)(nil),                       // 6: system_supervisor.SnapshotEnd
+	(*NodeEdge)(nil),                          // 7: system_supervisor.NodeEdge
+	(*NodeState)(nil),                         // 8: system_supervisor.NodeState
+	(*SupervisionEvent)(nil),                  // 9: system_supervisor.SupervisionEvent
+	(*HealthBeacon)(nil),                      // 10: system_supervisor.HealthBeacon
+	(*GetTreeRequest)(nil),                    // 11: system_supervisor.GetTreeRequest
+	(*GetHealthRequest)(nil),                  // 12: system_supervisor.GetHealthRequest
+	(*GetChildRequest)(nil),                   // 13: system_supervisor.GetChildRequest
+	(*GetSystemInfoRequest)(nil),              // 14: system_supervisor.GetSystemInfoRequest
+	(*SystemInfo)(nil),                        // 15: system_supervisor.SystemInfo
+	(*ChildSelector)(nil),                     // 16: system_supervisor.ChildSelector
+	(*ChildSpec)(nil),                         // 17: system_supervisor.ChildSpec
+	(*ChildEnv)(nil),                          // 18: system_supervisor.ChildEnv
+	(*ChildNode)(nil),                         // 19: system_supervisor.ChildNode
+	(*StartChildRequest)(nil),                 // 20: system_supervisor.StartChildRequest
+	(*ReloadRequest)(nil),                     // 21: system_supervisor.ReloadRequest
+	(*ListFragmentsRequest)(nil),              // 22: system_supervisor.ListFragmentsRequest
+	(*FragmentState)(nil),                     // 23: system_supervisor.FragmentState
+	(*FragmentList)(nil),                      // 24: system_supervisor.FragmentList
+	(*TraceConfig)(nil),                       // 25: system_supervisor.TraceConfig
+	(*ConfigureTraceRequest)(nil),             // 26: system_supervisor.ConfigureTraceRequest
+	(*GetTraceConfigRequest)(nil),             // 27: system_supervisor.GetTraceConfigRequest
+	(*TraceConfigList)(nil),                   // 28: system_supervisor.TraceConfigList
+	(*LogLevelConfig)(nil),                    // 29: system_supervisor.LogLevelConfig
+	(*ConfigureLogLevelRequest)(nil),          // 30: system_supervisor.ConfigureLogLevelRequest
+	(*GetLogLevelConfigRequest)(nil),          // 31: system_supervisor.GetLogLevelConfigRequest
+	(*GetTombstoneRequest)(nil),               // 32: system_supervisor.GetTombstoneRequest
+	(*GetTombstoneReply)(nil),                 // 33: system_supervisor.GetTombstoneReply
+	(*LogLevelStatus)(nil),                    // 34: system_supervisor.LogLevelStatus
+	(*LogLevelConfigList)(nil),                // 35: system_supervisor.LogLevelConfigList
+	(*LoggerEntry)(nil),                       // 36: system_supervisor.LoggerEntry
+	(*GetLoggerPolicyRequest)(nil),            // 37: system_supervisor.GetLoggerPolicyRequest
+	(*LoggerPolicy)(nil),                      // 38: system_supervisor.LoggerPolicy
+	(*ControlReply)(nil),                      // 39: system_supervisor.ControlReply
+	(*HeartbeatReport)(nil),                   // 40: system_supervisor.HeartbeatReport
+	(*SendTimeoutReport)(nil),                 // 41: system_supervisor.SendTimeoutReport
+	(*PgJoinReq)(nil),                         // 42: system_supervisor.PgJoinReq
+	(*PgJoinReply)(nil),                       // 43: system_supervisor.PgJoinReply
+	(*PgLeaveReq)(nil),                        // 44: system_supervisor.PgLeaveReq
+	(*PgMember)(nil),                          // 45: system_supervisor.PgMember
+	(*PgWatchReq)(nil),                        // 46: system_supervisor.PgWatchReq
+	(*PgMembership)(nil),                      // 47: system_supervisor.PgMembership
+	(*Stop)(nil),                              // 48: system_supervisor.Stop
+	(*platform_runtime.TraceControlPush)(nil), // 49: platform_runtime.TraceControlPush
+	(*platform_runtime.LogLevelPush)(nil),     // 50: platform_runtime.LogLevelPush
+	(platform_runtime.LogLevelValue)(0),       // 51: platform_runtime.LogLevelValue
 }
 var file_system_supervisor_supervisor_proto_depIdxs = []int32{
-	2,  // 0: system_supervisor.ChildState.threads_detail:type_name -> system_supervisor.ThreadSample
-	1,  // 1: system_supervisor.ChildState.sockets:type_name -> system_supervisor.SocketInfo
-	0,  // 2: system_supervisor.TreeSnapshot.children:type_name -> system_supervisor.ChildState
-	17, // 3: system_supervisor.ChildSpec.env:type_name -> system_supervisor.ChildEnv
-	18, // 4: system_supervisor.ChildSpec.nodes:type_name -> system_supervisor.ChildNode
-	16, // 5: system_supervisor.StartChildRequest.spec:type_name -> system_supervisor.ChildSpec
-	45, // 6: system_supervisor.TraceConfig.trace_ctrl:type_name -> platform_runtime.TraceControlPush
-	21, // 7: system_supervisor.ConfigureTraceRequest.config:type_name -> system_supervisor.TraceConfig
-	21, // 8: system_supervisor.TraceConfigList.configs:type_name -> system_supervisor.TraceConfig
-	46, // 9: system_supervisor.LogLevelConfig.log_level:type_name -> platform_runtime.LogLevelPush
-	25, // 10: system_supervisor.ConfigureLogLevelRequest.config:type_name -> system_supervisor.LogLevelConfig
-	47, // 11: system_supervisor.LogLevelStatus.level:type_name -> platform_runtime.LogLevelValue
-	47, // 12: system_supervisor.LogLevelStatus.boot_level:type_name -> platform_runtime.LogLevelValue
-	30, // 13: system_supervisor.LogLevelConfigList.configs:type_name -> system_supervisor.LogLevelStatus
-	32, // 14: system_supervisor.LoggerPolicy.entries:type_name -> system_supervisor.LoggerEntry
-	41, // 15: system_supervisor.PgMembership.members:type_name -> system_supervisor.PgMember
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	3,  // 0: system_supervisor.ChildState.threads_detail:type_name -> system_supervisor.ThreadSample
+	2,  // 1: system_supervisor.ChildState.sockets:type_name -> system_supervisor.SocketInfo
+	1,  // 2: system_supervisor.TreeSnapshot.children:type_name -> system_supervisor.ChildState
+	18, // 3: system_supervisor.ChildSpec.env:type_name -> system_supervisor.ChildEnv
+	19, // 4: system_supervisor.ChildSpec.nodes:type_name -> system_supervisor.ChildNode
+	17, // 5: system_supervisor.StartChildRequest.spec:type_name -> system_supervisor.ChildSpec
+	0,  // 6: system_supervisor.FragmentState.result:type_name -> system_supervisor.FragmentResult
+	23, // 7: system_supervisor.FragmentList.fragments:type_name -> system_supervisor.FragmentState
+	49, // 8: system_supervisor.TraceConfig.trace_ctrl:type_name -> platform_runtime.TraceControlPush
+	25, // 9: system_supervisor.ConfigureTraceRequest.config:type_name -> system_supervisor.TraceConfig
+	25, // 10: system_supervisor.TraceConfigList.configs:type_name -> system_supervisor.TraceConfig
+	50, // 11: system_supervisor.LogLevelConfig.log_level:type_name -> platform_runtime.LogLevelPush
+	29, // 12: system_supervisor.ConfigureLogLevelRequest.config:type_name -> system_supervisor.LogLevelConfig
+	51, // 13: system_supervisor.LogLevelStatus.level:type_name -> platform_runtime.LogLevelValue
+	51, // 14: system_supervisor.LogLevelStatus.boot_level:type_name -> platform_runtime.LogLevelValue
+	34, // 15: system_supervisor.LogLevelConfigList.configs:type_name -> system_supervisor.LogLevelStatus
+	36, // 16: system_supervisor.LoggerPolicy.entries:type_name -> system_supervisor.LoggerEntry
+	45, // 17: system_supervisor.PgMembership.members:type_name -> system_supervisor.PgMember
+	18, // [18:18] is the sub-list for method output_type
+	18, // [18:18] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_system_supervisor_supervisor_proto_init() }
@@ -3435,13 +3677,14 @@ func file_system_supervisor_supervisor_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_system_supervisor_supervisor_proto_rawDesc), len(file_system_supervisor_supervisor_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   45,
+			NumEnums:      1,
+			NumMessages:   48,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_system_supervisor_supervisor_proto_goTypes,
 		DependencyIndexes: file_system_supervisor_supervisor_proto_depIdxs,
+		EnumInfos:         file_system_supervisor_supervisor_proto_enumTypes,
 		MessageInfos:      file_system_supervisor_supervisor_proto_msgTypes,
 	}.Build()
 	File_system_supervisor_supervisor_proto = out.File

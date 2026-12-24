@@ -1,15 +1,15 @@
 // Manifest + Registry — the supervision tree's IMMUTABLE, read-only facets.
 //
 // The supervision tree splits into two concerns:
-//   - MUTABLE runtime state (pid / restart_count / live children, hot-add /
-//     delete) — owned by the Supervisor engine, mutated ONLY on its loop
+//   - MUTABLE runtime state (pid / restart_count / the groups of the tree's
+//     files) — owned by the Supervisor engine, mutated ONLY on its loop
 //     thread.
 //   - IMMUTABLE topology declared by the manifest (each worker's per-art-node
-//     NodeInfo: name, reporting flag, TIPC address). This NEVER changes after
-//     load.
+//     NodeInfo: name, reporting flag, TIPC address). A declared
+//     group never changes: a changed file is a new group.
 //
-// Registry captures that facet. It is built from the tree, again when a child is
-// deleted, and answers "name → TIPC address" from any thread — no command queue, no
+// Registry captures that facet. It is built from the tree, again when the files
+// of the tree are read anew, and answers "name → TIPC address" from any thread — no command queue, no
 // loop-thread hop. SupervisorCtl resolves a trace/log target straight
 // off it from its own thread.
 

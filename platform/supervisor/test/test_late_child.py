@@ -125,10 +125,6 @@ try:
     sup, client = supervisor()
     check((pid() or 0) <= 0, "a new supervisor does not start it by itself")
     check(start() == 0 and start() == 5, "started again: 0, and 5 when it runs already")
-    client.probe.call(client._target, "TerminateChild", timeout=5.0, name=NAME, no_restart=True)
-    time.sleep(0.5)
-    check(call("DeleteChild", name=NAME) == 0 and tdb("trace", f"{NAME}_plugin", "CALL_OUT")[0] != 0,
-          "deleted: tdb does not know its node any more")
 finally:
     for p in (host, sup):
         if p.poll() is None:

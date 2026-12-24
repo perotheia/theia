@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live smoke: StartChild starts what the manifest declares and nothing else; held, crashed, deleted.
+"""Live smoke: StartChild starts what the manifest declares and nothing else; held, crashed.
 
   test_runtime_child.py <supervisor binary>
 
@@ -66,8 +66,11 @@ def main(binary):
         return rows[0].pid if rows else None
 
     def crash(name):
-        os.kill(pid(name), signal.SIGKILL)
-        time.sleep(0.7)
+        old = pid(name)
+        os.kill(old, signal.SIGKILL)
+        end = time.monotonic() + 3      # a busy machine needs more than one turn of the loop
+        while time.monotonic() < end and pid(name) in (old, 0, -1):
+            time.sleep(0.2)
 
     try:
         p0 = pid("steady")
@@ -95,11 +98,6 @@ def main(binary):
             crash("declared")
             check(pid("declared") not in (p, 0, -1), op + " cleared the hold: restarted after a crash")
             time.sleep(5)    # an empty restart window for the next round
-
-        check(call("DeleteChild", name="declared") == 4, "a running child cannot be deleted")
-        call("TerminateChild", name="declared", no_restart=True)
-        time.sleep(0.3)
-        check(call("DeleteChild", name="declared") == 0 and pid("declared") is None, "a stopped child is deleted")
 
         check(start("once") == 0, "a temporary child starts")
         crash("once")

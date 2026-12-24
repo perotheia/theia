@@ -87,8 +87,7 @@ FC_SPECS = [
     # Daemon FCs under services/. The log FC spec carries BOTH the
     # LogDaemon (syslog sink) and TraceCollector (trace fan-out) nodes.
     FcSpec("sm",  "system/services/sm/package.art",   "ara::sm",  "services/sm",
-           hand_owned_impl_build=True),   # sm_sup_link.hpp (FunctionGroupSm's
-           # RemoteRef to the supervisor — the SM→EM execute path)
+           hand_owned_impl_build=True),
     FcSpec("com", "system/services/com/package.art", "ara::com", "services/com"),
     FcSpec("crypto", "system/services/crypto/package.art", "ara::crypto",
            "services/crypto", hand_owned_impl_build=True),   # OpenSSL linkopts

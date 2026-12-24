@@ -1,0 +1,269 @@
+// The files of the tree: what a file may declare, each refusal with its sentence, the order of
+// the start, and what a reload does to the groups and to their neighbours.
+#include "stack.h"
+
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <vector>
+
+using supervisor::FragmentRow;
+
+namespace {
+
+std::string dir, tree, order;
+
+void put(const std::string& path, const std::string& text, int mode = 0644) {
+    ::unlink(path.c_str());
+    std::ofstream(path) << text;
+    ::chmod(path.c_str(), mode);
+}
+void lay(const std::string& name, const std::string& text) { put(tree + "/" + name + ".json", text); }
+void lift(const std::string& name) { ::unlink((tree + "/" + name + ".json").c_str()); }
+
+std::string worker_of(const std::string& name, const std::string& cmd, const std::string& more = "") {
+    return R"({"name":")" + name + R"(","type":"worker","restart":"permanent","shutdown":1000,)" + more +
+           R"("start_cmd":[)" + cmd + "]}";
+}
+const std::string kSleep = R"("/bin/sleep","1000")";
+std::string sleeper(const std::string& name) { return worker_of(name, kSleep); }
+std::string file(const std::string& name, const std::string& children, const std::string& more = "",
+                 const std::string& version = "1") {
+    return R"({"name":")" + name + R"(","strategy":"one_for_one","max_restarts":3,"max_seconds":5,"version":")" +
+           version + R"(",)" + more + R"("children":[)" + children + "]}";
+}
+std::string node(const std::string& name, const std::string& type, const std::string& inst) {
+    return R"("nodes":[{"name":")" + name + R"(","reporting":true,"tipc_type":")" + type +
+           R"(","tipc_instance":")" + inst + R"("}],)";
+}
+
+std::string why(const std::string& name, const std::string& text, supervisor::TreeFolder f = {}) {
+    lay(name, text);
+    if (f.path.empty()) f = {tree, {0, ::geteuid()}, "", false};
+    const auto base = supervisor::load_manifest(dir + "/executor.json");
+    std::string w = "(not read)";
+    for (const auto& x : supervisor::read_fragments(f, *base)) if (x.group == name) w = x.why;
+    lift(name);
+    return w;
+}
+void refused(const std::string& name, const std::string& text, const std::string& word) {
+    const std::string w = why(name, text);
+    check(w.find(word) != std::string::npos, "refused: " + w);
+}
+
+struct Told { uint32_t status; std::string message; std::map<std::string, FragmentRow> rows; };
+Told ask(Stack& st, Op op) {
+    ExecCommand c;
+    c.op = op;
+    auto r = st.sup->call(c);
+    Told t{r.status, r.message, {}};
+    for (auto& f : r.fragments) t.rows[f.file] = f;
+    return t;
+}
+bool is(const Told& t, const std::string& name, FragmentRow::Result r) {
+    auto it = t.rows.find(name + ".json");
+    return it != t.rows.end() && it->second.result == r;
+}
+std::vector<std::string> names(Stack& st) {
+    ExecCommand c;
+    c.op = Op::GetTree;
+    std::vector<std::string> out;
+    for (auto& r : st.sup->call(c).tree) out.push_back(r.name + "<" + r.parent_name);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void refusals() {
+    const std::string p = "plug";
+    check(why(p, file(p, sleeper("w1"))).empty(), "a group of one worker is taken");
+    refused(p, "{", "not JSON");
+    refused(p, "[]", "not a group");
+    refused(p, R"({"name":"plug","children":[)" + sleeper("w1") + "]}", "no 'version'");
+    refused(p, file("other", sleeper("w1")), "the group is called 'other'");
+    refused(p, file(p, ""), "no children");
+    refused(p, file(p, file("inner", sleeper("w1"))), "a group in the group");
+    refused(p, file(p, sleeper("w1"), R"("on_limit":"escalate",)"), "on_limit");
+    refused("services_sup", file("services_sup", sleeper("w1")), "the name 'services_sup' is taken");
+    refused(p, file(p, sleeper("steady")), "the name 'steady' is taken");
+    refused(p, file(p, sleeper("w1") + "," + sleeper("w1")), "the name 'w1' is taken");
+    refused("x_sup", file("x_sup", sleeper("x")), "cannot be told apart");
+    refused("steady_sup", file("steady_sup", sleeper("w1")), "cannot be told apart");
+    refused(p, file(p, sleeper("services")), "cannot be told apart");
+    refused(p, file(p, sleeper("a b")), "is not a name");
+    refused(p, file(p, worker_of("w1", kSleep, node("n1", "0x80011111", "0"))), "the address 0x80011111:0");
+    refused(p, file(p, worker_of("w1", kSleep, node("base_node", "0x80012222", "0"))), "the node name 'base_node'");
+    refused(p, file(p, worker_of("w1", kSleep, node("n1", "zzz", "0"))), "is not an address");
+    check(why(p, file(p, worker_of("w1", kSleep, node("n1", "0x80011111", "1")))).empty(), "another instance is another address");
+    refused(p, file(p, worker_of("w1", R"("bin/w")")), "is not an absolute path");
+    refused(p, file(p, worker_of("w1", R"("/nowhere/w")")), "No such file");
+    refused(p, file(p, worker_of("w1", R"("/bin")")), "is not a program");
+    refused(p, file(p, R"({"name":"w1","type":"worker","shutdown":"infinity","start_cmd":["/bin/sleep"]})"), "longer than 30 s");
+    put(dir + "/open", "#!/bin/sh\n", 0777);
+    refused(p, file(p, worker_of("w1", "\"" + dir + "/open\"")), "can be written by group or others");
+    ::mkdir((dir + "/od").c_str(), 0700);
+    ::chmod((dir + "/od").c_str(), 0777);
+    put(dir + "/od/w", "#!/bin/sh\n", 0755);
+    refused(p, file(p, worker_of("w1", "\"" + dir + "/od/w\"")), "can be written by group or others");
+    ::symlink((dir + "/od/w").c_str(), (dir + "/link").c_str());
+    refused(p, file(p, worker_of("w1", "\"" + dir + "/link\"")), "can be written by group or others");
+
+    // The rule of the default folder: nobody but root.
+    if (::geteuid() != 0) {
+        const std::string w = why(p, file(p, sleeper("w1")), {tree, {0}, "", true});
+        check(w.find("belongs to user") != std::string::npos, "at the default path: " + w);
+    }
+    lay(p, file(p, sleeper("w1")));
+    ::chmod((tree + "/" + p + ".json").c_str(), 0664);
+    const auto base = supervisor::load_manifest(dir + "/executor.json");
+    const supervisor::TreeFolder f{tree, {0, ::geteuid()}, "", false};
+    auto one = [&] { return supervisor::read_fragments(f, *base).at(0).why; };
+    check(one().find("the file can be written") != std::string::npos, "refused: " + one());
+    ::chmod((tree + "/" + p + ".json").c_str(), 0644);
+    ::chmod(tree.c_str(), 0777);
+    check(one().find("the folder: ") == 0, "refused: " + one());
+    ::chmod(tree.c_str(), 0755);
+    lift(p);
+    put(dir + "/plug.json", file(p, sleeper("w1")));
+    ::symlink((dir + "/plug.json").c_str(), (tree + "/plug.json").c_str());
+    check(one().find("a link") == 0, "refused: " + one());
+    lift(p);
+
+    // Two files: the earlier name wins, and one bad file refuses nobody else.
+    lay("a", file("a", sleeper("same")));
+    lay("b", file("b", sleeper("same")));
+    lay("c", "{");
+    lay("d", file("d", sleeper("w4")));
+    const auto all = supervisor::read_fragments(f, *base);
+    check(all.size() == 4 && all[0].taken() && !all[1].taken() && !all[2].taken() && all[3].taken(),
+          "the second to claim a name is refused, a broken file is refused alone");
+    for (auto n : {"a", "b", "c", "d"}) lift(n);
+    check(supervisor::read_fragments({"/nowhere/tree.d", {0}, "", true}, *base).empty(), "no folder: no files");
+
+    // An image that is being checked lies under a folder of its own.
+    ::mkdir((dir + "/img").c_str(), 0755);
+    for (auto d : {"/img/usr", "/img/usr/lib", "/img/t"}) ::mkdir((dir + d).c_str(), 0755);
+    put(dir + "/img/usr/lib/w", "#!/bin/sh\n", 0755);
+    put(dir + "/img/t/plug.json", file(p, worker_of("w1", R"("/usr/lib/w")")));
+    const auto img = supervisor::read_fragments({"/t", {0, ::geteuid()}, dir + "/img", false}, *base);
+    check(img.size() == 1 && img[0].taken(), "the program is looked for in the image: " + (img.empty() ? "" : img[0].why));
+}
+
+void live() {
+    const std::string path = dir + "/executor.json";
+    const auto mark = [&](const std::string& n) {
+        return worker_of(n, R"("/bin/sh","-c","echo )" + n + " >> " + order + R"(; exec sleep 1000")");
+    };
+    lay("zz", file("zz", mark("wz")));
+    lay("aa", file("aa", mark("wa") + "," + worker_of("late", kSleep, R"("run_on_start":false,)")));
+    put(path, group("root", "", group("services_sup", "", mark("steady"))));
+    std::vector<std::string> at_start;
+    {
+        Stack st(path, tree);
+        check(st.until([&] { return st.runs("steady") && st.runs("wa") && st.runs("wz"); }), "the groups of the files run");
+        check(st.row("late").pid <= 0 && st.row("late").name == "late", "run_on_start false: declared, not started");
+        const auto l = ask(st, Op::ListFragments);
+        check(l.rows.size() == 2 && is(l, "aa", FragmentRow::kTaken) && l.rows.at("aa.json").version == "1", "the list has both files");
+        at_start = names(st);
+        const int steady = st.row("steady").pid, wa = st.row("wa").pid, wz = st.row("wz").pid;
+
+        auto r = ask(st, Op::Reload);
+        check(r.status == 0 && is(r, "aa", FragmentRow::kTaken) && is(r, "zz", FragmentRow::kTaken) &&
+              st.row("wa").pid == wa && st.row("wz").pid == wz, "a reload with nothing new touches nobody");
+
+        lay("mm", file("mm", worker_of("wm", R"("/bin/sh","-c","exec sleep 1000")", node("nm", "0x80013333", "0"))));
+        r = ask(st, Op::Reload);
+        check(is(r, "mm", FragmentRow::kStarted) && st.until([&] { return st.runs("wm"); }), "a new file: its group starts");
+        check(st.sup->registry().resolve("nm").ok, "its node is known by name");
+        check(st.row("wa").pid == wa && st.row("wz").pid == wz && st.row("steady").pid == steady, "the others keep their processes");
+
+        ExecCommand h;
+        h.op = Op::SuspendChild;
+        h.name = "wm";
+        st.sup->call(h);
+        check(st.row("wm").pid <= 0, "wm is held");
+        ask(st, Op::Reload);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        check(st.row("wm").pid <= 0, "a held child of an unchanged file stays held");
+
+        lay("aa", file("aa", mark("wa"), "", "2"));
+        r = ask(st, Op::Reload);
+        check(is(r, "aa", FragmentRow::kChanged) && r.rows.at("aa.json").version == "2" &&
+              st.until([&] { return st.runs("wa"); }) && st.row("wa").pid != wa && ::kill(wa, 0) != 0,
+              "a changed file: its group is started anew, the old process is gone");
+        check(st.row("late").name.empty(), "a child that the new file does not have is out of the tree");
+
+        lay("zz", "{");
+        r = ask(st, Op::Reload);
+        check(r.status == 0 && is(r, "zz", FragmentRow::kRefused) && st.row("wz").name.empty() && ::kill(wz, 0) != 0,
+              "a file that breaks: its group is stopped, " + r.rows.at("zz.json").why);
+        check(is(ask(st, Op::ListFragments), "zz", FragmentRow::kRefused), "the list keeps saying so");
+
+        // A name passes from one file to another in one reload.
+        lay("nn", file("nn", mark("wm")));
+        lift("mm");
+        r = ask(st, Op::Reload);
+        check(is(r, "mm", FragmentRow::kRemoved) && is(r, "nn", FragmentRow::kStarted) &&
+              st.until([&] { return st.runs("wm"); }) && st.row("wm").parent_name == "nn", "a file goes, another takes its child's name");
+        check(!st.sup->registry().resolve("nm").ok, "the node of the old file is not known any more");
+        check(st.row("steady").pid == steady, "the base tree was never touched");
+
+        const std::string old = path + ".old";
+        ::rename(path.c_str(), old.c_str());
+        put(path, group("root", "", group("services_sup", "", mark("other"))));
+        lift("nn");
+        r = ask(st, Op::Reload);
+        check(r.status == 4 && st.runs("wm"), "a changed base refuses the whole reload: " + r.message);
+        ::rename(old.c_str(), path.c_str());
+        check(ask(st, Op::Reload).status == 0 && st.row("wm").name.empty(), "with the old base it goes on");
+
+        lay("aa", file("aa", mark("wa") + "," + worker_of("late", kSleep, R"("run_on_start":false,)")));
+        lay("zz", file("zz", mark("wz")));
+        ask(st, Op::Reload);
+        check(names(st) == at_start, "by reloads the same tree as by a start");
+
+        // A plugin that dies again and again takes nobody with it.
+        lay("bad", file("bad", worker_of("sick", R"("/bin/false")")));
+        ask(st, Op::Reload);
+        check(st.until([&] { return st.given_up("sick"); }) && st.row("steady").pid == steady, "a sick group stops alone, on_limit not written");
+        lay("bad", file("bad", sleeper("sick"), "", "2"));
+        ask(st, Op::Reload);
+        check(st.until([&] { return st.runs("sick"); }), "its next file starts it with a full budget");
+        lift("bad");
+    }
+    // The base first, then the files by their names.
+    put(order, "");
+    {
+        Stack st(path, tree);
+        st.until([&] { return st.runs("wz"); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        check(names(st) == at_start, "a new supervisor has the same tree");
+        ExecCommand c;
+        c.op = Op::GetTree;
+        const int a = st.row("steady").pid, b = st.row("wa").pid, d = st.row("wz").pid;
+        check(a < b && b < d, "started in the order base, aa, zz");
+    }
+}
+
+}  // namespace
+
+int main() {
+    sigset_t s;
+    sigemptyset(&s);
+    sigaddset(&s, SIGCHLD);
+    pthread_sigmask(SIG_BLOCK, &s, nullptr);
+    char t[] = "/tmp/tree.XXXXXX";              // not TEST_TMPDIR: its parents may be open to a group
+    if (!::mkdtemp(t)) return 2;
+    dir = t;
+    tree = dir + "/tree.d";
+    order = dir + "/order";
+    ::mkdir(tree.c_str(), 0755);
+    ::chmod(tree.c_str(), 0755);
+    put(dir + "/executor.json", group("root", "", group("services_sup", "",
+        worker_of("steady", kSleep, node("base_node", "0x80011111", "0")))));
+    refusals();
+    live();
+    return failures ? 1 : 0;
+}

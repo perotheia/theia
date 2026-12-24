@@ -70,6 +70,13 @@ void log_info(const std::string& m)  { engine_log().info(m); }
 void log_warn(const std::string& m)  { engine_log().warn(m); }
 void log_err (const std::string& m)  { engine_log().error(m); }
 
+std::string slurp(const std::string& path) {
+    std::ifstream f(path);
+    std::ostringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+
 std::string join(const std::vector<std::string>& xs, char sep = ' ') {
     std::string out;
     for (size_t i = 0; i < xs.size(); ++i) {
@@ -248,8 +255,89 @@ uint32_t Supervisor::ctl_start_child(const ExecCommand& c) {
     return status;
 }
 
-uint32_t Supervisor::ctl_delete_child(const std::string& name) {
-    return do_delete_child(name);
+void Supervisor::set_tree(TreeFolder folder, std::string manifest_path) {
+    tree_folder_   = std::move(folder);
+    manifest_path_ = std::move(manifest_path);
+    manifest_text_ = slurp(manifest_path_);
+    base_children_ = root_->children.size();
+}
+
+void Supervisor::forget_group(SupervisorNode& group) {
+    std::vector<pid_t> pids;
+    for (const WorkerNode* w : all_workers(group)) if (w->pid > 0) pids.push_back(w->pid);
+    shutdown_subtree(group);
+    for (const pid_t p : pids) { pg_reap_pid(p); heartbeats_.erase(p); }
+    for (const WorkerNode* w : all_workers(group)) memory_groups_.remove(w->name);
+}
+
+uint32_t Supervisor::ctl_reload(std::vector<FragmentRow>& rows, std::string& message) {
+    if (tree_folder_.path.empty()) { message = "this supervisor reads no folder"; return 4; }
+    if (const std::string now = slurp(manifest_path_); now != manifest_text_) {
+        message = manifest_path_ + " has changed: the supervisor takes it at its restart";
+        log_warn("reload refused: " + message);
+        return 4;
+    }
+    // The files are judged against the base tree alone.
+    auto& all = root_->children;
+    std::vector<std::unique_ptr<Node>> had;
+    for (size_t i = base_children_; i < all.size(); ++i) had.push_back(std::move(all[i]));
+    all.resize(base_children_);
+    std::vector<Fragment> files;
+    try {
+        files = read_fragments(tree_folder_, *root_node_);
+    } catch (const std::exception& e) {
+        for (auto& n : had) all.push_back(std::move(n));
+        message = e.what();
+        log_err("the tree's folder: " + message);
+        return 4;
+    }
+
+    std::vector<Laid> laid;
+    std::vector<std::unique_ptr<Node>> next;
+    std::vector<SupervisorNode*> fresh;
+    std::vector<FragmentRow> now;
+    for (Fragment& f : files) {
+        FragmentRow r{f.file, f.group, f.version, f.why, FragmentRow::kTaken};
+        size_t old = 0;
+        while (old < laid_.size() && laid_[old].file != f.file) ++old;
+        const bool ran = old < laid_.size();
+        if (!f.taken()) {
+            r.result = FragmentRow::kRefused;
+            log_err("the tree's file " + f.file + " is REFUSED: " + f.why +
+                    (ran ? " — its group is stopped" : ""));
+        } else if (ran && laid_[old].text == f.text) {
+            next.push_back(std::move(had[old]));
+        } else {
+            r.result = ran ? FragmentRow::kChanged : FragmentRow::kStarted;
+            f.tree->sup.parent = root_;
+            next.push_back(std::move(f.tree));
+            fresh.push_back(&next.back()->sup);
+        }
+        now.push_back(r);
+        if (f.taken()) laid.push_back({f.file, std::move(f.text)});
+    }
+    // First everything that goes, so that a name or an address may pass from one file to another.
+    for (size_t i = 0; i < had.size(); ++i) {
+        if (!had[i]) continue;
+        log_info("group " + had[i]->sup.name + " (" + laid_[i].file + ") is stopped");
+        forget_group(had[i]->sup);
+        const bool there = std::any_of(files.begin(), files.end(),
+                                       [&](const Fragment& f) { return f.file == laid_[i].file; });
+        if (!there) rows.push_back({laid_[i].file, had[i]->sup.name, "", "", FragmentRow::kRemoved});
+    }
+    for (auto& n : next) all.push_back(std::move(n));
+    laid_ = std::move(laid);
+    registry_.rebuild(*root_node_);
+    for (SupervisorNode* g : fresh) {
+        log_info("group " + g->name + " comes from the tree's folder");
+        start_subtree(*g);
+    }
+    rows.insert(rows.end(), now.begin(), now.end());
+    for (FragmentRow& r : now)
+        if (r.result != FragmentRow::kRefused) r.result = FragmentRow::kTaken;
+    fragment_rows_ = std::move(now);
+    if (!had.empty() || !fresh.empty()) emit_snapshot();
+    return 0;
 }
 uint32_t Supervisor::ctl_restart_child(const std::string& name) {
     return do_restart_child(name);
@@ -1358,9 +1446,17 @@ void Supervisor::bump_restart_count_(WorkerNode& w, SupervisorNode& sup) {
     total_restarts_++;
 }
 
+// Held, or declared as not started at boot and never asked for: a restart of the group leaves it so.
+static void drop_resting(std::vector<WorkerNode*>& ws) {
+    ws.erase(std::remove_if(ws.begin(), ws.end(), [](const WorkerNode* w) {
+        return w->held || (!w->run_on_start && w->last_start == std::chrono::steady_clock::time_point{});
+    }), ws.end());
+}
+
 void Supervisor::restart_all(SupervisorNode& sup) {
     log_info("one_for_all: restarting all of sup=" + sup.name);
     auto workers = all_workers(sup);
+    drop_resting(workers);
     // Stop reverse (batch: SIGTERM all, reap against one deadline), start forward.
     std::vector<WorkerNode*> rev(workers.rbegin(), workers.rend());
     stop_workers(rev);
@@ -1404,6 +1500,7 @@ void Supervisor::restart_rest(SupervisorNode& sup, WorkerNode& failed) {
         }
     }
 
+    drop_resting(affected);
     std::vector<WorkerNode*> rev(affected.rbegin(), affected.rend());
     stop_workers(rev);
     for (auto* w : affected) start_worker(*w);
@@ -1480,8 +1577,11 @@ void Supervisor::dispatch(ExecCommand& cmd) {
         case Op::StartChild:
             rep.status = ctl_start_child(cmd);
             break;
-        case Op::DeleteChild:
-            rep.status = ctl_delete_child(cmd.name);
+        case Op::Reload:
+            rep.status = ctl_reload(rep.fragments, rep.message);
+            break;
+        case Op::ListFragments:
+            rep.fragments = ctl_list_fragments();
             break;
         case Op::RestartChild:
             rep.status = ctl_restart_child(cmd.name);
@@ -1578,6 +1678,14 @@ int Supervisor::run() {
     loop_tid_ = std::this_thread::get_id();  // claim loop-thread identity
     log_info("supervisor starting (root=" + root_->name + ")");
     start_subtree(*root_);
+    // The files of the tree after the base tree: a plugin needs what stands there.
+    if (!tree_folder_.path.empty()) {
+        if (!tree_folder_.is_default)
+            log_warn("the tree's folder is " + tree_folder_.path + " (THEIA_TREE_DIR), not " + kTreeDir);
+        std::vector<FragmentRow> rows;
+        std::string why;
+        ctl_reload(rows, why);
+    }
 
     // The control surface is provided by the gen-fc SupervisorCtl node
     // (bound on the FC's config_mux at 0x80020001); it enqueue()/call()s each
@@ -2357,36 +2465,6 @@ pid_t Supervisor::do_start_child(const ExecCommand& c, uint32_t& status) {
     return -1;
 }
 
-uint32_t Supervisor::do_delete_child(const std::string& name) {
-    // Walk: for every supervisor, find a child with this name.
-    std::vector<SupervisorNode*> stack{root_};
-    while (!stack.empty()) {
-        SupervisorNode* s = stack.back();
-        stack.pop_back();
-        for (auto it = s->children.begin(); it != s->children.end(); ++it) {
-            Node* c = it->get();
-            if (c->is_worker()) {
-                if (c->worker.name != name) continue;
-                if (c->worker.pid > 0) return 4;    // running — cannot delete
-                memory_groups_.remove(name);
-                s->children.erase(it);
-                registry_.rebuild(*root_node_);
-                return 0;
-            } else {
-                if (c->sup.name == name) {
-                    // Refuse to delete a supervisor with live children;
-                    // the operator must terminate them first.
-                    if (!c->sup.children.empty()) return 6;  // child_busy
-                    s->children.erase(it);
-                    return 0;
-                }
-                stack.push_back(&c->sup);
-            }
-        }
-    }
-    return 1;       // not_found
-}
-
 uint32_t Supervisor::do_restart_child(const std::string& name) {
     WorkerNode* w = find_worker_by_name(name);
     if (!w) {
@@ -2920,7 +2998,14 @@ void Supervisor::push_log_level_to_child(const std::string& child_name) {
 }
 
 std::string Supervisor::first_not_alive() {
-    for (const WorkerNode* w : all_workers(*root_)) {
+    std::vector<WorkerNode*> boot = all_workers(*root_);
+    if (!tree_folder_.path.empty()) {       // a plugin that does not come up is not the boot's matter
+        std::set<const WorkerNode*> plugins;
+        for (size_t i = base_children_; i < root_->children.size(); ++i)
+            for (const WorkerNode* w : all_workers(root_->children[i]->sup)) plugins.insert(w);
+        boot.erase(std::remove_if(boot.begin(), boot.end(), [&](WorkerNode* w) { return plugins.count(w) > 0; }), boot.end());
+    }
+    for (const WorkerNode* w : boot) {
         if (!w->run_on_start || w->held) continue;
         if (w->pid <= 0) {
             // A task that ran and ended well is done, not missing.

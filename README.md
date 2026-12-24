@@ -11,9 +11,8 @@ runtime"), with the whole system modeled in the **artheia** `.art` DSL and built
 with Bazel.
 
 It's a **standalone git repo** with a small set of git submodules. You author
-your apps in a SEPARATE **consuming workspace** scaffolded by `theia init`; the
-in-repo demo lives in exactly such a workspace at `demo/` (Theia dogfoods the
-`theia init` flow), exercising the framework in CI.
+your apps in a SEPARATE **consuming workspace** scaffolded by `theia init`; CI
+scaffolds, builds and runs such workspaces (`ci/run.sh`).
 
 ## Repositories
 
@@ -36,7 +35,7 @@ platform/
   proto/            committed .proto + .options; .pb.* are genrule-derived
 services/           the ARA Functional Clusters (com, per, sm, ucm, log, shwa, …)
 system/             the virtual root the .art tree resolves against
-demo/               the in-repo consuming-workspace demo (what `theia init` produces); exercises the framework in CI
+ci/                 the CI scenarios: workspaces scaffolded by `theia init`, built and run (ci/run.sh)
 rf-theia/           submodule — the RF testing harness (TheiaTestLibrary + MCP)
 testing/scenarios/  the .robot test scenarios (project tests; import rf_theia)
 contrib/
@@ -65,8 +64,11 @@ pip install -e artheia/ -e 'rf-theia/[mcp]'        # artheia + the test harness
 source env.sh                                      # THEIA_ROOT, PATH, .venv, completion
 artheia parse system/system.art                    # validate the full .art tree
 PATH="$PWD/.venv/bin:$PATH" bazel build //services/...:all
-theia manifest && theia install && theia start     # bring the stack up
 ```
+
+This repo's own manifest target, `services`, is the fleet's master/zonal deployment and not a
+development stack. To run the supervisor and the services on your machine, scaffold a workspace
+(next section) with `--with-services`.
 
 ## Consuming workspaces (`theia init`)
 
@@ -81,11 +83,11 @@ python3 -m venv .venv && . .venv/bin/activate
 # (//platform/proto) that don't resolve in a consuming workspace.
 pip install --no-index --find-links /opt/theia/wheels artheia rf-theia
 source /opt/theia/setup.sh
-theia init [--with-services]                       # scaffold against $THEIA_ROOT
-# edit system/apps/{package,component}.art, then generate the C++ + proto + manifest:
-artheia gen-fc system/apps/component.art
-artheia gen-manifest system/apps/component.art manifest/app.py
-theia manifest && theia install && theia start
+theia init --name pilot [--with-services]          # scaffold against $THEIA_ROOT; the name is the app and the manifest target
+# edit system/pilot/{package,component}.art, then generate the C++ + proto + manifest:
+artheia gen-fc system/pilot/component.art
+artheia gen-manifest system/pilot/component.art manifest/pilot/manifest.py
+theia manifest pilot && theia install pilot && theia start     # start runs in the foreground; -d to detach
 ```
 
 See [`contrib/skills/theia/SKILL.md`](contrib/skills/theia/SKILL.md) for the

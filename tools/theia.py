@@ -2903,17 +2903,17 @@ def _release_runtime_plane(target: str, args: list[str]) -> int:
                         tf.add(p, arcname=str(p.relative_to(man_up)))
                 # The on-device OTA assets theia authors (platform/runtime/ota/):
                 # the launcher (theia-run.sh) + the Mender update-modules
-                # (theia-swp/theia-app/theia-release) + state-scripts. Travel them
+                # (theia-swp/theia-release). Travel them
                 # WITH the S3 manifest so colony pushes them to EVERY rig — container
                 # and physical board alike — with no theia checkout on the
                 # controller. colony reads them from the S3 cache (ota/…).
                 if ota_dir.is_dir():
                     # theia-run.sh at the tarball root (colony's theia_run_src
-                    # default is <cache>/theia-run.sh) + ota/ for modules+scripts.
+                    # default is <cache>/theia-run.sh) + ota/modules.
                     run_sh = ota_dir / "theia-run.sh"
                     if run_sh.is_file():
                         tf.add(run_sh, arcname="theia-run.sh")
-                    for p in sorted(ota_dir.rglob("*")):
+                    for p in sorted((ota_dir / "modules").rglob("*")):
                         if p.is_file():
                             tf.add(p, arcname="ota/" + str(p.relative_to(ota_dir)))
             man_tgzs[key] = man_tgz
@@ -3798,8 +3798,8 @@ def cmd_release_swp(args: list[str]) -> int:
             dst.chmod(0o755)
 
     # --asset <src>:<destdir> — stage extra support files into the app tree (e.g.
-    # the gateway's PSP plugin: libpsp.so:psp → stage/psp/libpsp.so). The theia-app
-    # module overlays the psp/ + lib/ subtrees into $CURRENT alongside bin/.
+    # the gateway's PSP plugin: libpsp.so:psp → stage/psp/libpsp.so). On the
+    # board the folder lies in the release, beside bin/ and lib/.
     for i, a in enumerate(args):
         if i == 0 or args[i - 1] != "--asset":
             continue
@@ -4273,14 +4273,14 @@ def _sh_which_ok(name: str) -> bool:
     return shutil.which(name) is not None
 
 
-# The on-device modules' _valid_name: one safe path component.
+# The name rule of the board's theia-update: one safe path component.
 _SWP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
-# Rig-side caps of the per-SWP gate timings (platform/runtime/ota/modules/theia-swp).
+# Rig-side caps of the per-SWP gate timings (platform/runtime/ota/update/theia_update.cc).
 _SWP_GATE_CAPS = {"wait_s": 300, "stable_s": 60, "hook_timeout_s": 60}
 
 
 def _swp_process_list(exec_subtree: "dict | None", procs: list[str]) -> list[dict]:
-    """The processes an SWP adds, for the theia-swp commit gate: one
+    """The processes an SWP adds, for the check of theia-update: one
     {"name": <proc>, "exe": <basename of the start_cmd executable>} per proc
     (exe defaults to the proc name — release-swp stages every FC as bin/<proc>)."""
     starts = {}

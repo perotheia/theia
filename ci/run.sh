@@ -335,6 +335,10 @@ s6() {
         ( cd "$ROOT" && quiet "s6 tree" bazel build //platform/supervisor/main:supervisor //platform/supervisor/tree:theia-tree ) || return 1
         python3 "$ROOT/platform/supervisor/test/test_tree_files.py" "$ROOT/bazel-bin/platform/supervisor/main/supervisor" \
             "$ROOT/bazel-bin/platform/supervisor/tree/theia-tree" || fail "s6 tree files"
+        log "s6: live — updates of a board: good, refused, failed, the power cut at each step"
+        ( cd "$ROOT" && quiet "s6 update" bazel build //platform/runtime/ota/update:theia-update ) || return 1
+        python3 "$ROOT/platform/runtime/ota/test/test_theia_update.py" "$ROOT/bazel-bin/platform/supervisor/main/supervisor" \
+            "$ROOT/bazel-bin/platform/runtime/ota/update/theia-update" || fail "s6 update"
         cd "$ws"
     fi
 

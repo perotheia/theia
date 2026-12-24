@@ -1,0 +1,24 @@
+# theia-update: what a Mender update does on a board. The modules beside it call it with their own name.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+cc_library(
+    name = "archive",
+    srcs = ["archive.cc"],
+    hdrs = ["archive.h"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    includes = ["."],
+)
+
+cc_binary(
+    name = "theia-update",
+    srcs = ["theia_update.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    linkopts = ["-lpthread"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":archive",
+        "//platform/supervisor/impl:supervisor_engine",
+        "//platform/supervisor/tree:link",
+        "//third_party:nlohmann_json",
+    ],
+)

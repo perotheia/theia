@@ -10,11 +10,7 @@
 // Exit: 0 good; 1 refused or not healthy, with the reason; 2 wrong use; 3 no supervisor answers.
 #include "core/fragments.h"
 
-#include "MachineInstance.hh"
-#include "NodeRef.hh"
-#include "TipcMux.hh"
-#include "lib/supervisor_codecs.hh"
-#include "system/supervisor/supervisor.pb.h"
+#include "link.h"
 
 #include <unistd.h>
 
@@ -31,8 +27,8 @@
 namespace {
 
 using Clock = std::chrono::steady_clock;
-
-struct SupervisorCtlTag { static constexpr const char* kNodeName = "supervisor_ctl"; };
+using supervisor::Child;
+using supervisor::Link;
 
 const char* word(system_supervisor_FragmentResult r) {
     switch (r) {
@@ -43,45 +39,6 @@ const char* word(system_supervisor_FragmentResult r) {
         default:                                                        return "REFUSED";
     }
 }
-
-struct Child { int pid; uint32_t flags; };
-
-class Link {
-public:
-    bool up(uint32_t instance) {
-        if (!ref_.connect_instance(instance, 5000)) return false;
-        mux_.watch_remote_ref(ref_);
-        mux_.start();
-        return up_ = true;
-    }
-    ~Link() { if (up_) mux_.stop(); }
-
-    template <typename Reply, typename Request>
-    std::unique_ptr<Reply> ask(const Request& q, int timeout_ms) {
-        auto r = theia::runtime::call<Reply>(ref_, q, /*act=*/0, timeout_ms);
-        if (r.tag != theia::runtime::CallTag::Reply) return nullptr;
-        return std::make_unique<Reply>(r.reply);
-    }
-    // Every row of the tree by its name; false: no answer.
-    bool tree(std::map<std::string, Child>& out) {
-        out.clear();
-        for (uint32_t at = 0;;) {
-            system_supervisor_GetTreeRequest q{};
-            q.offset = at;
-            const auto p = ask<system_supervisor_TreeSnapshot>(q, 10000);
-            if (!p) return false;
-            for (pb_size_t i = 0; i < p->children_count; ++i)
-                out[p->children[i].name] = {p->children[i].pid, p->children[i].flags};
-            at += p->children_count;
-            if (p->last_frame || p->children_count == 0) return true;
-        }
-    }
-
-private:
-    theia::runtime::TipcMux mux_;
-    theia::runtime::RemoteRef<SupervisorCtlTag, 0x80020001u, 0u> ref_;
-    bool up_{false};
-};
 
 void print(const system_supervisor_FragmentList& l) {
     if (l.message[0]) std::printf("%s\n", l.message);
@@ -125,7 +82,7 @@ int healthy(Link& link, const std::string& name) {
         for (const auto& c : group->sup.children) {
             if (!c->worker.run_on_start) continue;
             const auto it = rows.find(c->worker.name);
-            if (it != rows.end() && (it->second.flags & 4u)) {
+            if (it != rows.end() && it->second.given_up()) {
                 std::fprintf(stderr, "theia-tree: %s: given up: %s ends again and again\n", name.c_str(), it->first.c_str());
                 return 1;
             }
@@ -199,14 +156,7 @@ int usage() {
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    // theia-run.sh keeps the board's number here; a shell on the board does not have it in its environment.
-    uint32_t instance = theia::runtime::machine_instance_offset();
-    if (!std::getenv("THEIA_MACHINE_INSTANCE")) {
-        std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(
-            std::fopen("/opt/theia/config/machine_instance", "r"), std::fclose);
-        unsigned n = 0;
-        if (f && std::fscanf(f.get(), "%u", &n) == 1) instance = n;
-    }
+    uint32_t instance = supervisor::this_machine();
     int at = 1;
     if (argc > 2 && std::strcmp(argv[1], "-i") == 0) {
         instance = static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10));

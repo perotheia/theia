@@ -98,7 +98,7 @@ per-role runtime + manifest come from the **S3 runtime plane**
 
 - **provision** — one-time board setup: base dirs, OS packages, etcd, TIPC
   bearer, the Mender client + the theia OTA update modules
-  (theia-swp/theia-app/theia-release) + state-scripts.
+  (theia-swp/theia-release, which call `theia-update` of the runtime).
 - **orchestrate** — per-deploy: pull the runtime+services `.deb`s from S3,
   `dpkg -i`, lay the release-dir (`current → releases/<ver>`), push config, reload.
 - **cleanup** — the inverse (stop supervisor, remove /opt/theia, dpkg -r).

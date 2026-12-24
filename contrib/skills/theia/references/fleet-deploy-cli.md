@@ -30,8 +30,8 @@ $THEIA_GS_URL   GS base URL     (default http://10.0.0.99:8090)
 $THEIA_GS_KEY   GS API key      (sent as X-API-Key on POST/DELETE; GET is open)
 ```
 
-`$THEIA_GS_KEY` must match the gs-api `GS_API_KEY` env (lab value:
-`devkey-taycann-2026`). GETs (`--list`, `status`, `list`) work without it;
+`$THEIA_GS_KEY` must match the gs-api `GS_API_KEY` env (each ground station has its
+own; its value is never written in a document). GETs (`--list`, `status`, `list`) work without it;
 anything that mutates the fleet needs it.
 
 ## The two-plane model (why deploy touches two systems)

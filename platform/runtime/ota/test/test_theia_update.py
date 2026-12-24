@@ -199,6 +199,8 @@ def good_update(b):
     check(b.do("ArtifactCommit") == 0 and b.record["result"] == "good" and b.supervisor() == sup,
           "good: the commit writes it down and starts nothing anew", b)
     check(b.do("ArtifactCommit") == 0, "good: a second commit is no harm", b)
+    check(b.call("first", "runtime-1.0") == 0 and "unchanged" in b.out and b.current == "releases/demo-1.0",
+          "good: the same runtime laid once more leaves the package where it is", b)
     check((b.root / "releases/demo-1.0/psp/driver.txt").read_text() == "x" and
           json.loads((b.root / "releases/demo-1.0/config/executor.json").read_text()) == tree("com", "app"),
           "good: its other folders come along, but no config/ that nobody judged", b)

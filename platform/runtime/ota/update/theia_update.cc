@@ -10,7 +10,8 @@
 //
 //   theia-update first runtime-VERSION
 //
-//   a new board, or a new runtime on it (colony): the runtime itself becomes the current release
+//   a new board, or a new runtime on it (colony): the runtime itself becomes the current release. The same
+//   runtime once more changes nothing: a package that runs on it stays
 //
 // It is the only writer of `current` and `previous`. Every step is in the record BEFORE it is done
 // (/var/lib/theia/update/record.json), so that the way back knows after a power cut what had been done: a
@@ -740,6 +741,10 @@ void Board::first(const string& name) {
     const fs::path as = releases_ / name;
     if (fs::exists(as) && !fs::is_symlink(as)) throw Refused("REFUSED: releases/" + name + " is a release that came as an update");
     const bool there = link_of(as) == root_.string(), named = link_of(current_) == "releases/" + name;
+    if (there && !named && fs::exists(current_ / "config" / "executor.json") && link_of(current_).rfind("releases/runtime-", 0) != 0) {
+        say("unchanged: " + name + " is there, and " + link_of(current_) + " stays on it");      // the same runtime once more
+        return;
+    }
     fs::create_directories(releases_);
     if (!there) aim(as, root_.string());
     if (!named) aim(current_, "releases/" + name);

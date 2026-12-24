@@ -21,7 +21,8 @@ one that runs. `theia-update` is the only writer of `current` and `previous`.
 | `ArtifactRollback` | back to the former release, and the same check on that one |
 | `Cleanup` | old releases go: not `current`, not `previous`, no `runtime-*`, not the 3 newest of the others (`THEIA_SWP_RETAIN`) |
 
-The board's own runtime becomes its first release by `theia-update first runtime-<version>` (colony calls it).
+The board's own runtime becomes its first release by `theia-update first runtime-<version>` (colony calls it). The same
+runtime once more changes nothing; a new one becomes current, and the packages for it come after it.
 
 **The record**, `/var/lib/theia/update/record.json`, is written before each step: `artifact`, `type`, `from`, `step`
 (`judging`, `laying`, `switching`, `checking`, `checked`, `done`), `result` and `reason`. It decides after a power cut

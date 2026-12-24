@@ -5,7 +5,7 @@ composer rig's cluster etcd, 127.0.0.1:2379): the exact path an SWP overlay runs
 on-device via `theia-migrate forward` (Snapshot + PerManager.MigrateBulk over
 TIPC, per dlopen's the plugin) and rolls back via `theia-migrate rollback`
 (RestoreSnapshot). This is the P3 the ota-config-migration ticket wanted; it can
-only run where per is etcd-backed (NOT the bare boxter — hence the composer rig).
+only run where per is etcd-backed (NOT a bare host — hence the composer rig).
 
 The scenario asserts the config KEYSPACE, not a log: the stored value's shape
 digest must flip v1 → v2 (the add-field migration rewrote the bytes), and a

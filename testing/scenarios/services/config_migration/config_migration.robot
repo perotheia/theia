@@ -15,7 +15,7 @@ Documentation    OTA config-migration, end to end and LIVE against etcd-backed p
 ...              the stored shape digest flips v1 → v2 and back.
 ...
 ...              Requires: the composer rig (a real cluster etcd — per aborts
-...              without one, so this CANNOT run on a bare boxter), a v1 config
+...              without one, so this CANNOT run on a bare host), a v1 config
 ...              seeded, and a built migration plugin + migration.json in
 ...              CM_MIGRATION_DIR. See the fixture / session notes for setup.
 

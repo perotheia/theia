@@ -38,12 +38,17 @@ sys.path.insert(0, str(_FRAMEWORK / "tools" / "tdb"))
 from tdb_client import PerClient  # noqa: E402
 
 
-def seed_defaults(per, cfgdef: dict) -> int:
+# PerReply.status: 1 = somebody stored a value first (CAS). Any other than 0: not stored.
+_CONFLICT = 1
+
+
+def seed_defaults(per, cfgdef: dict) -> tuple[int, int]:
     """PutConfig declared defaults for every node with no stored value.
 
-    Never lets one FC abort the sweep; returns the number seeded."""
+    Never lets one FC abort the sweep; returns (seeded, not stored because the
+    store did not take it)."""
     codec = per.ctx.codec
-    seeded = 0
+    seeded = refused = 0
     for node, info in cfgdef.get("configs", {}).items():
         values = info.get("values") or {}
         # Seed EVERY config-bearing node, even one with no field defaults
@@ -52,6 +57,10 @@ def seed_defaults(per, cfgdef: dict) -> int:
         # and the node has a stored baseline to edit from.
         cur = per.probe.call(per.target("PerClient"), "GetConfig", timeout=3.0,
                              target_node=node, want_digest="")
+        if cur.get("status", 0):
+            print(f"  {node}: the store did not answer (status {cur['status']})")
+            refused += 1
+            continue
         if cur.get("mod_rev", 0):
             print(f"  {node}: already has a stored value — not seeding")
             continue
@@ -69,10 +78,18 @@ def seed_defaults(per, cfgdef: dict) -> int:
         rep = per.probe.call(per.target("PerClient"), "PutConfig", timeout=3.0,
                              target_node=node, config=raw,
                              digest=info["digest"], expect_rev=0)
+        status = rep.get("status", 0)
+        if status == _CONFLICT:
+            print(f"  {node}: stored by somebody else meanwhile — left as it is")
+            continue
+        if status:
+            print(f"  {node}: NOT stored (status {status}: {rep.get('message', '')})")
+            refused += 1
+            continue
         print(f"  seeded {node} ({info.get('config_type')}@{info['digest']}) "
-              f"{values} -> {rep.get('status')}")
+              f"{values}")
         seeded += 1
-    return seeded
+    return seeded, refused
 
 
 def main() -> int:
@@ -104,8 +121,11 @@ def main() -> int:
     per = PerClient.from_workspace(str(_FRAMEWORK), app_proto=app_proto,
                                    instance=a.instance)
     try:
-        seed_defaults(per, cfgdef)
-        return 0
+        _seeded, refused = seed_defaults(per, cfgdef)
+        if refused:
+            print(f"seed: {refused} not stored: the store (etcd) does not answer",
+                  file=sys.stderr)
+        return 1 if refused else 0
     finally:
         per.stop()
 

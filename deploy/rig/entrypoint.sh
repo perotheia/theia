@@ -7,13 +7,16 @@ hn="$(hostname)"
 
 # 1. hostname → /etc/hosts (host-net containers lack it, so colony's sudo fails
 #    "unable to resolve host <name>"), plus the Mender server vhost (the cert CN
-#    is docker.mender.io, served at MENDER_SERVER_IP — default the dalek server).
+#    is docker.mender.io, served at MENDER_SERVER_IP).
 if ! grep -q "[[:space:]]$hn\$" /etc/hosts 2>/dev/null; then
     echo "127.0.1.1 $hn" >> /etc/hosts
 fi
-msrv="${MENDER_SERVER_IP:-10.0.0.99}"
 if ! grep -q "docker.mender.io" /etc/hosts 2>/dev/null; then
-    echo "$msrv docker.mender.io s3.docker.mender.io" >> /etc/hosts
+    if [ -n "${MENDER_SERVER_IP:-}" ]; then
+        echo "$MENDER_SERVER_IP docker.mender.io s3.docker.mender.io" >> /etc/hosts
+    else
+        echo "entrypoint: MENDER_SERVER_IP is not set: this rig does not find a Mender server" >&2
+    fi
 fi
 
 # 2. Device identity. The mender identity script reads /etc/mender/device-id; seed

@@ -40,7 +40,7 @@ import system.supervisor.*  // system/supervisor → ../platform/supervisor/syst
 // its app cluster; the framework aggregator no longer references system.apps.
 
 // NB: the gateway is NOT part of standalone theia.git. `GatewayBridge` + the
-// vehicle-bus driver layer live in a CONSUMING workspace (gataway_ws), whose
+// vehicle-bus driver layer live in a CONSUMING workspace, whose
 // own aggregator imports these Theia clusters and Appends GatewayBridge into
 // cluster Platform / drv_sup. See docs/tasks/TODO/repo-split-standalone-theia.md.
 
@@ -76,6 +76,6 @@ composition ComputeSupervisor {
 cluster Platform {
     composition Supervisor         sup
     composition ComputeSupervisor  compute_sup
-    // GatewayBridge is Appended here by gataway_ws (not standalone theia.git).
+    // GatewayBridge is Appended here by its own workspace (not standalone theia.git).
 }
 

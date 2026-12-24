@@ -11,7 +11,7 @@ The local-host deploy bundle (//:install) and the per-rig synthetic deploy
 repos (@rig_apps etc.) belong to CONSUMING workspaces since the demo apps
 were extracted. The framework root no longer carries an install target; a
 consuming workspace assembles its own (the harness-scaffolded ci/.work
-workspaces and gataway_ws are the living examples).
+workspaces are the living example).
 """
 
 package(default_visibility = ["//visibility:public"])

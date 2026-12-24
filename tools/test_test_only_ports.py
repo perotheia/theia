@@ -1,4 +1,4 @@
-"""A TEST-ONLY process + its own inbound ports (viz, bond005, step 8).
+"""A TEST-ONLY process + its own inbound ports (e.g. a viewer).
 
 ProcessLayer.test_only / .ports serialize into execution.json; `theia install`
 writes config/fw.d/<process>.nft for the ports (the fw FC merges it); production

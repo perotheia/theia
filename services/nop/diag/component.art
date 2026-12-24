@@ -1,7 +1,0 @@
-package system.services.diag
-
-
-composition Diag {
-    prototype DiagDaemon diag_daemon
-}
-

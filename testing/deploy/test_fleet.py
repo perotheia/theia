@@ -3,7 +3,7 @@
 The reusable spine the real management server builds on. Hermetic: mock urllib so
 no server is needed; assert the API path layout (oss v4 vs hosted v2), the multipart
 upload framing, and the deploy/status calls. The live upload→deploy→pull→UCM loop
-was proven against the dalek server; this guards the wire shape.
+was proven against a live server; this guards the wire shape.
 """
 import importlib.util
 import sys

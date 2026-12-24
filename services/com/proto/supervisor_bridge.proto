@@ -546,7 +546,7 @@ service NmView {
 // ---- Provisioning — rig enrollment over com (NOT SupervisorView) ----------
 //
 // The CENTRALIZED enrollment utility (colocated with Headscale in the cloud /
-// on dalek) calls this over com gRPC (:7700) to provision a rig's identity +
+// on its host) calls this over com gRPC (:7700) to provision a rig's identity +
 // PKI — the theia-native analog of mosaic's `cloud_provision` (which used nested
 // SSH; we use com). A separate service from SupervisorView because enrollment is
 // a distinct fleet-management concern with its own authz, not a debug/control op.

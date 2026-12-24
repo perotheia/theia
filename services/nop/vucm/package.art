@@ -1,9 +1,0 @@
-// Vucm (VUCM) — Adaptive Platform Functional Cluster.
-//
-// NOT IMPLEMENTED. See README.md.
-
-package system.services.vucm
-
-node atomic VucmDaemon {
-    tipc type=0x8001000F instance=0
-}

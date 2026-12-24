@@ -26,8 +26,8 @@ export THEIA_INVOCATION_CWD="${THEIA_INVOCATION_CWD:-$WORKSPACE}"
 # and the repo root on PYTHONPATH so `import theia` resolves to tools/theia.py.
 export PYTHONPATH="${SCRIPT_DIR}:${WORKSPACE}:${PYTHONPATH:-}"
 
-# colony web API — the deploy edge. Override per-site; defaults to the dalek
-# fleet host. COLONY_API_KEY (if the server enforces it) is read from the env.
-export COLONY_API_URL="${COLONY_API_URL:-http://dalek:8081}"
+# colony web API — the deploy edge. Override per-site; defaults to this
+# host. COLONY_API_KEY (if the server enforces it) is read from the env.
+export COLONY_API_URL="${COLONY_API_URL:-http://localhost:8081}"
 
 exec "${VENV_PY}" "${SCRIPT_DIR}/theia_mcp.py" "$@"

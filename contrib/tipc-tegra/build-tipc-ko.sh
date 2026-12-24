@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build tipc.ko out-of-tree for an NVIDIA L4T/tegra kernel (CONFIG_TIPC=n).
-# Run ON the board (needs its kernel headers). Proven: jason (5.10.104-tegra,
-# AGX) and exo (5.15.148-tegra, Orin Nano).
+# Run ON the board (needs its kernel headers). Proven on 5.10.104-tegra (Xavier
+# AGX) and 5.15.148-tegra (Orin Nano).
 #
 # The tegra kernels ship no TIPC and their net_device struct is compiled
 # WITHOUT the tipc_ptr member (it is CONFIG_TIPC-guarded), so upstream

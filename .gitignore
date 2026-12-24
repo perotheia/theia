@@ -16,13 +16,13 @@ dist/
 
 # Standalone theia.git: artheia + etcd-cpp-apiv3 are git SUBMODULES (tracked).
 # The gateway / AUTOSAR-PSP / per-vehicle vendor trees are NOT part of theia.git
-# — they live in their own consuming workspaces (e.g. gataway_ws) as submodules.
+# — they live in their own consuming workspaces (e.g. a gateway workspace) as submodules.
 # On a legacy google-repo checkout artheia is still a repo-sync sibling; keep it
 # ignored there. A fresh standalone clone has none of these dirs.
 /artheia/
 # Leftover google-repo sibling checkouts on a legacy workspace — separate git
 # repos (their .git → .repo/projects/…). Never commit them into theia.git; they
-# moved to gataway_ws. (Absent on a fresh clone.)
+# moved to its own workspace. (Absent on a fresh clone.)
 /gateway/
 /platform/gateway/
 /vendor/

@@ -1,6 +1,6 @@
 # Bazel build of manifests, FCs, and rig bundles
 
-Stage 3 of the [pipeline](artheia-gen-system.md). Once the Python rig is
+Stage 3 of the [pipeline](https://github.com/perotheia/theia/wiki/Deployment-Manifest-Generation-and-Serialization). Once the Python rig is
 loadable, Bazel takes over: a **module extension** materializes a synthetic
 repo per rig at module-resolution time, and from there `bazel build` emits
 per-machine `.ipk` bundles, the supervisor manifests, and the FC daemons

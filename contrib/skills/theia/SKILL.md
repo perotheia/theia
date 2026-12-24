@@ -25,7 +25,7 @@ Read this page to orient. For a specific task, load the matching reference:
 | Writing or editing a deploy rig (`manifest/<rig>/rig.py`): the DeploymentLayer / Append-Remove monoid algebra | [references/manifest-py-syntax.md](references/manifest-py-syntax.md) |
 | Generating / regenerating an application C++ (lib/main/impl) | [references/artheia-gen-fc.md](references/artheia-gen-fc.md) |
 | Writing a process in **Go** (`artheia gen-go`, `theia init --with-go`): the runtime, its rules, what is not supported | [references/go.md](references/go.md) |
-| Regenerating the system: .art → manifests (stages 1–2) | [references/artheia-gen-system.md](references/artheia-gen-system.md) |
+| Regenerating the system: .art → manifests (stages 1–2) | [the wiki's manifest page](https://github.com/perotheia/theia/wiki/Deployment-Manifest-Generation-and-Serialization) |
 | Bazel build: rig extension, FC daemons, bundles | [references/build-system.md](references/build-system.md) |
 | Provisioning & orchestration: the `theia manifest → dist → release → provision` flow (per-machine `.deb`, the runtime plane on S3, provisioning through the Ground Station), **and the fleet path — the colony web API** (S3-exclusive, GS-driven provision/orchestrate/cleanup; role-keyed master/zonal) | [references/provision-orchestrate.md](references/provision-orchestrate.md) |
 | Deployment: the installable `.deb` framework (dev/runtime/services/workspace split, `theia build-debs`, `/opt/theia`) | [references/deployment.md](references/deployment.md) |
@@ -386,7 +386,7 @@ and `theia` resolves framework targets against `$THEIA_ROOT` — see "Consuming
 workspaces" above.
 
 Details and exact commands are in
-[references/artheia-gen-system.md](references/artheia-gen-system.md).
+[the wiki's manifest page](https://github.com/perotheia/theia/wiki/Deployment-Manifest-Generation-and-Serialization).
 
 ## Build & verify (cheat sheet)
 

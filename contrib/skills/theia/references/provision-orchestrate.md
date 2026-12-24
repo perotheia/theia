@@ -1,6 +1,6 @@
 # Provisioning & orchestration (the handoff build→deploy flow)
 
-Stage 4 of the [pipeline](artheia-gen-system.md): once the `.art` is generated
+Stage 4 of the [pipeline](https://github.com/perotheia/theia/wiki/Deployment-Manifest-Generation-and-Serialization): once the `.art` is generated
 and the FCs build, this is how a rig reaches a machine. It is **manifest-driven
 and agentless (SSH/Ansible)**. Puppet is retired; `.ipk`/`.yaml` are gone — the
 unit is the per-machine **`.deb`** and the manifests are **JSON**.

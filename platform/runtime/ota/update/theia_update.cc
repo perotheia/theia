@@ -13,6 +13,9 @@
 //   a new board, or a new runtime on it (colony): the runtime itself becomes the current release. The same
 //   runtime once more changes nothing: a package that runs on it stays
 //
+//   theia-update report           the record to the vehicle's shared store, if what lies there is not the newest
+//   theia-update record [BOARD]   what lies there
+//
 // It is the only writer of `current` and `previous`. Every step is in the record BEFORE it is done
 // (/var/lib/theia/update/record.json), so that the way back knows after a power cut what had been done: a
 // refused update has changed nothing, and its way back changes nothing either.
@@ -21,6 +24,7 @@
 #include "archive.h"
 #include "core/spec.h"
 #include "link.h"
+#include "store.h"
 
 #include <nlohmann/json.hpp>
 
@@ -171,6 +175,8 @@ public:
     void back();
     void cleanup();
     void first(const string& name);
+    bool report();
+    bool print_record(string board) const;
     // The reason of a failed step, for whoever reads the record; the step stays what it was.
     void failed(const string& why) {
         if (rec_.is_null()) return;
@@ -202,6 +208,17 @@ private:
         rec_["result"] = result;
         rec_["reason"] = reason;
         step("done");
+    }
+
+    // ---- the shared store: update/<board> --------------------------------------------------------
+    string machine() const {
+        const json tree = json::parse(read_file(current_ / "config" / "executor.json"), nullptr, false);
+        return tree.is_object() ? tree.value("machine", string()) : string();
+    }
+    // per runs on this board or, in a vehicle of several, on the first one.
+    std::vector<uint32_t> per_at() const {
+        const uint32_t own = supervisor::this_machine(root_);
+        return root_ == "/opt/theia" && own != 0 ? std::vector<uint32_t>{own, 0u} : std::vector<uint32_t>{own};
     }
 
     // ---- the payload --------------------------------------------------------------------------
@@ -281,8 +298,7 @@ string Board::machine_folder(const fs::path& from) const {
     if (have.empty()) throw Refused("REFUSED: the package has no manifest/<machine>/executor.json");
     string mine = env("THEIA_MACHINE", "");
     if (mine.empty()) {
-        const json tree = json::parse(read_file(current_ / "config" / "executor.json"), nullptr, false);
-        if (tree.is_object()) mine = tree.value("machine", string());
+        mine = machine();
     }
     if (have.count(mine)) return mine;
     if (have.size() == 1) return *have.begin();
@@ -599,6 +615,38 @@ void Board::migrate(const char* verb, const fs::path& release) {
     throw Failure(string("the migration of the settings failed (") + verb + ")");
 }
 
+// The update never waits for this and never fails by it: a board that works does not go back because nobody could be
+// told. The file `reported` holds what the store has; anything else is sent at the next call.
+bool Board::report() {
+    try {
+        load();
+        if (rec_.is_null()) return true;
+        json r = rec_;
+        r["board"] = machine();
+        if (r["board"] == "") { warn("the record is not in the shared store: this board's tree does not say its machine"); return false; }
+        if (const string why = r.value("reason", string()); why.size() > 1000) r["reason"] = why.substr(0, 1000);
+        const string text = r.dump(-1, ' ', false, json::error_handler_t::replace);
+        const fs::path sent = state_ / "reported";
+        if (read_file(sent) == text) return true;
+        if (!theia::update::store_put(per_at(), "update/" + r["board"].get<string>(), text)) {
+            warn("the record is not in the shared store yet (step '" + field("step") + "'): per or etcd does not answer; it stays in " + record_.string());
+            return false;
+        }
+        write_file(sent, text);
+        return true;
+    } catch (const std::exception& e) { warn(string("the record is not in the shared store: ") + e.what()); }
+    return false;
+}
+
+bool Board::print_record(string board) const {
+    if (board.empty()) board = machine();
+    string text;
+    if (!theia::update::store_get(per_at(), "update/" + board, text)) { warn("the shared store does not answer"); return false; }
+    if (text.empty()) { warn("no record of '" + board + "' in the shared store"); return false; }
+    std::puts(text.c_str());
+    return true;
+}
+
 // ---- the lifecycle --------------------------------------------------------------------------------
 
 void Board::install() {
@@ -636,6 +684,7 @@ void Board::install() {
     need_runtime(stripped(read_file(pin)));
 
     step("laying");
+    report();
     fs::create_directories(part);
     lay(work, part);
     write_file(part / ".mender_version", name + "\n");
@@ -792,8 +841,11 @@ int main(int argc, char** argv) {
         catch (const std::exception& e) { warn(e.what()); return 1; }
         return 0;
     }
+    if (type == "report") return Board("", "").report() ? 0 : 1;
+    if (type == "record") return Board("", "").print_record(state) ? 0 : 1;
     if ((type != "theia-swp" && type != "theia-release") || state.empty()) {
-        std::fprintf(stderr, "theia-update theia-swp|theia-release STATE TREE\ntheia-update first runtime-VERSION\n");
+        std::fprintf(stderr, "theia-update theia-swp|theia-release STATE TREE\ntheia-update first runtime-VERSION\n"
+                             "theia-update report\ntheia-update record [BOARD]\n");
         return 2;
     }
     if (state == "SupportsRollback") { std::puts("Yes"); return 0; }
@@ -806,8 +858,10 @@ int main(int argc, char** argv) {
         else if (state == "Cleanup") board.cleanup();
     } catch (const std::exception& e) {
         if (state == "ArtifactInstall") board.failed(e.what());
-        warn(e.what());
+        if (state != "Cleanup") board.report();
+        warn(e.what());                                              // the last line
         return 1;
     }
+    if (state != "Cleanup") board.report();
     return 0;
 }

@@ -28,6 +28,12 @@ runtime once more changes nothing; a new one becomes current, and the packages f
 (`judging`, `laying`, `switching`, `checking`, `checked`, `done`), `result` and `reason`. It decides after a power cut
 what the way back has to do. The results:
 
+**The same record in the vehicle's shared store**: etcd, key `update/<machine>`, written through `per` when the laying begins,
+when the install step ends, and after a commit or a way back. The update never waits for it and never fails by it: is the
+store away, the record stays on the board and goes out at the next call. `theia-update report` sends it by itself
+(colony's Mender inventory script calls that), `theia-update record [BOARD]` prints what the store has. Who wants to follow
+an update subscribes to the key (`WatchConfig`).
+
 | `result` | |
 |---|---|
 | `good` | committed |
@@ -120,7 +126,7 @@ Live, with real supervisors in temporary folders (needs AF_TIPC, no root); `ci/r
 ```sh
 bazel build //platform/supervisor/main:supervisor //platform/runtime/ota/update:theia-update
 python3 platform/runtime/ota/test/test_theia_update.py bazel-bin/platform/supervisor/main/supervisor \
-    bazel-bin/platform/runtime/ota/update/theia-update
+    bazel-bin/platform/runtime/ota/update/theia-update      # PER=…/services/per/main/per before it: with the shared store
 ```
 
 By hand on a rig: `mender-update install X.mender`, then `mender-update commit` or `mender-update rollback`.

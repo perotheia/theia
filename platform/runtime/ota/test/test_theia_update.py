@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live: theia-update over small boards in temporary folders, each with a real supervisor.
 
-  test_theia_update.py SUPERVISOR THEIA_UPDATE [NAME ...]
+  [PER=…/per] test_theia_update.py SUPERVISOR THEIA_UPDATE [NAME ...]      without PER the case `store` is left out
 
 Needs AF_TIPC. Every case has a board of its own (a machine number of its own), and they run side by side.
 """
@@ -179,6 +179,59 @@ def check(ok, what, b=None):
         print(("ok   " if ok else "FAIL ") + what, flush=True)
         if not ok and b:
             print("     | " + b.out.replace("\n", "\n     | "), flush=True)
+
+
+@case
+def store(b):
+    """The record in the shared store: at each end, and later when the store was away. The store here is per, in memory."""
+    if not os.environ.get("PER"):
+        print("SKIP store: PER is not set", flush=True)
+        return
+
+    def per():
+        p = subprocess.Popen([str(Path(os.environ["PER"]).resolve()), f"--tipc=per_client=:{b.n}|per_manager=:{b.n}"], cwd=b.d, stdout=open(b.d / "per.log", "a"), stderr=subprocess.STDOUT,
+                             env={**b.env, "THEIA_PER_BACKEND": "mem"})
+        started.append(p)
+        end = time.monotonic() + 10
+        while b.call("record") and "no record" not in b.out:
+            assert time.monotonic() < end and p.poll() is None, "per does not answer: " + b.out
+            time.sleep(0.1)
+        return p
+
+    def there(*board):
+        return json.loads(b.out) if b.call("record", *board) == 0 else {}
+
+    started = []
+    b.start()
+    try:
+        p = per()
+        check(b.call("report") == 0 and there() == {}, "store: a board without an update has nothing to say", b)
+        b.package("demo-1.0")
+        b.do("ArtifactInstall")
+        check(there() == {**b.record, "board": "m"} and there()["step"] == "checked", "store: checked, under update/m", b)
+        b.do("ArtifactCommit")
+        check(there("m")["result"] == "good", "store: good", b)
+        check(there("other") == {} and "no record of 'other'" in b.out, "store: nothing of a board that never wrote", b)
+        b.package("../bad")
+        b.do("ArtifactInstall")
+        check(b.rc == 1 and "REFUSED" in b.out.strip().splitlines()[-1], "store: the reason stays the last line", b)
+        b.do("ArtifactRollback")
+        check(there()["result"] == "refused" and "invalid release name" in there()["reason"], "store: refused, with the reason", b)
+        rev = (b.d / "per.log").read_text().count("PutConfig")
+        check(b.call("report") == 0 and (b.d / "per.log").read_text().count("PutConfig") == rev, "store: nothing new, nothing sent", b)
+        p.kill()
+        p.wait()
+        b.package("demo-1.1", app(program="#!/bin/sh\nexit 1\n"))
+        b.do("ArtifactInstall")
+        check(b.do("ArtifactRollback") == 0 and b.runs("app") == "releases/demo-1.0" and "not in the shared store yet" in b.out,
+              "store: away: the update goes its way all the same, and says it", b)
+        check(b.call("report") == 1, "store: away: report says so", b)
+        p = per()
+        check(there() == {} and b.call("report") == 0 and there()["result"] == "back" and "ends again" in there()["reason"],
+              "store: there again: what it missed is written", b)
+    finally:
+        for p in started:
+            p.kill()
 
 
 def undisturbed(b, sup, what):

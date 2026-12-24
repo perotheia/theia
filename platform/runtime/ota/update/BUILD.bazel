@@ -9,6 +9,18 @@ cc_library(
     includes = ["."],
 )
 
+cc_library(
+    name = "store",
+    srcs = ["store.cc"],
+    hdrs = ["store.h"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    includes = ["."],
+    deps = [
+        "//platform/proto:platform_protos",
+        "//platform/runtime:runtime",
+    ],
+)
+
 cc_binary(
     name = "theia-update",
     srcs = ["theia_update.cc"],
@@ -17,6 +29,7 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":archive",
+        ":store",
         "//platform/supervisor/impl:supervisor_engine",
         "//platform/supervisor/tree:link",
         "//third_party:nlohmann_json",

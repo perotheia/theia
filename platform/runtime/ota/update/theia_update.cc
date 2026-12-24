@@ -176,7 +176,7 @@ public:
     void cleanup();
     void first(const string& name);
     bool report();
-    bool print_record(string board) const;
+    bool print_record(string of) const;
     // The reason of a failed step, for whoever reads the record; the step stays what it was.
     void failed(const string& why) {
         if (rec_.is_null()) return;
@@ -211,14 +211,20 @@ private:
     }
 
     // ---- the shared store: update/<board> --------------------------------------------------------
+    // A vehicle has several boards of one machine (zonal): the number tells them apart. Not a number alone: per
+    // would take it for the instance of the node to be told.
+    string board() const {
+        const string m = machine();
+        return m.empty() ? "" : m + "-" + std::to_string(supervisor::this_machine(root_));
+    }
     string machine() const {
         const json tree = json::parse(read_file(current_ / "config" / "executor.json"), nullptr, false);
         return tree.is_object() ? tree.value("machine", string()) : string();
     }
-    // per runs on this board or, in a vehicle of several, on the first one.
+    // per runs on the first board of a vehicle; a board alone may have any number.
     std::vector<uint32_t> per_at() const {
         const uint32_t own = supervisor::this_machine(root_);
-        return root_ == "/opt/theia" && own != 0 ? std::vector<uint32_t>{own, 0u} : std::vector<uint32_t>{own};
+        return root_ == "/opt/theia" && own != 0 ? std::vector<uint32_t>{0u, own} : std::vector<uint32_t>{own};
     }
 
     // ---- the payload --------------------------------------------------------------------------
@@ -622,7 +628,7 @@ bool Board::report() {
         load();
         if (rec_.is_null()) return true;
         json r = rec_;
-        r["board"] = machine();
+        r["board"] = board();
         if (r["board"] == "") { warn("the record is not in the shared store: this board's tree does not say its machine"); return false; }
         if (const string why = r.value("reason", string()); why.size() > 1000) r["reason"] = why.substr(0, 1000);
         const string text = r.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -638,11 +644,11 @@ bool Board::report() {
     return false;
 }
 
-bool Board::print_record(string board) const {
-    if (board.empty()) board = machine();
+bool Board::print_record(string of) const {
+    if (of.empty()) of = board();
     string text;
-    if (!theia::update::store_get(per_at(), "update/" + board, text)) { warn("the shared store does not answer"); return false; }
-    if (text.empty()) { warn("no record of '" + board + "' in the shared store"); return false; }
+    if (!theia::update::store_get(per_at(), "update/" + of, text)) { warn("the shared store does not answer"); return false; }
+    if (text.empty()) { warn("no record of '" + of + "' in the shared store"); return false; }
     std::puts(text.c_str());
     return true;
 }

@@ -81,7 +81,8 @@ message ChildState {
     // path so it matches the streamed NodeState.flags (#429). bit0 =
     // CORE_DUMPED (last exit dumped core), bit1 = DEGRADED (restart
     // budget nearing exhaustion), bit2 = GIVEN_UP (its group used up its
-    // restarts and stays stopped; on the group's row too). 0 = healthy.
+    // restarts and stays stopped; on the group's row too), bit3 = OVER_MEMORY
+    // (as last_exit_code, it stays after the restart). 0 = healthy.
     uint32  flags
 
     // FIELD ORDER IS THE WIRE TAG (positional 1..N). These four MUST stay in
@@ -201,6 +202,7 @@ enum NodeFlag {
     CORE_DUMPED = 1   // last exit dumped core (reap WIFSIGNALED + WCOREDUMP)
     DEGRADED    = 2   // supervisor policy: restart budget nearing exhaustion
     GIVEN_UP    = 4   // stopped for good: its group, on_limit "stop_group", used up its restarts
+    OVER_MEMORY = 8   // its last end was the kernel's, over memory_max_bytes; until it ends another way
 }
 
 // Opens a full topological walk. The receiver buffers the edges/states that

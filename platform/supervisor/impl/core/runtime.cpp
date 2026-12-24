@@ -1751,9 +1751,12 @@ void Supervisor::reap() {
         else                          rc = -1;
 
         WorkerNode& w = **it;
-        if (rc == -SIGKILL && memory_groups_.ended_by_limit(w.name))
+        w.flags &= ~8u;     // NodeFlag OVER_MEMORY (bit3) is of the last end only
+        if (rc == -SIGKILL && memory_groups_.ended_by_limit(w.name)) {
+            w.flags |= 8u;
             log_err("child " + w.name + " was ended by the kernel: OVER ITS MEMORY LIMIT of " +
                     std::to_string(w.memory_max_bytes) + " bytes (memory_max_bytes)");
+        }
 
         const bool was_terminating = w.terminating;
         const pid_t old_pid = w.pid;

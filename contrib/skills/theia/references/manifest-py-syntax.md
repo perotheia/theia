@@ -162,7 +162,8 @@ ProcessLayer(name="radio", ..., memory_max_bytes=Explicit(64 * 1024 * 1024))
 
 In `executor.json` it is `"memory_max_bytes": 67108864` in the worker's entry. It counts real memory, of
 all the child's processes together, held by a control group. Over it the kernel ends the child, the log
-says `OVER ITS MEMORY LIMIT`, and the restart type and the group's `on_limit` apply as for any death.
+says `OVER ITS MEMORY LIMIT`, its row in the state call has `ChildState.flags` bit 3 until it ends another
+way, and the restart type and the group's `on_limit` apply as for any death.
 
 `mem_limit_bytes` is something else: address space (`RLIMIT_AS`). A process with ten threads reserves
 hundreds of megabytes that it never uses, so give it only as a wide bound, or not at all.

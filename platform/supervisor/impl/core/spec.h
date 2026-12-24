@@ -133,6 +133,7 @@ struct WorkerNode {
     // Bitmask: bit0 CORE_DUMPED (last exit dumped core), bit1 DEGRADED
     // (restart budget nearing exhaustion). Cleared on a clean (re)start.
     // bit2 GIVEN_UP: stopped because its group reached the limit (OnLimit::StopGroup).
+    // bit3 OVER_MEMORY: its last end was over memory_max_bytes; kept over the restart, as last_exit_code.
     uint32_t                             flags{0};
     // Cumulative restart count + last observed exit code, for NodeState.
     uint32_t                             restart_count{0};

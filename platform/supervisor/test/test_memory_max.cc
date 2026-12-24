@@ -131,6 +131,8 @@ int main(int argc, char** argv) {
                   "each time the log says why");
             check(count(all, "OVER ITS MEMORY LIMIT") == 4, "and of no other child");
             check(st.row("greedy").last_exit_code == -SIGKILL, "it was killed");
+            check((st.row("greedy").flags & 8u) != 0, "and its row says over its memory limit");
+            check(((st.row("free").flags | st.row("roomy").flags) & 8u) == 0, "no other row does");
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
         check(st.row("free").pid == free && st.row("roomy").pid == roomy, "same memory with no limit or a wider one: untouched");
@@ -139,6 +141,7 @@ int main(int argc, char** argv) {
         if (thrifty > 0 && ::kill(thrifty, SIGKILL) == 0) {     // a SIGKILL that is not the limit's
             check(st.until([&] { return runs("thrifty") && st.row("thrifty").pid != thrifty; }), "killed by hand: started again");
             check(text(log).find("child thrifty was ended by the kernel") == std::string::npos, "and not called over its limit");
+            check((st.row("thrifty").flags & 8u) == 0, "nor in its row");
         }
     }
     std::printf("%s\n", failures ? "FAILED" : "PASS");

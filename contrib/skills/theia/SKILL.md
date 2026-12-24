@@ -437,10 +437,11 @@ per FC binary + per vendor app), owning Function-Group state. It exposes a
 node on the standard Theia transport (nanopb `ControlRequest`), runs a
 **heartbeat watchdog**.
 
-A process that is not in the manifest: `StartChild` with its `nodes` and `env` makes it the
-equal of one that is (addresses, tracing and log level by name, restart). The supervisor
-does not store it. Who adds it calls again each time the supervisor's address appears;
-status 5 = it is there already. `tdb --proto DIR` decodes its messages.
+The supervisor starts what the board's files declare, and nothing else. `StartChild` reads a
+name alone: it starts a declared child that does not run (one with `run_on_start: false`, one
+that was held, one that was given up); a command, environment or parent in the message is not
+used. Status 7 = the name is not declared, 5 = it runs already, 4 = the name is a group. A
+process that is not in the manifest cannot be added to a running tree.
 
 The `com` FC bridges theia↔gRPC to external tools (`rtdb`, `supervisor-gui`, `rf-theia`).
 

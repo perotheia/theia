@@ -175,7 +175,7 @@ The supervisor needs a control group it may divide: `Delegate=yes` in the `[Serv
 unit, cgroup v2 with the memory controller, and no other program in that unit. With the first such child
 it moves itself and its children into `<its group>/supervisor`. Where that is not possible the child runs
 all the same, and at each start the log says `runs WITHOUT its memory_max_bytes` and why. A supervisor from
-before this ignores the word. A child added with `StartChild` has no such limit.
+before this ignores the word.
 
 ## A process for tests only, and its own ports: `test_only`, `ports`
 

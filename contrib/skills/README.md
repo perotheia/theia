@@ -8,7 +8,6 @@ none and is an MCP plugin.
 | Skill | What it's for |
 | --- | --- |
 | [`theia/`](theia/SKILL.md) | Orientation refresher for the whole project — the `.art` DSL, FCs, the Theia runtime, the supervisor, and the .art→manifest→build→deploy pipeline. Start here. |
-| [`tasks/`](tasks/) | A task-note kanban workflow (BACKLOG, TODO, PROGRESS, DONE). The board it works on is not part of this repository. |
 | [`work-with-me/`](work-with-me/README.md) | Not a skill: an MCP plugin that watches the human's edits so the agent can review them. `.mcp.json` wires it; it needs no link under `.claude/skills/`. |
 
 ## First-time setup: link them into `.claude/skills/`

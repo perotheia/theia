@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Live: a process that a running supervisor is told of only now (StartChild) is worth as much
-as one of the manifest: it gets its addresses and its environment, tdb reaches its nodes by
-name, and tdb decodes its messages from the .proto folder that came with it.
+"""Live: a process that the manifest declares and StartChild starts only now (run_on_start: false)
+is worth as much as one started at boot: it gets its addresses and its environment, tdb reaches
+its nodes by name, and tdb decodes its messages from the .proto folder that came with it.
 
   test_late_child.py WORKSPACE NAME
 
@@ -59,10 +59,14 @@ def records(*before):
 tmp = Path(tempfile.mkdtemp(prefix="late_child_"))
 log_child = {"name": "log", "type": "worker", "restart": "permanent", "shutdown": 1000,
              "start_cmd": [str(ROOT / "bazel-bin/services/log/main/log")]}
+late = {"name": NAME, "type": "worker", "restart": "permanent", "shutdown": 1000, "run_on_start": False,
+        "start_cmd": [str(WS / f"bazel-bin/apps/{CAMEL}Plugin/main/{NAME}")],
+        "env": {"STATION": "Radio Paradise"},
+        "nodes": [{"name": f"{NAME}_plugin", "tipc_type": TYPE, "tipc_instance": ID}]}
 (tmp / "executor.json").write_text(json.dumps(
     {"name": "root", "machine": "m", "strategy": "one_for_one", "max_restarts": 3, "max_seconds": 5,
      "children": [{"name": "apps", "strategy": "one_for_one", "max_restarts": 3, "max_seconds": 5,
-                   "children": [log_child]}]}))
+                   "children": [log_child, late]}]}))
 env = {**os.environ, "THEIA_SUPERVISOR_MANIFEST": str(tmp / "executor.json"),
        "THEIA_INSTALL_DIR": str(tmp), "THEIA_ROOT_DIR": str(tmp)}
 
@@ -79,11 +83,7 @@ def call(op, **kw):
 
 
 def start():
-    return call("StartChild", spec=dict(
-        name=NAME, parent_supervisor="apps",
-        start_cmd=[str(WS / f"bazel-bin/apps/{CAMEL}Plugin/main/{NAME}")],
-        env=[dict(name="STATION", value="Radio Paradise")],
-        nodes=[dict(name=f"{NAME}_plugin", tipc_type=int(TYPE, 0), tipc_instance=int(ID))]))
+    return call("StartChild", spec=dict(name=NAME))
 
 
 def pid():
@@ -94,7 +94,7 @@ sup, client = supervisor()
 host = subprocess.Popen([str(BUILT / "runtime/node_host")], env=env, cwd=tmp, text=True, stdin=subprocess.PIPE,
                         stdout=open(tmp / "host", "w"), stderr=subprocess.STDOUT)
 try:
-    check(tdb("trace", f"{NAME}_plugin", "CALL_OUT")[0] != 0, "before: tdb does not know its node")
+    check((pid() or 0) <= 0, "before: it does not run")
     check(start() == 0 and (pid() or 0) > 0, "StartChild starts it")
     time.sleep(1.5)
     check(f"--tipc={NAME}_plugin={int(TYPE, 0):#010X}:{ID}".replace("0X", "0x")
@@ -122,10 +122,9 @@ try:
     client.stop()
     sup.terminate()
     check(sup.wait(10) == 0, "the supervisor ends")
-    check(f"forgetting the children added at run time: {NAME}" in (tmp / "log").read_text(), "and says what it forgets")
     sup, client = supervisor()
-    check(pid() is None and call("RestartChild", name=NAME) == 1, "a new supervisor does not know it (status 1)")
-    check(start() == 0 and start() == 5, "added again: 0, and 5 when it is there already")
+    check((pid() or 0) <= 0, "a new supervisor does not start it by itself")
+    check(start() == 0 and start() == 5, "started again: 0, and 5 when it runs already")
     client.probe.call(client._target, "TerminateChild", timeout=5.0, name=NAME, no_restart=True)
     time.sleep(0.5)
     check(call("DeleteChild", name=NAME) == 0 and tdb("trace", f"{NAME}_plugin", "CALL_OUT")[0] != 0,

@@ -59,7 +59,7 @@ struct RpcRule {
 inline constexpr RpcRule kRpcTable[] = {
     // SupervisorView — the supervisor tree, lifecycle, trace/log config
     {"/services.com.SupervisorView/Subscribe",         Need::rig},
-    {"/services.com.SupervisorView/StartChild",        Need::debug},       // starts an arbitrary child spec
+    {"/services.com.SupervisorView/StartChild",        Need::debug},       // starts a child of the board's own files
     {"/services.com.SupervisorView/DeleteChild",       Need::operator_},
     {"/services.com.SupervisorView/RestartChild",      Need::operator_},
     {"/services.com.SupervisorView/TerminateChild",    Need::operator_},

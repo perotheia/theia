@@ -256,14 +256,6 @@ struct ExecCommand {
 
     // ---- typed args (per-op subset) ----
     std::string              name;          // child / target / heartbeat node
-    std::string              parent;        // StartChild parent supervisor
-    std::vector<std::string> start_cmd;     // StartChild argv
-    std::vector<std::string> modules;       // StartChild modules
-    std::map<std::string, std::string> env; // StartChild environment
-    std::vector<NodeInfo>    nodes;         // StartChild: the nodes in the child
-    int                      restart{0};    // StartChild
-    int                      shutdown{0};   // StartChild
-    int                      type{0};       // StartChild
     bool                     no_restart{false};  // SuspendChild vs RestartChild caller intent
 
     pid_t                    pid{-1};       // OnHeartbeat
@@ -406,7 +398,7 @@ public:
     //      SupervisorCtl_handlers.cc. Each returns a status ordinal matching
     //      the old ControlReply.status convention.
 
-    // StartChild: hot-add + spawn. status out; returns nothing else needed.
+    // StartChild: start a declared child that does not run (by name alone).
     uint32_t ctl_start_child(const ExecCommand& c);
     uint32_t ctl_delete_child(const std::string& name);
     uint32_t ctl_restart_child(const std::string& name);

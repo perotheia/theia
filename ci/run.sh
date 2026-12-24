@@ -324,7 +324,7 @@ s6() {
     if live_ok; then
         log "s6: live — load, event, call, unload, twice (in a network of its own)"
         python3 test/try_plugin.py || fail "s6 try_plugin"
-        log "s6: live — a plugin that a running supervisor and tdb learn of only now"
+        log "s6: live — a declared plugin that is started only now"
         ( cd "$ROOT" && quiet "s6 log" bazel build //services/log/main:log ) || return 1
         local late="$WORK/s6-late"; fresh_ws "$late"; cd "$late"
         $THEIA init --kind plugin --name my_radio --id 22 >/dev/null 2>&1 || fail "init --kind plugin my_radio"

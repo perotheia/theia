@@ -1712,10 +1712,6 @@ int Supervisor::run() {
 
     // The control surface (SupervisorCtl) is owned + stopped by the FC shell
     // (main.cc), not here. Just bring the children down.
-    std::string added;
-    for (const auto* w : all_workers(*root_)) if (w->added) added += " " + w->name;
-    if (!added.empty())
-        log_info("forgetting the children added at run time:" + added);
     shutdown_subtree(*root_);
     log_info("supervisor exiting");
     // Non-zero exit code if we got here because of escalation: the root
@@ -2347,63 +2343,18 @@ pid_t Supervisor::do_start_child(const ExecCommand& c, uint32_t& status) {
         status = do_resume_child(name);
         return held->pid;
     }
-    // Nor is one that its group gave up on: it is in the tree, and stopped.
-    if (WorkerNode* w = find_worker_by_name(name); w && (w->flags & 4u)) {
+    // Nor is one that does not run: given up by its group, ended for good, or not started at boot.
+    if (WorkerNode* w = find_worker_by_name(name); w && w->pid <= 0) {
         start_worker(*w);
         status = (w->pid > 0) ? 0 : 4;
         return w->pid;
     }
-    if (name.empty() || c.start_cmd.empty()) {
-        status = 4;     // invalid_request
-        return -1;
-    }
-    if (find_worker_by_name(name) || find_supervisor_by_name(name)) {
-        status = 5;     // already_present
-        return -1;
-    }
-    SupervisorNode* parent = c.parent.empty() ? root_
-                                                 : find_supervisor_by_name(c.parent);
-    if (!parent) {
-        status = 1;     // not_found
-        return -1;
-    }
-    // Build the child Node. For now only worker children are
-    // supported (type=0); supervisor-children would need a full nested
-    // sub-tree and are deferred.
-    if (c.type != 0) {
-        status = 4;     // invalid_request
-        return -1;
-    }
-
-    WorkerNode w;
-    w.name      = name;
-    w.start_cmd = c.start_cmd;
-    w.modules   = c.modules;
-    w.env       = c.env;
-    w.nodes     = c.nodes;
-    w.added     = true;
-    switch (c.restart) {
-        case 1:  w.restart = RestartType::Transient; break;
-        case 2:  w.restart = RestartType::Temporary; break;
-        default: w.restart = RestartType::Permanent; break;
-    }
-    // ms, or a sentinel; 0 = not given, keeps the default.
-    if (c.shutdown > 0)        w.shutdown = Shutdown::timeout(c.shutdown);
-    else if (c.shutdown == -1) w.shutdown = Shutdown::brutal_kill();
-    else if (c.shutdown == -2) w.shutdown = Shutdown::infinity();
-
-    auto node = Node::make_worker(std::move(w));
-    Node* node_ptr = node.get();
-    parent->children.push_back(std::move(node));
-    registry_.rebuild(*root_node_);
-    log_info("child " + name + " is added at run time: it is not in the manifest, so a "
-             "restarted supervisor does not know it, and who added it must add it again");
-
-    // Spawn immediately. OTP semantics: start_child returns once the
-    // start function returns.
-    start_worker(node_ptr->worker);
-    status = (node_ptr->worker.pid > 0) ? 0 : 4;
-    return node_ptr->worker.pid;
+    // Nothing is started that the board's files do not declare: anyone who reaches this address
+    // may ask, and a command from a message would run as this supervisor's user.
+    if (name.empty() || find_supervisor_by_name(name)) status = 4;    // invalid_request
+    else status = find_worker_by_name(name) ? 5 : 7;                  // already_present, not_declared
+    if (status == 7) log_info("StartChild " + name + ": refused, no such child in the manifest");
+    return -1;
 }
 
 uint32_t Supervisor::do_delete_child(const std::string& name) {

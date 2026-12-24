@@ -584,21 +584,11 @@ public:
     grpc::Status StartChild(grpc::ServerContext*,
                             const services::com::StartChildCall* req,
                             system_supervisor::ControlReply* reply) override {
-        const auto& gs = req->spec();
-        services_com::SupChildSpec spec;
-        // Route to the machine that owns the new child (mN/ on the name); the
-        // parent_supervisor shares the same machine, so strip its prefix too.
-        std::string parent_bare;
-        auto& link = route_target(gs.name(), spec.name);
-        (void)route_target(gs.parent_supervisor(), parent_bare);
-        spec.parent_supervisor = parent_bare;
-        spec.restart           = gs.restart();
-        spec.shutdown          = gs.shutdown();
-        spec.type              = gs.type();
-        for (const auto& a : gs.start_cmd()) spec.start_cmd.push_back(a);
-        for (const auto& m : gs.modules())   spec.modules.push_back(m);
+        // By the name alone (mN/ on it picks the machine): what runs is in that board's own files.
+        std::string name;
+        auto& link = route_target(req->spec().name(), name);
         services_com::SupReply r;
-        if (!link.start_child(spec, r))
+        if (!link.start_child(name, r))
             return unavailable();
         fill(reply, r);
         return grpc::Status::OK;

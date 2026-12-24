@@ -92,7 +92,6 @@ struct WorkerNode {
     std::map<std::string, std::string>   env;
     std::string                          working_dir;
     std::vector<NodeInfo>                nodes;  // per-art-node metadata
-    bool                                 added{false};  // by StartChild, not in the manifest
 
     // run_on_start (executor.json, default true). When false, the worker is
     // DEFINED in the tree (so the supervisor knows it + a probe/operator can

@@ -143,35 +143,14 @@ uint32_t SupLink::next_correlation_id() { return impl_->corr++; }
 
 // ---- op-specific forwards -------------------------------------------------
 
-bool SupLink::start_child(const SupChildSpec& spec, SupReply& out,
+bool SupLink::start_child(const std::string& name, SupReply& out,
                           int timeout_ms) {
     if (!impl_->started) return false;
     std::lock_guard<std::mutex> lk(impl_->call_mu);
     system_supervisor_StartChildRequest req =
         system_supervisor_StartChildRequest_init_zero;
     req.has_spec = true;
-    auto& sp = req.spec;
-    set_str(sp.name, sizeof(sp.name), spec.name);
-    set_str(sp.parent_supervisor, sizeof(sp.parent_supervisor),
-            spec.parent_supervisor);
-    sp.restart  = spec.restart;
-    sp.shutdown = spec.shutdown;
-    sp.type     = spec.type;
-    sp.start_cmd_count = 0;
-    for (const auto& arg : spec.start_cmd) {
-        if (sp.start_cmd_count >=
-            (pb_size_t)(sizeof(sp.start_cmd) / sizeof(sp.start_cmd[0]))) break;
-        set_str(sp.start_cmd[sp.start_cmd_count],
-                sizeof(sp.start_cmd[0]), arg);
-        ++sp.start_cmd_count;
-    }
-    sp.modules_count = 0;
-    for (const auto& m : spec.modules) {
-        if (sp.modules_count >=
-            (pb_size_t)(sizeof(sp.modules) / sizeof(sp.modules[0]))) break;
-        set_str(sp.modules[sp.modules_count], sizeof(sp.modules[0]), m);
-        ++sp.modules_count;
-    }
+    set_str(req.spec.name, sizeof(req.spec.name), name);
     return impl_->call_reply(req, out, timeout_ms);
 }
 

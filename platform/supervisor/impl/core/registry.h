@@ -6,10 +6,10 @@
 //     thread.
 //   - IMMUTABLE topology declared by the manifest (each worker's per-art-node
 //     NodeInfo: name, reporting flag, TIPC address). This NEVER changes after
-//     load; a child added at run time (StartChild) brings its own.
+//     load.
 //
-// Registry captures that facet. It is built from the tree, again when a child is added
-// or deleted, and answers "name → TIPC address" from any thread — no command queue, no
+// Registry captures that facet. It is built from the tree, again when a child is
+// deleted, and answers "name → TIPC address" from any thread — no command queue, no
 // loop-thread hop. SupervisorCtl resolves a trace/log target straight
 // off it from its own thread.
 

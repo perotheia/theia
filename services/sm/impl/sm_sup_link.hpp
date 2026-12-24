@@ -52,9 +52,22 @@ struct SmSupLink {
         return true;
     }
 
+    // An answer is not yet a deed: a refusal is a failure, and is said.
+    template <typename R>
+    static bool done(const R& r, const char* what, const std::string& name, uint32_t already) {
+        if (r.tag != theia::runtime::CallTag::Reply) {
+            std::fprintf(stderr, "[sm] %s %s: no answer from the supervisor\n", what, name.c_str());
+            return false;
+        }
+        if (r.reply.status == 0 || r.reply.status == already) return true;
+        std::fprintf(stderr, "[sm] %s %s: REFUSED by the supervisor, status %u %s\n",
+                     what, name.c_str(), unsigned(r.reply.status), r.reply.message);
+        return false;
+    }
+
     // Stop a supervision sub-tree (the FG's mapped node), HOLDING it down
     // (no_restart) so the supervisor's restart policy doesn't fight SM's
-    // desired-OFF. Returns true on a reply.
+    // desired-OFF. True if the supervisor did it or it was stopped already (3).
     bool stop_subtree(const std::string& name) {
         if (!ensure()) return false;
         system_supervisor_ChildSelector sel = system_supervisor_ChildSelector_init_zero;
@@ -62,10 +75,11 @@ struct SmSupLink {
         sel.no_restart = true;     // terminate-and-hold (SM owns desired state)
         auto r = theia::runtime::call<system_supervisor_ControlReply>(
             ref, sel, /*act=*/0, /*timeout_ms=*/3000);
-        return r.tag == theia::runtime::CallTag::Reply;
+        return done(r, "stop", name, 3);
     }
 
-    // Start (clear the hold on) a supervision sub-tree — bring the FG back up.
+    // Start (clear the hold on) a supervision sub-tree — bring the FG back up. True if the
+    // supervisor did it or it runs already (5).
     bool start_subtree(const std::string& name) {
         if (!ensure()) return false;
         system_supervisor_StartChildRequest req =
@@ -74,7 +88,7 @@ struct SmSupLink {
         std::snprintf(req.spec.name, sizeof(req.spec.name), "%s", name.c_str());
         auto r = theia::runtime::call<system_supervisor_ControlReply>(
             ref, req, /*act=*/0, /*timeout_ms=*/3000);
-        return r.tag == theia::runtime::CallTag::Reply;
+        return done(r, "start", name, 5);
     }
 };
 

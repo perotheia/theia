@@ -130,6 +130,10 @@ int main() {
         check(st.ask(Op::StartChild, "sick") == 0 && st.runs("sick"), "StartChild starts the other, by its name alone");
         check(st.ask(Op::StartChild, "sick") != 0, "a second StartChild is refused as before");
 
+        check(st.ask(Op::StartChild, "stranger") == 7 && st.row("stranger").name.empty(),
+              "a name that the manifest does not have is refused as such (7), and not added");
+        check(st.ask(Op::StartChild, "plugins_sup") == 4, "a group is not a child to start");
+
         // A full budget again: one crash is an ordinary restart.
         const int pid = st.row("sick").pid;
         ::kill(pid, SIGKILL);

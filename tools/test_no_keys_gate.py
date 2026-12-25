@@ -416,7 +416,8 @@ def test_release_pushes_nothing_when_the_manifest_holds_a_key(services_ws, pki, 
     # the dev certs/ are excluded from the upload copy; a key elsewhere is not
     (services_ws / "dist" / "manifest" / "master" / "config" / "tls.pem").write_bytes(pki["key"])
     calls = []
-    with mock.patch.object(theia, "cmd_dist", return_value=0), \
+    with mock.patch.object(theia, "cmd_manifest", return_value=0), \
+         mock.patch.object(theia, "cmd_dist", return_value=0), \
          mock.patch.object(theia.shutil, "which", return_value="/usr/bin/aws"), \
          mock.patch("subprocess.run", side_effect=lambda a, **k: calls.append(a)):
         rc = theia.cmd_release(["services", "--s3", "http://x:9000", "--version", "0.3.0"])
@@ -435,7 +436,8 @@ def test_release_upload_copy_excludes_dev_certs(services_ws, capsys):
     def _sp(a, **k):
         calls.append(a)
         return mock.Mock(returncode=0)
-    with mock.patch.object(theia, "cmd_dist", return_value=0), \
+    with mock.patch.object(theia, "cmd_manifest", return_value=0), \
+         mock.patch.object(theia, "cmd_dist", return_value=0), \
          mock.patch.object(theia.shutil, "which", return_value="/usr/bin/aws"), \
          mock.patch("subprocess.run", side_effect=_sp):
         rc = theia.cmd_release(["services", "--s3", "http://x:9000", "--version", "0.3.0"])
@@ -446,6 +448,16 @@ def test_release_upload_copy_excludes_dev_certs(services_ws, capsys):
     tgz = services_ws / "dist" / "debian" / "manifest-0.3.0-amd64.tar.gz"
     assert nk.scan(tgz) == []
     assert any("sync" in c and str(up) in c for c in calls)
+
+
+def test_release_makes_the_trees_anew_before_it_builds(services_ws):
+    did = []
+    with mock.patch.object(theia, "cmd_manifest", side_effect=lambda a: did.append(("manifest", a)) or 0), \
+         mock.patch.object(theia, "cmd_dist", side_effect=lambda a: did.append(("dist", a)) or 1):
+        assert theia.cmd_release(["services", "--attr", "CAR"]) == 1
+    assert did == [("manifest", ["services", "--attr", "CAR"]), ("dist", ["services"])]
+    with mock.patch.object(theia, "cmd_manifest", return_value=3), mock.patch.object(theia, "cmd_dist") as dist:
+        assert theia.cmd_release(["services"]) == 3 and not dist.called
 
 
 def test_release_refuses_allow_dev_certs_with_s3(services_ws, capsys):

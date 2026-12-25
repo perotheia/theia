@@ -2776,7 +2776,8 @@ def _release_runtime_plane(target: str, args: list[str]) -> int:
     The runtime-plane counterpart to `theia release-swp` (the app/SWP plane):
       theia release <target> [--attr ATTR] [--arch A] [--version V] [--s3 URL] [--bucket B]
 
-    Makes the manifest anew (`theia manifest <target>`) and builds the theia-runtime + theia-services .debs from the manifest (theia dist
+    Makes the manifest anew (`theia manifest <target>`) and builds the theia-runtime +
+    theia-services .debs from it (theia dist
     associates a runtime manifest with that Deb set), then `aws s3 cp`s them to
     s3://<bucket>/<ver>-<abi>/ — the versioned runtime plane colony provisions a
     fresh board from (the `runtime_build` a Distribution role references). Omit

@@ -82,6 +82,22 @@ cc_test(
 )
 
 cc_test(
+    name = "test_stalls",
+    size = "medium",
+    srcs = ["test_starved.cc"],
+    args = [
+        "$(rootpath //platform/supervisor/main:supervisor)",
+        "$(rootpath :hang_node)",
+        "stalls",
+    ],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = [
+        ":hang_node",
+        "//platform/supervisor/main:supervisor",
+    ],
+)
+
+cc_test(
     name = "test_registry",
     size = "small",
     srcs = ["test_registry.cc"],

@@ -2,6 +2,8 @@
 // real nodes (argv[2], hang_node calm) that are stopped and go on (SIGSTOP, SIGCONT):
 //   starved   all four are silent for 7 s: nobody is ended; then one alone is: it is replaced
 //   dead      all four are silent for good: replaced, after 20 s
+//   stalls    the supervisor itself stands still for 5 s and the programs 4.5 s longer, two times:
+//             nobody is ended; then one is killed: it is replaced
 // In a user + network namespace of its own. Without TIPC there is nothing to test.
 #include <sched.h>
 #include <signal.h>
@@ -86,6 +88,27 @@ int main(int argc, char** argv) {
     std::vector<pid_t> pids;
     for (size_t i = out.find(" started pid="); i != std::string::npos; i = out.find(" started pid=", i + 1))
         pids.push_back(std::atoi(out.c_str() + i + 13));
+    if (std::string(argv[3]) == "stalls") {
+        for (int round = 0; round < 2; ++round) {
+            for (const pid_t p : pids) ::kill(p, SIGSTOP);
+            ::kill(pid, SIGSTOP);
+            ::sleep(5);
+            ::kill(pid, SIGCONT);
+            ::usleep(4500 * 1000);
+            for (const pid_t p : pids) ::kill(p, SIGCONT);
+            ::usleep(1500 * 1000);
+        }
+        ::sleep(4);
+        out = slurp(log);
+        check(count(out, "engine loop stalled") >= 2, "the supervisor stood still, two times");
+        check(count(out, " started pid=") == 4 && count(out, "missed heartbeats") == 0, "nobody is ended for it");
+        ::kill(pids[1], SIGKILL);
+        check(until(" started pid=", 5, 3), "one that is dead is replaced at once");
+        ::kill(pid, SIGTERM);
+        ::waitpid(pid, nullptr, 0);
+        if (failures) std::printf("---- log\n%s\n", slurp(log).c_str());
+        return failures ? 1 : 0;
+    }
     for (const pid_t p : pids) ::kill(p, SIGSTOP);
     ::sleep(7);
     out = slurp(log);

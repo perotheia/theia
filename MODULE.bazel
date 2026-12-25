@@ -67,13 +67,13 @@ http_archive(
 # sysroot is gitignored host data; the cross-toolchain needs an absolute path).
 rpi4_sysroot_ext = use_extension("//toolchains/aarch64_linux_gnu:extension.bzl", "rpi4_sysroot_ext")
 use_repo(rpi4_sysroot_ext, "rpi4_sysroot", "orin_sysroot", "ai64_sysroot")
+# The AGL one first: it asks for distro_agl, this one takes every aarch64 platform.
+register_toolchains("//toolchains/agl:cc_suite", "//toolchains/agl:cc_suite_aarch64")
 register_toolchains("//toolchains/aarch64_linux_gnu:cc_suite")
 
-# x86_64-agl-linux — the AGL SDK (Yocto populate_sdk) for //rules/config:agl_x86_64.
-# Same cpu as the host: selected by the distro_agl constraint, never by cpu alone.
+# The AGL SDK (Yocto populate_sdk) for //rules/config:agl_x86_64 and :agl_aarch64: selected by the distro_agl constraint, never by cpu alone.
 agl_sdk_ext = use_extension("//toolchains/agl:extension.bzl", "agl_sdk_ext")
 use_repo(agl_sdk_ext, "agl_sdk")
-register_toolchains("//toolchains/agl:cc_suite")
 
 # ── Hermetic proto codegen (@theia_codegen) ───────────────────────────────
 # Content-hashes the staged x86 protoc 3.21.12 + grpc_cpp_plugin so the proto

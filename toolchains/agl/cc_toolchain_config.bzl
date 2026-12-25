@@ -1,6 +1,6 @@
-"""x86_64-agl-linux toolchain config: the AGL SDK's cross gcc over the image's sysroot.
+"""CPU-agl-linux toolchain config: the AGL SDK's cross gcc over the image's sysroot.
 
-Same cpu as the host (x86_64), different ABI (AGL glibc 2.43, libstdc++ 15, /usr/lib
+On x86_64 the same cpu as the host, different ABI (AGL glibc 2.43, libstdc++ 15, /usr/lib
 loader, the image's own grpc/protobuf): selected by the //rules/config:distro_agl
 constraint, never by cpu alone.
 """
@@ -10,7 +10,11 @@ load("@rules_cc//cc/private/toolchain_config:cc_toolchain_config_info.bzl",
      "create_cc_toolchain_config_info")
 load("@bazel_tools//tools/build_defs/cc:action_names.bzl", "ACTION_NAMES")
 
-_TRIPLE = "x86_64-agl-linux"
+# Bazel's name of the cpu, and the image's tune as the SDK's environment-setup sets it.
+_CPUS = {
+    "x86_64": ("k8", ["-march=corei7", "-mtune=corei7", "-mfpmath=sse", "-msse4.2"]),   # corei7-64: the emulator
+    "aarch64": ("aarch64", ["-mcpu=cortex-a72"]),                                       # cortexa72: raspberrypi4-64
+}
 
 _ALL_COMPILE = [
     ACTION_NAMES.c_compile, ACTION_NAMES.cpp_compile, ACTION_NAMES.linkstamp_compile,
@@ -24,7 +28,9 @@ _ALL_LINK = [
 
 def _impl(ctx):
     sysroot, native = ctx.attr.sysroot, ctx.attr.native
-    bindir = native + "/usr/bin/" + _TRIPLE + "/" + _TRIPLE + "-"
+    triple = ctx.attr.cpu + "-agl-linux"
+    bazel_cpu, tune = _CPUS[ctx.attr.cpu]
+    bindir = native + "/usr/bin/" + triple + "/" + triple + "-"
     tool_paths = [tool_path(name = n, path = bindir + t) for n, t in [
         ("gcc", "gcc"), ("g++", "g++"), ("ar", "ar"), ("cpp", "cpp"), ("gcov", "gcov"),
         ("ld", "ld"), ("nm", "nm"), ("objcopy", "objcopy"), ("objdump", "objdump"),
@@ -33,10 +39,7 @@ def _impl(ctx):
     compile_flags = feature(
         name = "default_compile_flags",
         enabled = True,
-        flag_sets = [flag_set(actions = _ALL_COMPILE, flag_groups = [flag_group(flags = [
-            "--sysroot=" + sysroot,
-            # the image's tune (corei7-64), as the SDK's environment-setup sets it
-            "-march=corei7", "-mtune=corei7", "-mfpmath=sse", "-msse4.2",
+        flag_sets = [flag_set(actions = _ALL_COMPILE, flag_groups = [flag_group(flags = ["--sysroot=" + sysroot] + tune + [
             "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2",
             "-no-canonical-prefixes", "-fPIC", "-Wall",
         ])])],
@@ -64,10 +67,10 @@ def _impl(ctx):
     )
     return create_cc_toolchain_config_info(
         ctx = ctx,
-        toolchain_identifier = _TRIPLE,
+        toolchain_identifier = triple,
         host_system_name = "x86_64-unknown-linux-gnu",
-        target_system_name = _TRIPLE,
-        target_cpu = "k8",
+        target_system_name = triple,
+        target_cpu = bazel_cpu,
         target_libc = "glibc",
         compiler = "gcc",
         abi_version = "agl",
@@ -77,9 +80,9 @@ def _impl(ctx):
         cxx_builtin_include_directories = [
             sysroot + "/usr/include",
             sysroot + "/usr/local/include",
-            sysroot + "/usr/lib/" + _TRIPLE,
-            native + "/usr/lib/" + _TRIPLE,
-            native + "/usr/" + _TRIPLE + "/include",
+            sysroot + "/usr/lib/" + triple,
+            native + "/usr/lib/" + triple,
+            native + "/usr/" + triple + "/include",
             # the etcd-cpp-apiv3 submodule, consumed system-style (see aarch64)
             sysroot + "/../../../etcd-cpp-apiv3",
             "/usr/include/nanopb",
@@ -92,6 +95,7 @@ cc_toolchain_config = rule(
     attrs = {
         "sysroot": attr.string(mandatory = True),
         "native": attr.string(mandatory = True),
+        "cpu": attr.string(default = "x86_64", values = _CPUS.keys()),
     },
     provides = [CcToolchainConfigInfo],
 )

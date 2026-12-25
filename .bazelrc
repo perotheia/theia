@@ -74,3 +74,8 @@ build:agl --platforms=//rules/config:agl_x86_64 --define=theia_target=agl
 build:agl --strategy=CppCompile=local --strategy=CppLink=local
 build:agl --compilation_mode=opt
 build:agl --repo_env=THEIA_AGL_SDK
+# The same for the Raspberry Pi 4's image: THEIA_AGL_SDK is that image's SDK.
+build:agl-pi4 --platforms=//rules/config:agl_aarch64 --define=theia_target=agl
+build:agl-pi4 --strategy=CppCompile=local --strategy=CppLink=local
+build:agl-pi4 --compilation_mode=opt
+build:agl-pi4 --repo_env=THEIA_AGL_SDK

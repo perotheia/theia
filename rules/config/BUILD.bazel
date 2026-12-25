@@ -87,9 +87,24 @@ platform(
     ],
 )
 
+platform(
+    name = "agl_aarch64",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:linux",
+        ":distro_agl",
+    ],
+)
+
 config_setting(
     name = "target_agl",
     constraint_values = [":distro_agl"],
+)
+
+# AGL on aarch64: for a select() that has both target_agl and is_arm64 (more specific than either).
+config_setting(
+    name = "target_agl_arm64",
+    constraint_values = [":distro_agl", "@platforms//cpu:aarch64"],
 )
 
 config_setting(

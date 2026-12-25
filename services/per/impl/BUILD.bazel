@@ -90,6 +90,7 @@ cc_library(
             "-lssl", "-lcrypto", "-latomic", "-lrt", "-ldl", "-lpthread", "-lm",
         ],
         "@pero_theia//rules/config:target_agl": AGL_GRPC_LIBS,  # the image's shared libs
+        "@pero_theia//rules/config:target_agl_arm64": AGL_GRPC_LIBS,
         "//conditions:default": ["-labsl_synchronization"],
     }) + select({
         # trixie's abseil 20240722 has more archives than the list above.

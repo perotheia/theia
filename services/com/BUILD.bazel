@@ -252,6 +252,9 @@ cc_library(
         "@pero_theia//rules/config:target_agl": AGL_GRPC_LIBS + [
             "-lssl", "-lcrypto", "-lpthread",
         ],
+        "@pero_theia//rules/config:target_agl_arm64": AGL_GRPC_LIBS + [
+            "-lssl", "-lcrypto", "-lpthread",
+        ],
         "//conditions:default": [   # host x86 dev — grpc is shared-only here
             "-lgrpc++", "-lgrpc", "-lgpr", "-labsl_synchronization",
             "-lssl", "-lcrypto", "-lpthread",

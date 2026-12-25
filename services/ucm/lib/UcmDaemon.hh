@@ -42,18 +42,19 @@ namespace ara::ucm {
 // generator prefixes types with the libc-safe proto package
 // (system_services_ucm_*); aliasing them here keeps callers'
 // signatures readable.
-using PackageManifest = system_services_ucm_PackageManifest;
+using StartRequest = system_services_ucm_StartRequest;
 using UcmReply = system_services_ucm_UcmReply;
-using ConfirmRequest = system_services_ucm_ConfirmRequest;
-using CancelRequest = system_services_ucm_CancelRequest;
+using GoRequest = system_services_ucm_GoRequest;
+using BackRequest = system_services_ucm_BackRequest;
+using CampaignRequest = system_services_ucm_CampaignRequest;
+using CampaignStatus = system_services_ucm_CampaignStatus;
+using BoardRequest = system_services_ucm_BoardRequest;
+using BoardStatus = system_services_ucm_BoardStatus;
+using SmStateMsg = system_services_sm_SmStateMsg;
+using NmStatusMsg = system_services_nm_NmStatusMsg;
+using PhmHealthStatus = system_services_phm_PhmHealthStatus;
 
-// statem block declared in .art — see the corresponding StateMBase
-// header produced by `artheia gen-cpp-stubs`. The daemon below
-// derives from UcmDaemonStateMBase (gen_statem-shaped); without
-// statem it would derive directly from GenServer.
-//
-// (The StateMBase emission is gen-cpp-stubs's job, not gen-fc's;
-// for FCs with statem blocks, run gen-cpp-stubs alongside.)
+
 
 // (The in-process subscriber-list / gen_event pattern is RETIRED — OTP
 // deprecated gen_event. A sender-port broadcast_*() is PURE PG multicast now;
@@ -180,14 +181,26 @@ public:
     // gets emitted once. handle_call/handle_cast dispatch by
     // request type, not by port.
 
+    void handle_cast(const SmStateMsg& msg, UcmDaemonState& s);
 
-    UcmReply handle_call(const PackageManifest& req,
+    void handle_cast(const NmStatusMsg& msg, UcmDaemonState& s);
+
+    void handle_cast(const PhmHealthStatus& msg, UcmDaemonState& s);
+
+
+    UcmReply handle_call(const StartRequest& req,
                                             UcmDaemonState& s);
 
-    UcmReply handle_call(const ConfirmRequest& req,
+    UcmReply handle_call(const GoRequest& req,
                                             UcmDaemonState& s);
 
-    UcmReply handle_call(const CancelRequest& req,
+    UcmReply handle_call(const BackRequest& req,
+                                            UcmDaemonState& s);
+
+    CampaignStatus handle_call(const CampaignRequest& req,
+                                            UcmDaemonState& s);
+
+    BoardStatus handle_call(const BoardRequest& req,
                                             UcmDaemonState& s);
 
 

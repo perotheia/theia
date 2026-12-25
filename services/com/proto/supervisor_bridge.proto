@@ -622,100 +622,64 @@ service DiagView {
     rpc SendUds (DiagUdsRequest) returns (DiagUdsReply);
 }
 
-// ---- UcmView — services/ucm (ara::ucm Update & Config Mgmt) over com gRPC --
+// ---- UcmView — the updates of a vehicle with several boards (services/ucm) --
 //
-// The ara::com edge an OTA client (GS / VUCM) uses to drive + observe the
-// on-device UCM agent WITHOUT a TIPC client. UcmLink RemoteRef-calls UcmDaemon
-// (TIPC 0x8001000E, op RequestUpdate) translating these libprotobuf messages ↔
-// the nanopb system_services_ucm.{PackageManifest,UcmReply} structs (isolated TU,
-// like per_link/nm_link). RequestUpdate kicks the UCM FSM (verify → SM-session →
-// stop → install → activate → restart → PHM-verify → ACTIVE/ROLLBACK); the
-// caller polls GetProgress for the lifecycle state (Layer-3 observability).
-message UcmRequestUpdateCall {
-    string name          = 1;   // "theia" (full) or an FC name (partial), e.g. "gateway"
-    string version       = 2;   // target release version
-    uint32 kind          = 3;   // UpdateKind: 0=SOFTWARE 1=CONFIG
-    uint32 scope         = 4;   // UpdateScope: 0=FULL 1=PARTIAL
-    string artifact_path = 5;   // staged tar/release the download landed at ("" = current)
-    string signature     = 6;   // detached signature (verified via crypto pre-install)
-    uint32 confirm_window_ms = 7;  // >0 → two-phase: hold PROVISIONAL for a remote Confirm
+// Mender brings the packages, one deployment per board; UCM lets all of them be kept, or none. The fleet operator:
+// Start (UCM opens its record), THEN the deployments, then GetCampaign; Back when a deployment could not be made.
+// A board without UCM answers UNAVAILABLE.
+message UcmPart {
+    string board   = 1;         // <machine>-<number>: "master-0", "zonal-1"
+    string release = 2;         // the artifact's name
+    string device  = 3;         // the fleet's name of the board; only kept
 }
-message UcmRequestUpdateReply {
-    uint32 status = 1;          // 0=accepted 1=reject 2=not-ready
+message UcmStartCall {
+    string name            = 1;
+    repeated UcmPart parts = 2;
 }
-// One UCM progress sample (mirrors system_services_ucm.UcmProgress). The OTA
-// client polls this to follow the ECU-lifecycle plane (vs the Mender transport
-// plane): which UcmState the agent is in, the version in flight, the last note.
-message UcmProgressReply {
-    uint32 state   = 1;         // UcmState: 0 IDLE..7 ACTIVE, 8 ROLLBACK
-    string version = 2;         // target version in flight
-    uint32 kind    = 3;
-    uint32 scope   = 4;
-    string detail  = 5;         // human note (last step / error)
-    uint64 ts_ns   = 6;
-    bool   ok      = 7;         // false = UCM link unreachable / no sample yet
-    // The SM-session plane: the machine state UCM drives into UPDATE during an
-    // install (system_services_sm.SmState: 0 OFF..2 RUNNING, 3 DEGRADED, 4 UPDATE,
-    // 5 SHUTDOWN). Folded off the SmStateMsg PG group — GS shows it beside the
-    // UCM FSM state so the operator sees the FULL ECU lifecycle (UCM + SM).
-    uint32 sm_state    = 8;
-    uint64 sm_ts_ns    = 9;
-    bool   sm_ok       = 10;    // false = no SM sample yet
+message UcmWordCall {
+    string name   = 1;
+    uint32 try_nr = 2;
+    string reason = 3;          // Back: who or why
 }
-message UcmProgressCall { }     // GetProgress has no args
-// Two-phase-commit confirm/cancel of a PROVISIONAL update (the remote half).
-message UcmConfirmCall { string campaign_id = 1; bool cancel = 2; }  // cancel=true → rollback
-message UcmConfirmReply { uint32 status = 1; }                       // 0=accepted 2=not-ready
+message UcmAnswer {
+    bool   accepted = 1;
+    string reason   = 2;        // why not
+    uint32 try_nr   = 3;        // the vehicle's running number of campaigns; with the name it is one campaign
+}
+// What a board wrote last into the vehicle's shared store.
+message UcmBoard {
+    string board    = 1;
+    string device   = 2;
+    string release  = 3;
+    string step     = 4;        // judging, laying, switching, checking, checked (held), done; "" = nothing yet
+    string result   = 5;        // good, refused, back, back failed
+    string reason   = 6;
+    string campaign = 7;
+    uint64 at       = 8;        // the board's clock, seconds
+}
+message UcmCampaignCall { }
+message UcmCampaign {
+    bool   valid     = 1;       // false: the shared store does not answer, the rest says nothing
+    string name      = 2;
+    uint32 try_nr    = 3;
+    uint32 state     = 4;       // 0 none, 1 open, 2 held (waits for a person), 3 go, 4 done, 5 back, 6 broken
+    string reason    = 5;
+    uint64 opened_at = 6;
+    uint64 ends_at   = 7;
+    repeated UcmBoard boards = 8;
+}
+message UcmBoardCall { string board = 1; }          // "" = the board that UCM runs on
+message UcmBoardReply {
+    UcmBoard board = 1;
+    uint32 sm_state = 2;        // system_services_sm.SmState: 0 OFF .. 2 RUNNING
+    uint64 sm_ts_ns = 3;
+    bool   sm_ok    = 4;        // false = the state machine was not heard yet
+}
 
 service UcmView {
-    // Kick an update on this rig: hand UCM the package manifest. Returns the
-    // agent's accept/reject status; the install runs the AUTOSAR lifecycle async.
-    rpc RequestUpdate (UcmRequestUpdateCall) returns (UcmRequestUpdateReply);
-    // The latest UcmProgress (the agent FSM state) + the SM-session state — the
-    // ECU-lifecycle plane GS shows in parallel with the Mender deployment status.
-    rpc GetProgress (UcmProgressCall) returns (UcmProgressReply);
-    // Commit (cancel=false → Confirm: PROVISIONAL→ACTIVE) or abort (cancel=true →
-    // Cancel: PROVISIONAL→ROLLBACK) a held update. The OTA client's commit decision.
-    rpc Confirm (UcmConfirmCall) returns (UcmConfirmReply);
-}
-
-// ---- L4-B: V-UCM (the vehicle campaign orchestrator) -----------------------
-// UcmView drives a SINGLE board's installer; VucmView drives the VEHICLE campaign
-// (V-UCM on the central/coordinator board). V-UCM fans the package to each board's
-// UCM, holds CMP_CONFIRMING until ALL boards are PROVISIONAL (read from the shared
-// etcd markers), then fans the aggregate Confirm. GS drives the CAMPAIGN here; the
-// per-board UCM lifecycle is still visible via UcmView.
-message VucmCampaignCall {
-    string campaign_id = 1;   // the Mender deployment id
-    string version     = 2;   // target release
-    uint32 scope       = 3;   // UpdateScope: 0=FULL 1=PARTIAL
-}
-message VucmCampaignReply {
-    uint32 accepted = 1;      // 1 = queued
-    uint32 state    = 2;      // CampaignState ordinal (wire)
-}
-message VucmStatusCall { }    // GetCampaignStatus has no args
-message VucmStatusReply {
-    uint32 state       = 1;   // CampaignState (wire: 0 IDLE..7 CONFIRMING, 8 AWAITING_COMMIT)
-    string campaign_id = 2;
-    string version     = 3;
-    string detail      = 4;
-    uint64 ts_ns       = 5;
-    bool   valid       = 6;   // false = V-UCM not reachable / no campaign
-}
-// L4-C operator commit/rollback (step 7): once status==AWAITING_COMMIT, the
-// operator commits (rollback=false → V-UCM fans Confirm) or rolls back
-// (rollback=true → fans Cancel) the held campaign.
-message VucmDecisionCall  { string campaign_id = 1; bool rollback = 2; }
-message VucmDecisionReply { uint32 accepted = 1; uint32 state = 2; }
-
-service VucmView {
-    // Start a vehicle campaign: hand V-UCM the deployment. Returns accept + the
-    // campaign FSM state; the fan-out + aggregate barrier run async.
-    rpc CheckForCampaign (VucmCampaignCall) returns (VucmCampaignReply);
-    // The current CampaignProgress (the aggregate-barrier state) — the vehicle
-    // plane GS shows above the per-board UCM lifecycle.
-    rpc GetCampaignStatus (VucmStatusCall) returns (VucmStatusReply);
-    // Operator commit/rollback once the campaign is AWAITING_COMMIT.
-    rpc Decide (VucmDecisionCall) returns (VucmDecisionReply);
+    rpc Start       (UcmStartCall)    returns (UcmAnswer);
+    rpc Go          (UcmWordCall)     returns (UcmAnswer);
+    rpc Back        (UcmWordCall)     returns (UcmAnswer);
+    rpc GetCampaign (UcmCampaignCall) returns (UcmCampaign);
+    rpc GetBoard    (UcmBoardCall)    returns (UcmBoardReply);
 }

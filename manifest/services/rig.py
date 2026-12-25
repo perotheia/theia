@@ -7,12 +7,12 @@ which boards ($name).
 
 Two roles (the machine NAME is the role — colony pulls manifest/<role>/):
   master (role="master") — the coordinator: the full platform services +
-    supervisor (com, crypto, log, nm, per, tsync, sm, phm, ucm, vucm, osi, fw,
+    supervisor (com, crypto, log, nm, per, tsync, sm, phm, ucm, osi, fw,
     idsm, shwa, diag) + etcd + the deployment-wide singletons (per/sm/phm/com/
-    vucm) + the mender gateway/proxy. colony provisions etcd + wifi + mender-gw.
+    ucm) + the mender gateway/proxy. colony provisions etcd + wifi + mender-gw.
   zonal  (role="zonal")  — a ZONE-OF-RESPONSIBILITY worker: the minimal set
-    (ucm + shwa) + a mender agent reaching the server via the master's proxy. It
-    runs NO per/log/com/sm/phm/vucm — it reaches the master's singletons over TIPC
+    (shwa) + a mender agent reaching the server via the master's proxy. It
+    runs NO per/log/com/sm/phm/ucm — it reaches the master's singletons over TIPC
     (cluster scope) and the shared etcd. ONE zonal slice serves N workers; the
     day-2 app deploy names each (compute/frontal/…).
 
@@ -58,7 +58,7 @@ from manifest.services.manifest import PROCESS_CONFIG_DEFAULTS  # noqa: F401  (r
 #            would only default-drop against interfaces it doesn't know).
 #   tsync  — the PTP/PHC interface comes from the SWP; bare, it just degrades
 #            to the wall clock, so booting it pre-SWP buys nothing.
-# per is deliberately NOT gated: UCM needs it to persist SWP update state, and a
+# per is deliberately NOT gated: the updates write their records through it, and a
 # provisioned rig already has host etcd, so per works from first boot.
 #
 # These are DEFINED in the tree but not booted (spec.cpp: run_on_start=false =
@@ -76,10 +76,10 @@ PROCESS_NODES = {
 # Every framework service (no apps). The full platform the master installs.
 ALL = {p.name for p in _members(BASE.execution.processes)}
 
-# The zone-of-responsibility slice: only the per-board FCs. ucm = the per-board
-# AUTOSAR installer (each board installs ITS OWN OTA artifacts); shwa = per-board
-# HW telemetry. Everything else is a central singleton reached over TIPC.
-ZONAL = {"ucm", "shwa"} & ALL
+# The zone-of-responsibility slice: only the per-board FCs. shwa = per-board HW
+# telemetry. Everything else is a central singleton reached over TIPC; a board's
+# update is Mender's and theia-update's, no FC's.
+ZONAL = {"shwa"} & ALL
 
 
 # The runtime manifest is keyed by ROLE, not board name: colony pulls the
@@ -109,7 +109,7 @@ def _zonal_machine():
 
 # ── RIG — master + the `zonal` worker slice (the framework runtime). ─────────
 # EXACTLY two machines: `master` (all singletons + control-plane FCs) and `zonal`
-# (the per-board worker set: ucm + shwa). N-arity is a DEPLOY-TIME fact — colony
+# (the per-board worker set: shwa). N-arity is a DEPLOY-TIME fact — colony
 # fans the one `zonal` slice onto N boards — NOT a manifest fact. The framework
 # names no boards; a day-2 user SWP renames the deployed workers as it wishes.
 #
@@ -117,22 +117,17 @@ def _zonal_machine():
 # an FC that runs on BOTH machines MUST be one ProcessLayer with set-valued
 # `machines`, NOT two single-machine layers.
 #
-# ucm is PER-BOARD, not zonal-exclusive: "each board installs ITS OWN OTA
-# artifacts" (line 79) — and that INCLUDES the master board. V-UCM's
-# CMP_CONFIRMING barrier fans RequestUpdate to EVERY roster board's UcmDaemon
-# (0x8001000E @ the board's machine index) and reads each board's PROVISIONAL
-# marker; with ucm zonal-only there is no UcmDaemon at master:0, so a roster that
-# includes the master (self-updating coordinator) can't reach or confirm itself.
-# So ucm joins shwa as a per-board node (runs on master AND every zonal).
-_PER_BOARD   = {"shwa", "ucm"} & ALL  # master AND zonal (HW telemetry + per-board OTA installer)
-_ZONE_ONLY   = ZONAL - _PER_BOARD     # (now empty — ucm+shwa are both per-board)
+# ucm is the VEHICLE's: one, on the master, beside the store that it keeps the
+# campaign in.
+_PER_BOARD   = {"shwa"} & ALL         # master AND zonal
+_ZONE_ONLY   = ZONAL - _PER_BOARD     # (empty)
 _MASTER_ONLY = ALL - ZONAL            # everything else → master only
 RIG = BASE.combine(DeploymentLayer(
     machines=MachineSetLayer(machines={_master_machine(), _zonal_machine()}),
     execution=ExecutionLayer(processes={
         *(Append(ProcessLayer(name=n, machine=Explicit("master")))
           for n in _MASTER_ONLY),
-        # zonal-exclusive FCs (ucm) on the `zonal` machine only.
+        # zonal-exclusive FCs on the `zonal` machine only.
         *(Append(ProcessLayer(name=n, machine=Explicit("zonal")))
           for n in _ZONE_ONLY),
         # shwa on master AND zonal — set-valued machines (one process, two boards).
@@ -144,7 +139,7 @@ RIG = BASE.combine(DeploymentLayer(
     }),
 ))
 
-# Supervisor tree — the per-role trees (master = all FCs; zonal = ucm + shwa)
+# Supervisor tree — the per-role trees (master = all FCs; zonal = shwa)
 # live in executor.py. serialize-manifest slices SUPERVISORS per machine by the
 # processes placed there, so one tree covers both roles.
 from manifest.services.executor import SUPERVISORS  # noqa: F401,E402

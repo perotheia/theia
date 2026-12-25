@@ -1,5 +1,5 @@
 // doip.hpp — the DoIP (ISO 13400) wire model behind the diag FC. APP-OWNED,
-// in-process + header-only so it's unit-testable (like nm_backend / release_dir).
+// in-process + header-only so it's unit-testable (like nm_backend).
 //
 // DoIP frames a generic header in front of every message:
 //

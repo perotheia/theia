@@ -1,6 +1,6 @@
 """release-swp writes the commit-gate contract (app.json + optional health hook)
-into the SWP payload — the on-device theia-swp module's G1 app-process gate reads
-it (platform/runtime/ota/test/test_modules.sh covers the rig side)."""
+into the SWP payload — theia-update reads it on the board
+(platform/runtime/ota/test/test_theia_update.py covers that side)."""
 import json
 import os
 import sys
@@ -98,18 +98,22 @@ def test_release_swp_null_declares_no_processes(wc_ws):
     assert app["processes"] == []
 
 
-def test_app_json_parses_with_the_rig_module(wc_ws, tmp_path):
-    """The JSON release-swp writes is what the module's sed parser reads."""
-    assert theia.cmd_release_swp(["wc", "--swp-version", "0.1.0",
-                                  "--gate", "wait_s=180"]) == 0
-    app, _ = _payload(wc_ws)
-    f = tmp_path / "app.json"
-    f.write_text(json.dumps(app, indent=2) + "\n")
-    mod = (Path(__file__).resolve().parent.parent / "platform" / "runtime" / "ota"
-           / "modules" / "theia-swp")
-    import subprocess
-    env = dict(os.environ, THEIA_SWP_SOURCE_ONLY="1")
-    out = subprocess.run(
-        ["sh", "-c", '. "$1"; _swp_processes "$2"; _gate_timing "" "$2" wait_s 60 300',
-         "_", str(mod), str(f)], env=env, capture_output=True, text=True, check=True)
-    assert out.stdout.split("\n")[:3] == ["ingest ingest", "link link", "180"]
+def test_release_swp_together(wc_ws, monkeypatch):
+    """--together: the word in the signed app.json, and the script that asks before the commit."""
+    seen = []
+    monkeypatch.setattr(theia, "_mender_artifact_bin", lambda: "mender-artifact")
+    monkeypatch.setattr(theia, "_keys_gate", lambda *a, **k: True)
+
+    def run(argv, cwd=None):
+        if argv[0] == "mender-artifact":
+            seen.append(argv)
+            Path(argv[argv.index("--output-path") + 1]).write_bytes(b"x")
+        return 0
+    monkeypatch.setattr(theia, "_run", run)
+    assert theia.cmd_release_swp(["wc", "--swp-version", "0.1.0", "--together"]) == 0
+    assert _payload(wc_ws)[0]["together"] is True
+    script = Path(seen[0][seen[0].index("--script") + 1])
+    assert script.name == "ArtifactCommit_Enter_01_theia" and "theia-update hold" in script.read_text()
+    assert json.loads(Path(seen[0][seen[0].index("--meta-data") + 1]).read_text())["together"] is True
+    assert theia.cmd_release_swp(["wc", "--swp-version", "0.1.1"]) == 0
+    assert "together" not in _payload(wc_ws, "wc-0.1.1-amd64")[0] and "--script" not in seen[1]

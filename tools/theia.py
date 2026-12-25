@@ -2243,7 +2243,7 @@ def _inject_resources(deb: Path, machine_dir: Path) -> int:
 
 # The two runtime service ROLES the services deb carries config for. `master` is
 # the full-platform coordinator (all FCs); `zonal` is the per-board worker slice
-# (ucm + shwa). The rig declares both as machines (name == role), so one
+# (shwa). The rig declares both as machines (name == role), so one
 # serialize pass emits both slices — see _generate_role_configs.
 _SERVICES_ROLES = ("master", "zonal")
 
@@ -2903,17 +2903,17 @@ def _release_runtime_plane(target: str, args: list[str]) -> int:
                         tf.add(p, arcname=str(p.relative_to(man_up)))
                 # The on-device OTA assets theia authors (platform/runtime/ota/):
                 # the launcher (theia-run.sh) + the Mender update-modules
-                # (theia-swp/theia-app/theia-release) + state-scripts. Travel them
+                # (theia-swp/theia-release). Travel them
                 # WITH the S3 manifest so colony pushes them to EVERY rig — container
                 # and physical board alike — with no theia checkout on the
                 # controller. colony reads them from the S3 cache (ota/…).
                 if ota_dir.is_dir():
                     # theia-run.sh at the tarball root (colony's theia_run_src
-                    # default is <cache>/theia-run.sh) + ota/ for modules+scripts.
+                    # default is <cache>/theia-run.sh) + ota/modules.
                     run_sh = ota_dir / "theia-run.sh"
                     if run_sh.is_file():
                         tf.add(run_sh, arcname="theia-run.sh")
-                    for p in sorted(ota_dir.rglob("*")):
+                    for p in sorted((ota_dir / "modules").rglob("*")):
                         if p.is_file():
                             tf.add(p, arcname="ota/" + str(p.relative_to(ota_dir)))
             man_tgzs[key] = man_tgz
@@ -3333,6 +3333,10 @@ def _build_swp_deb(stage: Path, swp_name: str, app_ver: str, deb_arch: str,
     return deb
 
 
+# The same words are in ground-station tools/swp-publish.sh.
+TOGETHER_SCRIPT = "#!/bin/sh\nexec /opt/theia/bin/theia-update hold\n"
+
+
 def cmd_release_swp(args: list[str]) -> int:
     """Build + publish a USER-WS SOFTWARE PACKAGE (SWP) for day-2 Mender OTA.
 
@@ -3415,6 +3419,8 @@ def cmd_release_swp(args: list[str]) -> int:
                          after hook_timeout_s (default 10); exit 0 = healthy, else
                          the commit fails and Mender rolls back. Its last stdout
                          line goes to the gate log.
+        --together       one of several boards' packages: a board lays it only in an update that UCM
+                         has open for it, and keeps it only when all boards run theirs
         --gate K=N[,K=N] the SWP's own commit-gate timings, K in wait_s (default
                          60, rig cap 300), stable_s (10, cap 60), hook_timeout_s
                          (10, cap 60) — e.g. --gate wait_s=180 for a node that
@@ -3803,8 +3809,8 @@ def cmd_release_swp(args: list[str]) -> int:
             dst.chmod(0o755)
 
     # --asset <src>:<destdir> — stage extra support files into the app tree (e.g.
-    # the gateway's PSP plugin: libpsp.so:psp → stage/psp/libpsp.so). The theia-app
-    # module overlays the psp/ + lib/ subtrees into $CURRENT alongside bin/.
+    # the gateway's PSP plugin: libpsp.so:psp → stage/psp/libpsp.so). On the
+    # board the folder lies in the release, beside bin/ and lib/.
     for i, a in enumerate(args):
         if i == 0 or args[i - 1] != "--asset":
             continue
@@ -4008,6 +4014,8 @@ def cmd_release_swp(args: list[str]) -> int:
                 "health": "health" if has_health else None}
     if gate_spec:
         app_json["gate"] = gate_spec
+    if "--together" in args:
+        app_json["together"] = True
     app_json["processes"] = swp_processes
     (stage / "app.json").write_text(json.dumps(app_json, indent=2) + "\n")
     print(f"theia release-swp: app.json declares {len(swp_processes)} process(es) "
@@ -4031,10 +4039,9 @@ def cmd_release_swp(args: list[str]) -> int:
         _sh.copy2(new_schema, stage / "schema.json")
     # (c3) The CONFIG-migration part: the per-dlopen plugin .so's + their
     # reviewed transform.json's + migration.json (the step manifest). This is
-    # DATA for the on-device executor — the migration runs in C++ inside
-    # UcmGate (EvInstalled: Snapshot + MigrateBulk from the staged release,
-    # per the P4 redesign), NOT a python driver. The probe/artheia env does
-    # NOT ship to rigs, so NO python runs on-device; UcmGate reads exactly
+    # DATA for the on-device executor — the migration runs in C++ in
+    # theia-migrate (Snapshot + MigrateBulk from the laid release), NOT a python driver. The probe/artheia env does
+    # NOT ship to rigs, so NO python runs on-device; theia-migrate reads exactly
     # these files from releases/<ver>/migration/.
     if config_steps:
         mdir_stage = stage / "migration"
@@ -4050,7 +4057,7 @@ def cmd_release_swp(args: list[str]) -> int:
                          "plugin", "transform")} for st in config_steps]},
             indent=2) + "\n")
         print(f"theia release-swp: packed config-migration part "
-              f"({len(config_steps)} step(s) + plugins; UcmGate executes)",
+              f"({len(config_steps)} step(s) + plugins; theia-migrate executes)",
               file=sys.stderr)
     # The plane-index fields the GS catalog reads, all DERIVED from the manifest.
     swp_meta = {"abi": abi, "arity": arity, "roles": roles, "on": swp_on,
@@ -4118,6 +4125,14 @@ def cmd_release_swp(args: list[str]) -> int:
             "--file", str(stage / "manifest" / "machines.json"),
             "--output-path", str(mender_out),
         ]
+        if "--together" in args:
+            # Mender asks a script of the PACKAGE before the commit (it runs none of the board's own there)
+            script = out_dir / "ArtifactCommit_Enter_01_theia"
+            script.write_text(TOGETHER_SCRIPT)
+            script.chmod(0o755)
+            meta = out_dir / "meta.json"
+            meta.write_text(json.dumps({"requires_runtime": requires_runtime or "", "together": True}) + "\n")
+            cmd += ["--script", str(script), "--meta-data", str(meta)]
         if sign_key and Path(sign_key).is_file():
             cmd += ["--key", sign_key]
         rc = _run(cmd)
@@ -4278,14 +4293,14 @@ def _sh_which_ok(name: str) -> bool:
     return shutil.which(name) is not None
 
 
-# The on-device modules' _valid_name: one safe path component.
+# The name rule of the board's theia-update: one safe path component.
 _SWP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
-# Rig-side caps of the per-SWP gate timings (platform/runtime/ota/modules/theia-swp).
+# Rig-side caps of the per-SWP gate timings (platform/runtime/ota/update/theia_update.cc).
 _SWP_GATE_CAPS = {"wait_s": 300, "stable_s": 60, "hook_timeout_s": 60}
 
 
 def _swp_process_list(exec_subtree: "dict | None", procs: list[str]) -> list[dict]:
-    """The processes an SWP adds, for the theia-swp commit gate: one
+    """The processes an SWP adds, for the check of theia-update: one
     {"name": <proc>, "exe": <basename of the start_cmd executable>} per proc
     (exe defaults to the proc name — release-swp stages every FC as bin/<proc>)."""
     starts = {}
@@ -4483,8 +4498,7 @@ def cmd_cert(args: list[str]) -> int:
 def cmd_release_role(args: list[str]) -> int:
     """Build a per-board ROLE .mender artifact for the L4-C vehicle campaign.
 
-    The L4-C update STORY: V-UCM fans RequestUpdate to each board's UCM with a
-    BUNDLE base; each UCM resolves ITS role slice (<bundle>/<role>.mender, role =
+    One artifact per role: each board gets ITS role slice (<bundle>/<role>.mender, role =
     the board's machine name) and runs `mender install` of it. This verb builds
     that per-board role artifact: a `theia-release`-type Mender artifact carrying
     the board's runtime+services tree (/opt/theia/{bin,lib}), which the on-device
@@ -4514,7 +4528,7 @@ def cmd_release_role(args: list[str]) -> int:
     Output:
       dist/roles/<role>-<V>.mender   the role Mender artifact (theia-release module)
       → s3://theia-roles/<fleet>/<V>/<role>.mender   (when --s3 given) — the bundle
-        base V-UCM passes as the manifest artifact_path."""
+        base."""
     import json   # noqa: F401
     import os
     import shutil as _sh

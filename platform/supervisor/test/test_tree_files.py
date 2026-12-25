@@ -84,7 +84,7 @@ client = SupervisorClient.from_workspace(ROOT, instance=INSTANCE)
 try:
     steady, radio = pid("steady"), pid("w_radio")
     check(steady > 0 and radio > 0, "the base tree and the file's group run from the start")
-    check(tree("list") == (0, "unchanged radio.json 1.0"), "list: " + tree("list")[1])
+    check(tree("list") == (0, "taken     radio.json 1.0"), "list: " + tree("list")[1])
 
     # Watched for the whole 30 s, beside everything that follows.
     lay("restless", group("restless", "1", "/bin/sh", "-c", "sleep 4"))

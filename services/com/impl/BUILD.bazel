@@ -27,7 +27,7 @@
 # bridge dep + sup_link, so it diverges from the template — the HAND-OWNED
 # banner makes the fc_regen_stability selftest skip its byte-diff.
 
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -230,10 +230,7 @@ cc_library(
     ],
 )
 
-# ucm (ara::ucm) proxy link — isolated nanopb TU like per_link/diag_link. Includes
-# the NANOPB ucm headers (ucm_codecs.hh → ucm.pb.h) for the RequestUpdate RemoteRef-
-# call to UcmDaemon (0x8001000E) + the UcmProgress PG-group fold; com_impl's gRPC
-# edge sees only ucm_link.hpp's primitive UcmUpdateReq/UcmProgressSample surface.
+# ucm: the nanopb structs stay in ucm_link.cc; com's gRPC side sees the plain structs of ucm_link.hpp.
 cc_library(
     name = "ucm_link",
     srcs = ["ucm_link.cc"],
@@ -254,27 +251,15 @@ cc_library(
     ],
 )
 
-# vucm (ara::vucm) proxy link — the L4-B campaign orchestrator. Isolated nanopb TU
-# like ucm_link: the NANOPB vucm headers (vucm.pb.h) for the CheckForCampaign /
-# GetCampaignStatus RemoteRef-call to VucmGate (0x8001005E); com_impl's gRPC edge
-# sees only vucm_link.hpp's primitive VucmCampaignReq/VucmCampaignSample surface.
-cc_library(
-    name = "vucm_link",
-    srcs = ["vucm_link.cc"],
-    hdrs = ["vucm_link.hpp"],
-    includes = [".."],
-    copts = [
-        "-std=c++17",
-        "-Wall",
-        "-Wextra",
-        "-fPIC",
-    ],
+# UcmLink by hand: the live test of an update of several boards, and a person on a rig.
+cc_binary(
+    name = "ucm-try",
+    testonly = True,
+    srcs = ["ucm_try.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = [
-        "//platform/runtime:runtime",
-        # nanopb vucm structs (system/services/vucm/vucm.pb.h) via the platform
-        # protos (vucm.pb.h transitively pulls ucm.pb.h for UpdateScope on
-        # CampaignRequest).
-        "//platform/proto:platform_protos",
+        ":ucm_link",
+        "//third_party:nlohmann_json",
     ],
 )
 
@@ -352,7 +337,6 @@ cc_library(
         # diag_link.hpp's primitive DiagUdsResult surface.
         ":diag_link",
         ":ucm_link",
-        ":vucm_link",
         # SHWA AccelTelemetry egress receiver (raw-bytes, isolated above).
         # ComGrpcProxy_handlers.cc folds AccelSample into the Subscribe stream.
         ":shwa_link",

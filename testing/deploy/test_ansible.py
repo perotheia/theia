@@ -74,12 +74,3 @@ def test_inventory_resolves():
         cwd=ANSIBLE, env=_ENV, capture_output=True, text=True)
     assert r.returncode == 0, f"inventory failed:\n{r.stderr}"
     assert "machine" in r.stdout or "rig" in r.stdout.lower()
-
-
-def test_install_mender_ships_the_ucm_bridge():
-    """install-mender.yml must push BOTH the theia-release module + the UCM hand-off
-    (the state-script and ucm-adopt.py) — the Mender→UCM bridge."""
-    txt = (ANSIBLE / "tasks" / "install-mender.yml").read_text()
-    assert "theia-release" in txt
-    assert "ArtifactInstall_Leave" in txt
-    assert "ucm-adopt.py" in txt

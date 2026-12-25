@@ -94,14 +94,12 @@ inline constexpr RpcRule kRpcTable[] = {
     {"/services.com.Provisioning/GetProvisionStatus",  Need::operator_},
     // DiagView — raw UDS (can write DIDs, reset ECUs)
     {"/services.com.DiagView/SendUds",                 Need::debug},
-    // UcmView — software updates
-    {"/services.com.UcmView/RequestUpdate",            Need::gs},
-    {"/services.com.UcmView/GetProgress",              Need::operator_},
-    {"/services.com.UcmView/Confirm",                  Need::gs},
-    // VucmView — vehicle campaigns
-    {"/services.com.VucmView/CheckForCampaign",        Need::gs},
-    {"/services.com.VucmView/GetCampaignStatus",       Need::operator_},
-    {"/services.com.VucmView/Decide",                  Need::gs},
+    // UcmView — updates of several boards: whoever says go or back speaks for the whole vehicle
+    {"/services.com.UcmView/Start",                    Need::gs},
+    {"/services.com.UcmView/Go",                       Need::gs},
+    {"/services.com.UcmView/Back",                     Need::gs},
+    {"/services.com.UcmView/GetCampaign",              Need::operator_},
+    {"/services.com.UcmView/GetBoard",                 Need::operator_},
 };
 
 inline const RpcRule* find_rule(const std::string& method) {

@@ -1,7 +1,7 @@
 # services/com — the gRPC bridge
 
 com is the rig's gRPC edge: `ComGrpcProxy` (:7700, SupervisorView, PerView, NmView, Provisioning,
-DiagView, UcmView, VucmView), `TraceForwarder` (:7710, TraceStream) and `LogForwarder` (:7711,
+DiagView, UcmView), `TraceForwarder` (:7710, TraceStream) and `LogForwarder` (:7711,
 LogStream). The RPCs are defined in `proto/supervisor_bridge.proto`; the handlers live in `impl/`.
 
 ## Transport security
@@ -52,13 +52,12 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 | SupervisorView/GetTombstone | operator (crash memory, not for peers) |
 | PerView/Snapshot | operator (writes a backup file) |
 | PerView/GetSnapshot | operator (the whole config store) |
-| UcmView/GetProgress | operator |
-| VucmView/GetCampaignStatus | operator |
+| UcmView/GetBoard | operator |
+| UcmView/GetCampaign | operator |
 | Provisioning/GetProvisionStatus | operator |
-| UcmView/RequestUpdate | gs |
-| UcmView/Confirm | gs |
-| VucmView/CheckForCampaign | gs |
-| VucmView/Decide | gs |
+| UcmView/Start | gs |
+| UcmView/Go | gs |
+| UcmView/Back | gs |
 | NmView/AddWifi, RemoveWifi, SetVpn, SetAutoConnect, ConfirmConfig, AbortConfig | gs |
 | Provisioning/Provision | gs + CN in `THEIA_COM_PROVISION_CN` |
 | SupervisorView/StartChild | debug |
@@ -67,7 +66,7 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 | DiagView/SendUds | debug |
 
 All names are `/services.com.<Service>/<Method>` on the wire. Who uses what: the ground station
-(gs-api, role `gs`, CN `fleet-gs`) calls ListMachines, PerView/GetSnapshot, the UcmView and VucmView
+(gs-api, role `gs`, CN `fleet-gs`) calls ListMachines, PerView/GetSnapshot, the UcmView
 RPCs, and is the only caller Provision admits; operators (supervisor-gui, rtdb, with a certificate from `tools/operator-cert.sh` of the `ground-station` repo, role `operator`) observe,
 manage the tree and configure trace and log levels.
 

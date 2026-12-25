@@ -203,18 +203,6 @@ children:
           reporting: true
           tipc_type: '0x8001000E'
           tipc_instance: '0'
-      - name: vucm
-        start_cmd: []
-        restart: permanent
-        shutdown: 5000
-        type: worker
-        modules:
-        - services/vucm
-        nodes:
-        - name: VucmDaemon
-          reporting: true
-          tipc_type: '0x8001000F'
-          tipc_instance: '0'
       - name: fw
         start_cmd: []
         restart: permanent

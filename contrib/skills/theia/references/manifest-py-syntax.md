@@ -159,8 +159,9 @@ counts is restarted for ever, as in any group.
 
 ## A group that comes with a package: the files of the tree
 
-A plugin does not change `executor.json`. Its package lays one file, `/usr/lib/theia/tree.d/NAME.json`,
-and tells the supervisor to look:
+A plugin does not change `executor.json`. What it runs is one file, `/usr/lib/theia/tree.d/NAME.json`, and
+whoever lays it tells the supervisor to look (today by hand or the plugin's package; `theia-update` is to do
+it when an update brings plugins, which is not built yet):
 
 ```json
 {"name": "radio", "version": "1.2.0", "strategy": "one_for_one", "max_restarts": 3, "max_seconds": 5,

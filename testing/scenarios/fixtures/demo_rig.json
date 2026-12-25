@@ -132,13 +132,6 @@
               "bazel_buildable": false
             },
             {
-              "name": "vucm",
-              "bazel_target": "//services/vucm",
-              "owner": "platform",
-              "art_node": "services.vucm/VucmDaemon",
-              "bazel_buildable": false
-            },
-            {
               "name": "shwa",
               "bazel_target": "//services/shwa",
               "owner": "platform",
@@ -306,13 +299,6 @@
     {
       "name": "ucm",
       "bazel_target": "//services/ucm",
-      "machine": "central_host",
-      "owner": "platform",
-      "bazel_buildable": false
-    },
-    {
-      "name": "vucm",
-      "bazel_target": "//services/vucm",
       "machine": "central_host",
       "owner": "platform",
       "bazel_buildable": false

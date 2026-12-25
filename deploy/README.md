@@ -48,102 +48,26 @@ owns `:22`, but several rigs on one host net can't.
 4. **Deploy a Distribution**: the runtime build → colony (base), the app build
    → Mender (overlay), each fanned out to the role's assigned rig.
 
-## The update flow: VUCM ↔ UCM(s) ↔ Mender
+## The update of a vehicle
 
-This is the part that trips people up: **three actors, two planes, one
-two-phase commit.** VUCM is the *fleet-facing orchestrator* (one per vehicle,
-on the master); UCM is the *per-board installer* (one on EVERY board, master
-included); Mender is the *artifact transport + fleet server* — NOT the campaign
-brain. Naming: `vucm` = **V**ehicle UCM (the coordinator), `ucm` = the AUTOSAR
-Update & Config Manager on each board (the `ucm*` you asked about — there are N
-of them, one per board, addressed by TIPC instance = board index).
+**Mender updates a board.** Its update module, `theia-update`, lays the package, switches, checks and commits or goes back, and
+writes a record (`platform/runtime/ota/README.md`). No service of ours takes part.
 
-### Who talks to whom
+**UCM lets several boards keep an update, or none.** One per vehicle, on the board that has the shared store; it starts nothing on
+a board. The ground station opens a campaign with it (`UcmView.Start`: each board and its release), then makes one Mender deployment
+per board. The packages are made with `release-swp --together`: a board lays such a package only when a campaign is open for it.
 
 ```
-  FLEET PLANE (cloud)                         VEHICLE (the rig)
-  ┌───────────────┐                     ┌─────────────────────────────────────────┐
-  │ Ground Station│   gRPC (VucmView)   │  MASTER (board 0)                       │
-  │   operator    │ ─── CheckForCampaign ─►┌─────────┐   VucmCtlIf                │
-  │   picks a     │      via com        │  │  com    │──►┌──────────┐             │
-  │  Distribution │ ◄── campaign state ─│  │ (gRPC   │   │  VUCM    │ orchestr.   │
-  └──────┬────────┘                     │  │  proxy) │   │ Gate+FSM │  (0x…5E)    │
-         │                              │  └─────────┘   └────┬─────┘             │
-         │ Mender server                │                     │ UpdateCtl         │
-         │ (artifacts + deploy)         │        RequestUpdate │ .RequestUpdate   │
-         ▼                              │        (fan-out to   │ /.Confirm        │
-  ┌───────────────┐                     │         EACH board)  ▼   (TIPC CALL,    │
-  │  Mender srv   │                     │        ┌──────────────────┐inst=board)  │
-  │  artifact repo│ ◄── mender-update ──┼────────│  UCM (board 0)   │ 0x8001000E:0│
-  │  + deployments│     pull artifact   │        │  UcmDaemon+FSM   │             │
-  └───────────────┘        ▲            │        └────────┬─────────┘             │
-                           │            │                 │ writes PROVISIONAL    │
-                           │            │                 ▼ marker                │
-                           │            │        ┌──────────────────┐             │
-                           │            │        │ shared etcd (per)│◄──VUCM polls│
-                           │            │        │ ucm_activation_* │  the barrier│
-                           │            │        └──────────────────┘             │
-                           │            │  ZONAL (board 1) — same UCM, inst=1     │
-                           │            │        ┌──────────────────┐             │
-                           └────────────┼────────│  UCM (board 1)   │ 0x8001000E:1│
-                              pull      │        │  UcmDaemon+FSM   │             │
-                                        │        └──────────────────┘             │
-                                        └─────────────────────────────────────────┘
+ground station ── Start ──► com ──► UCM ── update/campaign = open ──► shared store
+       └── a deployment per board ──► Mender ──► theia-update: lay, switch, check, then hold
+                                                  each writes update/<board> into the store
+UCM reads them:  all held ─► go   ─► every board commits ─► done
+                 one failed, 20 minutes over, Back ─► back ─► every board takes it back
+                 one lost its power between go and commit ─► broken, that board named: a person decides
 ```
 
-**The two planes never cross in the campaign:** Mender moves *bytes* (the
-artifact), VUCM/UCM move *decisions* (the go/no-go + the two-phase commit).
-GS triggers a campaign over gRPC→com→VUCM; the artifact reaches each board's
-UCM over Mender independently.
-
-### The sequence (one campaign, start to finish)
-
-```
-GS operator ──CheckForCampaign(id,version)──► com ──TIPC──► VUCM Gate
-                                                              │
-  1. ADMISSION   VUCM checks SM(parked) ∧ NM(link) ∧ PHM(healthy) ∧ window
-                 └─ blocked → retry every 5s; admitted → ↓
-  2. INSTALLING  VUCM fans UpdateCtl.RequestUpdate to EACH roster board's UCM
-                 (TIPC CALL to ucm_daemon @ instance = board index):
-                   UCM(0) ─┐   UCM(1) ─┐   …
-                           │            │
-                 each UCM: mender-update install <artifact>   ← the Mender pull
-                           → holds the update PROVISIONAL (not yet active)
-                           → writes ucm_activation_<board>=PROVISIONAL into etcd
-  3. CONFIRMING  VUCM polls etcd every 2s (the BARRIER): counts boards whose
-     (barrier)   ucm_activation_<board> is PROVISIONAL *for THIS campaign_id*.
-                 └─ not all yet → keep polling (budget-bounded);
-                 └─ ALL boards PROVISIONAL → ↓
-  4a. OPERATOR   require_user_confirm=1 → HOLD at AWAITING_COMMIT; the operator
-      (default)  calls CommitCampaign when ready → ↓
-  4b. GARAGE     auto_confirm_in_window=1 AND in-window → VUCM auto-fires the
-                 commit itself (pre-consent) → ↓
-  5. VALIDATING  VUCM fans UpdateCtl.Confirm to EVERY board's UCM:
-                 each UCM: PROVISIONAL → ACTIVE (commit), clears its marker
-  6. DONE        all boards confirmed ACTIVE. (a failed/timed-out board →
-                 VUCM fans Cancel → every board rolls back → ROLLBACK.)
-```
-
-Why a barrier at all: an OTA that lands unevenly (board 0 active, board 1 still
-old) is a mixed-version vehicle — a safety hazard. The CONFIRMING barrier makes
-activation **atomic across boards**: nobody goes ACTIVE until *everybody* is
-staged (PROVISIONAL), then all commit together. That's the two-phase commit.
-
-### Where each piece lives
-
-| Piece | TIPC / plane | Count | Role |
-|---|---|---|---|
-| **VUCM** Gate + Campaign FSM | `0x8001005E` / `0x80010050`, master only | 1 per vehicle | Fleet-facing orchestrator: admission gate, cross-board barrier, two-phase commit. Reached by GS via `com`. |
-| **UCM** Daemon + Gate + FSM | `0x8001000E` @ instance = board index | 1 per **board** | AUTOSAR installer: takes `RequestUpdate`, pulls+stages the artifact (Mender), holds it PROVISIONAL, activates on `Confirm`. |
-| **per** (etcd) | `0x80010007`, master | 1 (shared) | The barrier's blackboard: each UCM writes `ucm_activation_<board>`; VUCM polls it. |
-| **Mender** | out-of-band (cloud) | server + per-board client | Artifact repo + delivery. Moves bytes only — the campaign logic is entirely VUCM/UCM. |
-
-> `mender-update` is the standalone install back-end
-> (`services/ucm/impl/mender_install.cc`); set `THEIA_UCM_MENDER=simulate` to
-> stub the pull when the artifact is pre-staged (the composer-rig default, since
-> there's no live Mender server wired to these containers). The CONFIRMING
-> barrier is exercised directly by seeding `ucm_activation_<board>` markers —
-> see `testing/scenarios/services/vucm/vucm_barrier.robot`.
+UCM says `go` by itself; with `require_user_confirm: 1` a person does (`UcmView.Go`). Its settings, also when a campaign may be
+started: the `params` of `system/services/ucm/package.art`, for one machine `deploy/config/<machine>/ucm.json`.
 
 ## Quick-start
 
@@ -182,12 +106,6 @@ Tear-down: `docker compose -f deploy/docker-compose.yml down`.
 - **All-amd64 (host abi).** The rigs probe as `amd64`, so a Distribution role
   must carry the `amd64`/host build. To exercise the heterogeneous
   bookworm-arm64 + focal-arm64 path you need real boards (rpi4 + jetson).
-- **The VUCM *sidecar* is gone.** The old self-hosted fleet mock (artifact repo
-  + `campaign.sh`) was deleted — GS / Mender / colony are the fleet plane now.
-  The **VUCM FC** runs on the master; **UCM runs on the master AND every zonal**
-  (each board installs its own OTA — see the flow above). The multi-board
-  CMP_CONFIRMING barrier + garage auto-confirm are proven e2e on this rig by
-  `testing/scenarios/services/vucm/vucm_barrier.robot`.
 - **Enrol by identity, not MAC.** The composer containers report
   `identity_data.device_id` (`central`/`compute`), `mac=null` — GS accepts them
   by `device_id`, matching the UUID-identity design (MAC was the old model).
@@ -197,7 +115,7 @@ Tear-down: `docker compose -f deploy/docker-compose.yml down`.
   `com`'s `for_instance(N)` reaches board N — no anycast collision in the shared
   TIPC namespace.
 - **The runtime plane must not lag the manifest.** `theia release services
-  --arch jammy` bakes the current `executor.json` (incl. vucm + per-board ucm)
+  --arch jammy` bakes the current `executor.json` (incl. ucm)
   into the S3 plane; a stale plane deploys a supervisor tree missing FCs. If a
-  board boots without vucm/ucm, re-release from HEAD then re-orchestrate.
+  master boots without ucm, re-release from HEAD then re-orchestrate.
 - **Legacy headscale compose deleted** (VPN killed).

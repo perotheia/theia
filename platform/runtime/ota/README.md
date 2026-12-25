@@ -53,6 +53,7 @@ the own name and try is a `go` too: the others kept the release by the same word
   kept the release. The campaign ends as `broken`, naming the board; nothing is undone, a person decides.
 - **Who may write the key.** Whatever reaches `per` inside the vehicle's TIPC cluster: the vehicle is one trust. From outside only
   `com` leads there, and asks for the role `gs`.
+- **Who says go.** UCM itself; with `require_user_confirm` = 1 for `ucm_daemon` in board 0's `config/ucm.json` a person.
 - **Settings.** They are the vehicle's: of the boards that get one release, the lowest number migrates them, and restores them.
 
 | `result` | |

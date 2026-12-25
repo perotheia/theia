@@ -491,7 +491,9 @@ def undisturbed(b, sup, what):
 @case
 def good_update(b):
     b.start()
-    b.package("demo-1.0", app(**{"./psp/driver.txt": "x", "./config/executor.json": "{}"}))
+    (b.root / "config/sm.json").write_text("the board's")
+    (b.root / "config/per.json").write_text("the board's")
+    b.package("demo-1.0", app(**{"./psp/driver.txt": "x", "./config/executor.json": "{}", "./manifest/m/per.json": "the package's"}))
     b.do("ArtifactInstall")
     check(b.rc == 0 and b.runs("app") == "releases/demo-1.0" and "check OK" in b.out,
           "good: checked in the install step, before anybody is asked for the commit", b)
@@ -506,6 +508,9 @@ def good_update(b):
     check((b.root / "releases/demo-1.0/psp/driver.txt").read_text() == "x" and
           json.loads((b.root / "releases/demo-1.0/config/executor.json").read_text()) == tree("com", "app"),
           "good: its other folders come along, but no config/ that nobody judged", b)
+    laid = b.root / "releases/demo-1.0/config"
+    check((laid / "sm.json").read_text() == "the board's" and (laid / "per.json").read_text() == "the package's",
+          "good: the services' settings come along from the runtime, the package's own go first", b)
     check(b.do("Cleanup") == 0 and b.runs("com") == "releases/demo-1.0", "good: com came along from the runtime", b)
     b.package("other-1.0", app("other"))
     b.do("ArtifactInstall")

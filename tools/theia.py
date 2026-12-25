@@ -2774,9 +2774,9 @@ def _release_runtime_plane(target: str, args: list[str]) -> int:
     """Build (via `theia dist <target>`) + push the RUNTIME plane to S3.
 
     The runtime-plane counterpart to `theia release-swp` (the app/SWP plane):
-      theia release <target> [--arch A] [--version V] [--s3 URL] [--bucket B]
+      theia release <target> [--attr ATTR] [--arch A] [--version V] [--s3 URL] [--bucket B]
 
-    Builds the theia-runtime + theia-services .debs from the manifest (theia dist
+    Makes the manifest anew (`theia manifest <target>`) and builds the theia-runtime + theia-services .debs from the manifest (theia dist
     associates a runtime manifest with that Deb set), then `aws s3 cp`s them to
     s3://<bucket>/<ver>-<abi>/ — the versioned runtime plane colony provisions a
     fresh board from (the `runtime_build` a Distribution role references). Omit
@@ -2799,6 +2799,12 @@ def _release_runtime_plane(target: str, args: list[str]) -> int:
     allow_dev = _ALLOW_DEV_CERTS in args
     if _refuse_dev_certs_with_s3("theia release", args, s3_url):
         return 2
+
+    # The boards' trees go out with the packages: made anew here, or a release would ship what dist/manifest happened to hold.
+    attr = _opt("--attr")
+    if (rc := cmd_manifest([target] + (["--attr", attr] if attr else []))) != 0:
+        print("theia release: no manifest, nothing to push.", file=sys.stderr)
+        return rc
 
     # Build the runtime debs into dist/debian/ via the shared dist path (passes
     # --arch through so the runtime is released for the requested arch/os).
@@ -3025,7 +3031,7 @@ def cmd_release(args: list[str]) -> int:
 
     # A bare positional is the target — but SKIP option VALUES (`--arch host` has
     # "host" as the value, not a target). Track tokens consumed by a value-opt.
-    _VALUE_OPTS = {"--arch", "--distro", "--version", "--s3", "--bucket"}
+    _VALUE_OPTS = {"--arch", "--attr", "--distro", "--version", "--s3", "--bucket"}
     _skip = set()
     for i, a in enumerate(args):
         if a in _VALUE_OPTS and i + 1 < len(args):

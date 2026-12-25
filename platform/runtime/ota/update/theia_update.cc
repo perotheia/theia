@@ -403,6 +403,11 @@ void Board::lay(const fs::path& from, const fs::path& to) {
         fs::create_directories(to / n);
         copy_into(d.path(), to / n);
     }
+    // The services' settings (sm.json, com.json, …) come along with their programs; what says which tree this is does not.
+    static const std::set<string> kTree = {"executor.json", "execution.json", "application.json", "machine.json", "machines.json", "service.json"};
+    if (fs::is_directory(base / "config"))
+        for (const auto& f : fs::directory_iterator(base / "config"))
+            if (f.is_regular_file() && f.path().extension() == ".json" && !kTree.count(f.path().filename())) put_file(f.path(), to / "config" / f.path().filename());
     for (const auto& f : fs::directory_iterator(manifest))
         if (f.path().extension() == ".json") put_file(f.path(), to / "config" / f.path().filename());
     if (fs::exists(from / "manifest" / "machines.json")) put_file(from / "manifest" / "machines.json", to / "config" / "machines.json");

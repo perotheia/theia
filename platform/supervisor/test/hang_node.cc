@@ -4,6 +4,7 @@
 //   hang   into a handler that never returns
 //   slow   into a handler of 5 s
 //   stop   to SIGSTOP: the whole process stands still
+//   calm…  nowhere: it beats
 #include "GenServer.hh"
 #include "HeartbeatPublisher.hh"
 
@@ -44,7 +45,7 @@ int main(int argc, char** argv) {
     hb.start(200);
     std::this_thread::sleep_for(std::chrono::seconds(1));
     if (std::strcmp(argv[1], "stop") == 0) ::raise(SIGSTOP);
-    else rt::post_info(node, argv[1]);
+    else if (std::strncmp(argv[1], "calm", 4) != 0) rt::post_info(node, argv[1]);
     while (g_running) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     node.stop("signal");
     return 0;

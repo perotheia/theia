@@ -13,7 +13,7 @@ VERSION="${THEIA_VERSION:-0.1.0}"
 export THEIA_RPI4_SYSROOT="${THEIA_RPI4_SYSROOT:-$ROOT/third_party/sysroot/rpi4}"
 
 # 1. Cross-build the supervisor (bazel, aarch64 toolchain).
-bazel build //platform/supervisor/main:supervisor --config=rpi4
+bazel build --stamp --workspace_status_command="$PWD/tools/workspace_status.sh" //platform/supervisor/main:supervisor --config=rpi4
 SUP="$ROOT/bazel-bin/platform/supervisor/main/supervisor"
 file "$SUP" | grep -q "ARM aarch64" || { echo "supervisor is not aarch64"; exit 1; }
 

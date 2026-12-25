@@ -94,6 +94,9 @@ def _run(argv: list[str], cwd: "Path | None" = None) -> int:
 
     `cwd` overrides the working dir — e.g. a framework bazel build runs from
     THEIA_ROOT when the consuming workspace has no MODULE.bazel of its own."""
+    if argv[:2] == ["bazel", "build"]:
+        # what is built to be laid somewhere says which commit it is (tdb info)
+        argv = [*argv[:2], "--stamp", f"--workspace_status_command={THEIA_ROOT / 'tools' / 'workspace_status.sh'}", *argv[2:]]
     print(f"$ {' '.join(argv)}", file=sys.stderr)
     env = os.environ.copy()
     ws = str(WORKSPACE)

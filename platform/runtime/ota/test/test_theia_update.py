@@ -513,7 +513,9 @@ def good_update(b):
           "good: the services' settings come along from the runtime, the package's own go first", b)
     check(b.do("Cleanup") == 0 and b.runs("com") == "releases/demo-1.0", "good: com came along from the runtime", b)
     b.package("other-1.0", app("other"))
+    check("is not started by" not in b.out, "good: nothing was taken away, nothing is said", b)
     b.do("ArtifactInstall")
+    check("WARNING: runs with demo-1.0 and is not started by other-1.0: 'app'\n" in b.out, "good: a program that the next tree leaves out is named", b)
     check(b.rc == 0 and not (b.root / "releases/other-1.0/bin/app").exists() and b.runs("com") == "releases/other-1.0",
           "good: the next package stands on the runtime, not on the leftovers of the one before", b)
     b.do("ArtifactRollback")

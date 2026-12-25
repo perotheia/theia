@@ -69,6 +69,9 @@ the own name and try is a `go` too: the others kept the release by the same word
 - **The running release**, and a package that is called `runtime-*`.
 - **Archives** (`.tar`, `.tar.gz`, `.tar.zst`) that hold anything but plain files and folders, an absolute path, a `..`, or that
   are damaged. Owner and rights in the archive are not taken, only "may be run".
+- **Not refused, but said:** a program that runs now and that the new tree does not start (`WARNING: runs with … and is not
+  started by …`). The check looks at the new tree's programs only. A plugin's belong into its own file, outside the release
+  (`/usr/lib/theia/tree.d`).
 - **A runtime that does not fit** `requires_runtime.txt` (major.minor): refused at once, so that Mender is not held up: the
   runtime comes first (the ground station does it in that order). `THEIA_SWP_RUNTIME_WAIT_S` lets a lab wait for it.
 - **A tree that cannot be read**, one that starts a program which is not in the release, one for another machine.

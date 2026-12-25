@@ -468,6 +468,19 @@ void Board::judge(const fs::path& release) {
             throw Refused("REFUSED: app.json names '" + name + "', and bin/" + exe + " is not in the release");
 }
 
+// What a release starts by itself. A tree that cannot be read: nothing.
+std::set<string> starts(const fs::path& release) {
+    std::set<string> out;
+    std::function<void(const supervisor::Node&)> look = [&](const supervisor::Node& n) {
+        for (const auto& c : n.sup.children)
+            if (c->is_supervisor()) look(*c);
+            else if (c->worker.run_on_start) out.insert(c->worker.name);
+    };
+    try { look(*supervisor::load_manifest(release / "config" / "executor.json")); }
+    catch (const std::exception&) { out.clear(); }
+    return out;
+}
+
 void Board::give_to_theia(const fs::path& release) const {
     const passwd* pw = ::geteuid() == 0 ? ::getpwnam("theia") : nullptr;
     if (!pw) return;
@@ -802,6 +815,12 @@ void Board::install() {
     fs::rename(part, to);
     ::sync();                                                        // all of it, before anything points to it
     say("laid releases/" + name);
+    // Allowed, a package may leave a program out; but the check below looks only at what the new tree names.
+    string gone_now;
+    const std::set<string> then = starts(to);
+    for (const auto& n : starts(now))
+        if (!then.count(n)) gone_now += (gone_now.empty() ? "'" : ", '") + n + "'";
+    if (!gone_now.empty()) warn("WARNING: runs with " + now.filename().string() + " and is not started by " + name + ": " + gone_now);
 
     const std::set<string> excused = resting();
     step("switching");

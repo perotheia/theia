@@ -1,6 +1,6 @@
 """x86_64-agl-linux cc_toolchain for //rules/config:agl_x86_64 (the AGL SDK).
 
-    THEIA_AGL_SDK=<sdk install dir> bazel build --config=agl //packaging/theia:machine_rpms
+    THEIA_AGL_SDK=<sdk install dir> bazel build --config=agl //packaging/theia:rpms
 """
 load("@rules_cc//cc:defs.bzl", "cc_toolchain")
 load("@agl_sdk//:path.bzl", "AGL_NATIVE", "AGL_SYSROOT")

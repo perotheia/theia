@@ -214,7 +214,7 @@ def store(b):
               "store: a board without an update says that it is there, and what it runs", b)
         b.package("demo-1.0")
         b.do("ArtifactInstall")
-        check(there() == {**b.record, "board": f"m-{b.n}"} and there()["step"] == "checked", "store: checked, under update/<machine>-<number>", b)
+        check(there() == {**b.record, "board": f"m-{b.n}", "runs": "demo-1.0"} and there()["step"] == "checked", "store: checked, under update/<machine>-<number>", b)
         b.do("ArtifactCommit")
         check(there(f"m-{b.n}")["result"] == "good", "store: good", b)
         check(there("other") == {} and "no record of 'other'" in b.out, "store: nothing of a board that never wrote", b)
@@ -340,6 +340,11 @@ def together(b):
         check(b.call("hold") == 0 and b.record["go"] is True, "together: done of the same try: the others kept it by the same go", b)
         b.do("ArtifactRollback")
         check(b.current == "releases/runtime-1.0" and b.record["result"] == "back", "together: the power goes between go and commit: back", b)
+        check(b.record["reason"] == "it held, and Mender gave up or was started anew", f"together: why: {b.record['reason']}", b)
+        lay(nr=2)
+        (b.state / "record.json").write_text(json.dumps({**b.record, "boot": "another"}))
+        b.do("ArtifactRollback")
+        check(b.record["reason"] == "the board was restarted while it held", f"together: a board that was off: {b.record['reason']}", b)
 
         lay(nr=3)
         say("go", nr=3)
@@ -384,11 +389,24 @@ def ucm(b):
             time.sleep(0.3)
         return c if c.get("state") == want else {"not": want, **c}
 
-    begun = [7]
+    begun, asks = [7], [0]
 
-    def zonal(step, result="", nr=1, reason="", release="demo-1.0", name="spring"):
-        v = json.dumps({"board": "zonal-1", "artifact": release, "campaign": name, "try": nr, "step": step, "result": result, "reason": reason, "started": begun[0]})
+    def zonal(step, result="", nr=1, reason="", release="demo-1.0", name="spring", runs="demo-0.9"):
+        asks[0] += 1
+        v = json.dumps({"board": "zonal-1", "artifact": release, "campaign": name, "try": nr, "step": step, "result": result, "reason": reason,
+                        "started": begun[0], "asked": asks[0] if step == "checked" else 0, "runs": runs, "from": "releases/demo-0.9"})
         assert subprocess.run([STORE_TRY, str(b.n), "update/zonal-1", v]).returncode == 0
+
+    def alive(want, wait=20, **held):
+        """Both boards hold and ask on, as Mender lets them, until UCM is at `want`."""
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            zonal("checked", **held)
+            b.call("hold")
+            if (c := ask("show")).get("state") == want:
+                return c
+            time.sleep(1)
+        return {"not": want, **c}
 
     def start(name="spring", release="demo-1.0"):
         return ask("start", name, f"{me}={release}=dev-a", f"zonal-1={release}=dev-b")
@@ -422,8 +440,7 @@ def ucm(b):
         d.wait()
         d = daemon()
         check(state(1)["boards"][0]["step"] == "checked", "ucm: started anew in the middle, it knows it all", b)
-        zonal("checked")
-        c = state(3)
+        c = alive(3)
         check(c.get("state") == 3 and [x["device"] for x in c["boards"]] == ["dev-a", "dev-b"], f"ucm: all held: go, by itself: {c}", b)
         check("too late" in ask("back", "spring", 1, "no")["reason"], "ucm: no way back after the go", b)
         check(b.call("hold") == 0 and b.do("ArtifactCommit") == 0, "ucm: the board commits", b)
@@ -437,7 +454,7 @@ def ucm(b):
 
         d.kill()
         d.wait()
-        d = daemon(require_user_confirm=1, open_budget_s=25)
+        d = daemon(require_user_confirm=1, open_budget_s=60)
         check(b.call("report") == 0 and ask("board", me)["release"] == "demo-1.0", "ucm: a store that lost everything is told again", b)
         zonal("done", release="demo-0.9")
         begun[0] = 9
@@ -448,7 +465,8 @@ def ucm(b):
         c = state(5)
         check(c.get("reason") == "wrong day", f"ucm: a person says back, and why: {c}", b)
         zonal("done", "good", name="x", release="demo-1.5")
-        check("runs demo-1.0 already" in start()["reason"], "ucm: a board that runs it", b)
+        zonal("done", "good", name="x", release="demo-1.0", runs="demo-1.0")
+        check("every board of it runs its release already" in start()["reason"], "ucm: nothing would change", b)
         zonal("laying", release="demo-1.1")
         check("in the middle of an update" in start(release="demo-1.1")["reason"], "ucm: a board in the middle of one", b)
         zonal("done", "back", reason="old", release="demo-1.1")
@@ -461,13 +479,42 @@ def ucm(b):
         b.do("ArtifactInstall")
         no = ask("go", "spring", nr)
         check(no["accepted"] is False and "'zonal-1' does not run it yet" in no["reason"], f"ucm: a person's go, too early: {no}", b)
-        zonal("checked", release="demo-1.1", nr=nr)
-        check(state(2).get("state") == 2, "ucm: held, a person is asked", b)
+        check(alive(2, release="demo-1.1", nr=nr).get("state") == 2, "ucm: held, a person is asked", b)
+        end = time.monotonic() + 17                                  # zonal-1 loses its power while the person looks
+        while time.monotonic() < end:
+            b.call("hold")
+            time.sleep(2)
+        c = ask("show")
+        quiet = {x["board"]: x["silent_s"] for x in c["boards"]}
+        check(c["state"] == 1 and quiet["zonal-1"] > 15 and quiet[me] == 0, f"ucm: a board that fell silent is not held, and is named: {c}", b)
+        no = ask("go", "spring", nr)
+        check(no["accepted"] is False and "'zonal-1' has not been heard of for" in no["reason"], f"ucm: no go without it: {no}", b)
+        check(alive(2, release="demo-1.1", nr=nr).get("state") == 2, "ucm: it is there again", b)
         check("the open one" in ask("go", "spring", 1)["reason"], "ucm: the go of another try", b)
-        check(ask("go", "spring", nr)["accepted"] and b.call("hold") == 0 and b.do("ArtifactCommit") == 0, "ucm: a person's go", b)
+        check(ask("go", "spring", nr)["accepted"], "ucm: a person's go", b)
+        time.sleep(3)
+        c = ask("show")
+        check(c["state"] == 2 and "asked once more" in c["reason"], f"ucm: each board shows itself once more: {c}", b)
+        check(alive(3, release="demo-1.1", nr=nr).get("state") == 3 and b.call("hold") == 0 and b.do("ArtifactCommit") == 0, "ucm: then it is said", b)
         zonal("done", "back", reason="ends again", release="demo-1.1", nr=nr)
         c = state(6)
         check("zonal-1: ends again" in c.get("reason", "") and f"kept by {me}" in c["reason"], f"ucm: one kept it, one did not: broken, named: {c}", b)
+
+        begun[0] = 11                                                # made whole: this board keeps demo-1.1, zonal-1 comes to it
+        a = start("whole", release="demo-1.1")
+        check(a["accepted"] and a["try"] == nr + 1, f"ucm: a broken vehicle: the board that changes is enough: {a}", b)
+        rows = {x["board"]: x for x in ask("show")["boards"]}
+        check(rows[me]["result"] == "good" and rows[me]["runs"] == "demo-1.1" and rows["zonal-1"]["result"] == "", f"ucm: this one is good at once: {rows}", b)
+        check(alive(2, name="whole", release="demo-1.1", nr=nr + 1).get("state") == 2 and ask("go", "whole", nr + 1)["accepted"]
+              and alive(3, name="whole", release="demo-1.1", nr=nr + 1).get("state") == 3, "ucm: and go", b)
+        zonal("done", "good", name="whole", release="demo-1.1", nr=nr + 1, runs="demo-1.1")
+        check(state(4).get("state") == 4 and b.current == "releases/demo-1.1", "ucm: whole again", b)
+        nr += 1
+        d.kill()
+        d.wait()
+        d = daemon(require_user_confirm=1, open_budget_s=25)
+        while ask("show").get("silent"):
+            time.sleep(0.2)
         a = start(release="demo-1.2")
         c = state(5, 32)
         check(a["try"] == nr + 1 and "the time is over" in c.get("reason", "") and "zonal-1" in c["reason"], f"ucm: nobody reports: over by itself: {a} {c}", b)

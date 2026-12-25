@@ -146,6 +146,7 @@ try:
     check((rc, out) == (0, "taken     radio.json 1.0"), "check of a folder: " + out)
     lay("bad", "{")
     check(tree("check", str(d / "executor.json"), str(folder))[0] == 1, "check with a bad file: 1")
+    check(tree("check", str(d / "executor.json"), str(d / "nowhere"))[0] == 1, "check of a folder that is not there: 1, not good")
 finally:
     if sup.poll() is None:
         sup.terminate()

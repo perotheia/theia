@@ -87,6 +87,9 @@ BoardStatus status_of(const std::string& board, const json& r) {
     put(o.result, text(r, "result"));
     put(o.reason, text(r, "reason"));
     put(o.campaign, text(r, "campaign"));
+    put(o.runs, text(r, "runs"));
+    const std::string from = text(r, "from");                        // "releases/NAME"
+    put(o.former, from.substr(from.rfind('/') + 1));
     o.at = static_cast<uint64_t>(number(r, "at"));
     return o;
 }
@@ -109,6 +112,18 @@ int64_t waited(UcmDaemonState& s, const json& c) {
     return std::chrono::duration_cast<std::chrono::seconds>(now - s.since).count();
 }
 
+int64_t steady_s() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+Silent silent(UcmDaemonState& s, const json& c, const Records& records) {
+    for (const auto& b : boards_of(c)) {
+        const auto it = records.find(b);
+        const bool holds = it != records.end() && heard(c, b, it->second) == Heard::Held;
+        s.pulses.look(b, holds, holds ? number(it->second, "asked") : 0, steady_s());
+    }
+    return s.pulses.silent(steady_s());
+}
+
 constexpr const char* kAway = "the vehicle's shared store does not answer";
 
 // One look at the store and what follows from it. "" = done as asked, else why not.
@@ -124,15 +139,19 @@ std::string look(UcmDaemon& self, UcmDaemonState& s, const std::string& word = "
     }
     if (!there) return kAway;
     const std::string state = open_word(c);
+    const Silent quiet = silent(s, c, records);
     if (!word.empty()) {
         if (state.empty()) return "no campaign is open";
         if (text(c, "name") != name || number(c, "try") != nr) return "'" + text(c, "name") + "' (try " + std::to_string(number(c, "try")) + ") is the open one";
         if (state == "go") return word == "go" ? "" : "too late: the go is said, boards may have kept it already";
-        if (word == "go")
+        if (word == "go") {
             for (const auto& b : boards_of(c))
                 if (const Heard h = heard(c, b, records[b]); h != Heard::Held && h != Heard::Good) return "'" + b + "' does not run it yet, or not well";
+            for (const auto& [b, seconds] : quiet) return "'" + b + "' has not been heard of for " + std::to_string(seconds) + " s: is it switched off?";
+        }
     }
-    if (!advance(c, records, waited(s, c), s.budget, word, why)) return "";
+    const bool go = s.wish.granted(ready(c, records, quiet), !s.person || word == "go", s.pulses, steady_s());
+    if (!advance(c, records, waited(s, c), s.budget, word == "back" ? word : go ? "go" : "", why, quiet)) return "";
     if (text(c, "state") == "go") c["go_at"] = std::time(nullptr);
     if (!write(c)) return kAway;                                     // nothing is lost: seen again at the next look
     self.log().info("campaign '" + text(c, "name") + "' (try " + std::to_string(number(c, "try")) + "): " + text(c, "state") +
@@ -148,14 +167,14 @@ void UcmDaemon::init(UcmDaemonState& s) {
     const auto cfg = ::theia::runtime::get_config().node(kNodeName);
     s.budget.open_s = cfg.u32("open_budget_s", 1200);
     s.budget.go_s = cfg.u32("go_budget_s", 2100);
-    s.budget.person = cfg.u32("require_user_confirm", 0) != 0;
+    s.person = cfg.u32("require_user_confirm", 0) != 0;
     s.enforce_sm = cfg.u32("enforce_sm", 0) != 0;
     s.enforce_nm = cfg.u32("enforce_nm", 0) != 0;
     s.enforce_phm = cfg.u32("enforce_phm", 0) != 0;
     s.min_net_state = cfg.u32("min_net_state", 6);
     s.window_start_min = cfg.u32("window_start_min", 0);
     s.window_end_min = cfg.u32("window_end_min", 0);
-    this->log().info(std::string("up; go is said by ") + (s.budget.person ? "a person" : "UCM itself") + ", a campaign is open for " +
+    this->log().info(std::string("up; go is said by ") + (s.person ? "a person" : "UCM itself") + ", a campaign is open for " +
                      std::to_string(s.budget.open_s) + " s at most");
     again(*this);
 }
@@ -184,6 +203,8 @@ UcmReply UcmDaemon::handle_call(const StartRequest& r, UcmDaemonState& s) {
     json c = opened(old, name, parts, records, std::time(nullptr));
     for (pb_size_t i = 0; i < r.parts_count; ++i) c["devices"][r.parts[i].board] = std::string(r.parts[i].device);
     if (!write(c)) return reply(false, kAway);
+    s.pulses = {};
+    s.wish = {};
     this->log().info("campaign '" + name + "' (try " + std::to_string(number(c, "try")) + "): open for " + std::to_string(parts.size()) + " boards");
     return reply(true, "", number(c, "try"));
 }
@@ -208,18 +229,28 @@ CampaignStatus UcmDaemon::handle_call(const CampaignRequest& /*r*/, UcmDaemonSta
     if (c.is_null()) return o;
     put(o.name, text(c, "name"));
     o.try_nr = static_cast<uint32_t>(number(c, "try"));
-    put(o.reason, text(c, "reason"));
+    put(o.reason, text(c, "state") == "open" && s.wish.open() ? "go: every board is asked once more" : text(c, "reason"));
     o.opened_at = static_cast<uint64_t>(number(c, "opened_at"));
     const std::string state = text(c, "state");
+    const Silent quiet = silent(s, c, records);
     size_t held = 0;
     for (const auto& b : boards_of(c)) {
         if (o.boards_count >= sizeof o.boards / sizeof o.boards[0]) break;
-        const bool ours = speaks_of(c, b, records[b]);
+        const bool there = was_there(c, b), ours = !there && speaks_of(c, b, records[b]);
         BoardStatus& row = o.boards[o.boards_count++];
         row = status_of(b, ours ? records[b] : json());
         put(row.release, text(c["boards"], b.c_str()));
         put(row.device, text(c.value("devices", json::object()), b.c_str()));
-        held += heard(c, b, records[b]) == Heard::Held;
+        if (there) {
+            put(row.step, "done");
+            put(row.result, "good");
+            put(row.reason, "it ran this before");
+        }
+        put(row.runs, text(records[b], "runs"));
+        const auto q = quiet.find(b);
+        if (q != quiet.end()) row.silent_s = static_cast<uint32_t>(q->second);
+        const Heard h = heard(c, b, records[b]);
+        held += (h == Heard::Held && q == quiet.end()) || h == Heard::Good;
     }
     using S = system_services_ucm_CampaignState;
     o.state = static_cast<S>(state == "open" ? (held == o.boards_count ? 2 : 1) : state == "go" ? 3 : state == "done" ? 4 : state == "back" ? 5 : 6);

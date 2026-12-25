@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
@@ -130,6 +131,11 @@ int reload(Link& link, const std::string& check) {
 }
 
 int check_image(const std::string& base, const std::string& folder, const std::string& root) {
+    const std::string there = root.empty() ? folder : root + "/" + folder;
+    if (!std::filesystem::is_directory(there)) {
+        std::fprintf(stderr, "theia-tree: there is no folder %s\n", there.c_str());
+        return 1;
+    }
     try {
         const auto tree = supervisor::load_manifest(base);
         const auto files = supervisor::read_fragments({folder, {0, ::geteuid()}, root, false}, *tree);
@@ -139,6 +145,7 @@ int check_image(const std::string& base, const std::string& folder, const std::s
                         f.taken() ? "" : ": ", f.why.c_str());
             bad += !f.taken();
         }
+        if (files.empty()) std::fprintf(stderr, "theia-tree: no *.json in %s\n", there.c_str());
         return bad ? 1 : 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "theia-tree: %s\n", e.what());

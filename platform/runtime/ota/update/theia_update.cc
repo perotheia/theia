@@ -177,7 +177,7 @@ public:
     void back();
     void cleanup();
     void first(const string& name);
-    bool report();
+    bool report(int64_t asked = 0);
     int  hold();
     bool print_record(string of) const;
     bool print_board();
@@ -203,11 +203,21 @@ private:
     }
     void step(const char* s) {
         rec_["step"] = s;
+        rec_["boot"] = boot();
         save();
         // For the tests only, and never with the board's own record: the power is cut here.
         if (env("THEIA_UPDATE_CUT_AT", "") == s && state_ != "/var/lib/theia/update") ::raise(SIGKILL);
     }
     string field(const char* k) const { return rec_.is_object() ? rec_.value(k, string()) : string(); }
+    static string boot() { return stripped(read_file("/proc/sys/kernel/random/boot_id")); }
+    // Why an update that nobody judged goes back.
+    string stopped() const {
+        const string at = field("step");
+        const bool again = !field("boot").empty() && field("boot") != boot();
+        if (at == "checked" && !field("campaign").empty())
+            return again ? "the board was restarted while it held" : "it held, and Mender gave up or was started anew";
+        return again ? "the board was restarted at '" + at + "'" : "stopped at '" + at + "'";
+    }
     void finish(const char* result, const string& reason) {
         rec_["result"] = result;
         rec_["reason"] = reason;
@@ -678,12 +688,14 @@ void Board::migrate(const char* verb, const fs::path& release) {
 
 // The update never waits for this and never fails by it: a board that works does not go back because nobody could be
 // told. The file `reported` holds what the store has; anything else is sent at the next call.
-bool Board::report() {
+bool Board::report(int64_t asked) {
     try {
         load();
         // A board that never had an update says that it is there: UCM opens a campaign only for names that have reported.
         json r = rec_.is_null() ? json{{"artifact", fs::path(link_of(current_)).filename().string()}, {"step", "done"}, {"result", ""}, {"reason", ""}, {"started", 0}} : rec_;
         if (field("board").empty()) r["board"] = board();
+        r["runs"] = fs::path(link_of(current_)).filename().string();
+        if (asked) r["asked"] = asked;
         if (r["board"] == "") { warn("the record is not in the shared store: this board's tree does not say its machine"); return false; }
         if (const string why = r.value("reason", string()); why.size() > 1000) r["reason"] = why.substr(0, 1000);
         const string text = r.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -753,7 +765,7 @@ int Board::hold() {
         return 1;
     }
     const string state = c.value("state", string());
-    if (state == "open") return 21;
+    if (state == "open") { report(std::time(nullptr)); return 21; }  // UCM sees by it that this board is still there
     if (state == "go" || state == "done") {                          // done: the others kept it already, by the same go
         rec_["go"] = true;
         save();
@@ -868,7 +880,7 @@ void Board::back() {
 }
 
 void Board::take_back() {
-    const string name = field("artifact"), at = field("step"), from = field("from"), why = field("reason");
+    const string name = field("artifact"), at = field("step"), from = field("from"), why = field("reason"), ended = why.empty() ? stopped() : why;
     if (name.empty()) { say("nothing to take back: no update was begun"); return; }
     if (at == "done" && (field("result") == "refused" || field("result") == "back")) { say("nothing to take back: " + name + " is off this board"); return; }
     std::error_code e;                                               // a power cut may have left them; never a release in use
@@ -907,7 +919,7 @@ void Board::take_back() {
         finish("back failed", string(e.what()) + (why.empty() ? "" : "; before that: " + why));
         throw Failure(string("ROLLBACK FAILED: ") + from + " is laid again and is not well: " + e.what());
     }
-    finish("back", why.empty() ? "stopped at '" + at + "'" : why);
+    finish("back", ended);
     say("the board runs " + from + " again");
 }
 

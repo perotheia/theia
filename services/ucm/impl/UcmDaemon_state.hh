@@ -15,6 +15,9 @@ struct UcmDaemonState {
     uint32_t min_net_state{6}, window_start_min{0}, window_end_min{0};
     std::string standing;                                      // "TRY STATE" of the campaign that is timed, and since when
     std::chrono::steady_clock::time_point since;
+    bool     person{false};                                    // a person says go, not UCM
+    Wish     wish;
+    Pulses   pulses;                                           // which holding board still asks
     bool     quiet{false};                                     // the store's silence was already logged
 };
 

@@ -49,7 +49,12 @@ the own name and try is a `go` too: the others kept the release by the same word
 - **Which boards there are** the boards say themselves: `theia-update report` writes a first record before any update, and a
   campaign with a name nobody has written is refused. One update, one name: `theia-update board` says it, the same until the
   end though the new release may call the machine otherwise.
-- **The one window left.** Power that goes between a board's `go` and its commit: Mender takes that board back, the others have
+- **A board that holds is there.** Each time Mender asks it, every 5 s, it writes `asked` anew; UCM sees by the change, on its
+  own clock, that it lives. Silent for 15 s: no `go`, not by UCM and not by a person, who is told the board's name. Once the go is wanted, each board must show itself once more before it is said.
+- **Made whole.** A board says in its record what `runs`. One that runs its release when the update is opened is `good` at once and
+  gets no package; one board that changes is enough. So after `broken` the same release, or the former one, for all boards is an
+  update like any other. The former one does not take back settings that the kept release had migrated.
+- **The one window left.** Power that goes between a board's `go` and its commit, or in the few seconds before the `go`: Mender takes that board back, the others have
   kept the release. The campaign ends as `broken`, naming the board; nothing is undone, a person decides.
 - **Who may write the key.** Whatever reaches `per` inside the vehicle's TIPC cluster: the vehicle is one trust. From outside only
   `com` leads there, and asks for the role `gs`.

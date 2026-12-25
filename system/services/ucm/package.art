@@ -5,6 +5,9 @@
 // ONE record, key update/campaign: name, try, state, the release of each board. The boards whose packages say
 // "together" read it: none is laid without an open campaign, none is kept without its `go`.
 //
+//   A board that runs its release already is good from the beginning: so a broken vehicle is made whole again.
+//   A holding board shows every 5 s that it is there; one that is silent for 15 s holds up the `go`.
+//
 //   open  ── every board runs its release and checked it ─────────────► go ── every board kept it ──► done
 //    └── one refused or went back, the time is over, a person said so ► back    └── one did not ────► broken
 //
@@ -19,7 +22,7 @@ package system.services.ucm
 enum CampaignState {
     CMP_NONE   = 0   // there never was one
     CMP_OPEN   = 1   // packages are on their way, laid and checked
-    CMP_HELD   = 2   // all boards run it and wait; a person must say go (require_user_confirm)
+    CMP_HELD   = 2   // all boards run it, are there and wait; a person must say go (require_user_confirm)
     CMP_GO     = 3   // the boards commit
     CMP_DONE   = 4   // all of them kept it
     CMP_BACK   = 5   // all of them go back, or went
@@ -55,6 +58,9 @@ message BoardStatus {
     string reason   [max_size:256]
     string campaign [max_size:64]
     uint64 at                            // the board's clock, seconds
+    string runs     [max_size:72]        // the release that is current on it, by its own word
+    string former   [max_size:72]        // the one before the update that it speaks of
+    uint32 silent_s                      // it holds (checked) and has not asked for so long; 0 = it is there
 }
 message CampaignRequest { }
 message CampaignStatus {

@@ -23,6 +23,8 @@ system_services_ucm.BoardStatus.step   max_size:16
 system_services_ucm.BoardStatus.result   max_size:16
 system_services_ucm.BoardStatus.reason   max_size:256
 system_services_ucm.BoardStatus.campaign   max_size:64
+system_services_ucm.BoardStatus.runs   max_size:72
+system_services_ucm.BoardStatus.former   max_size:72
 system_services_ucm.CampaignStatus.name   max_size:64
 system_services_ucm.CampaignStatus.reason   max_size:256
 system_services_ucm.CampaignStatus.boards   max_count:8

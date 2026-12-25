@@ -9,7 +9,7 @@ namespace services_com {
 
 struct UcmPartRow  { std::string board, release, device; };
 struct UcmAnswer   { bool accepted{false}; std::string reason; uint32_t try_nr{0}; };
-struct UcmBoardRow { std::string board, device, release, step, result, reason, campaign; uint64_t at{0}; };
+struct UcmBoardRow { std::string board, device, release, step, result, reason, campaign; uint64_t at{0}; std::string runs, former; uint32_t silent_s{0}; };
 struct UcmCampaignRow {
     bool valid{false};
     std::string name, reason;

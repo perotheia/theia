@@ -656,6 +656,9 @@ message UcmBoard {
     string reason   = 6;
     string campaign = 7;
     uint64 at       = 8;        // the board's clock, seconds
+    string runs     = 9;        // the release that is current on it
+    string former   = 10;       // the one before the update that it speaks of
+    uint32 silent_s = 11;       // it holds and has not been heard of for so long; 0 = it is there
 }
 message UcmCampaignCall { }
 message UcmCampaign {

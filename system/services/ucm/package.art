@@ -16,10 +16,6 @@
 
 package system.services.ucm
 
-import system.services.sm.*
-import system.services.nm.*
-import system.services.phm.*
-
 enum CampaignState {
     CMP_NONE   = 0   // there never was one
     CMP_OPEN   = 1   // packages are on their way, laid and checked
@@ -81,20 +77,12 @@ interface clientServer UcmCtlIf {
     operation GetBoard(in r: BoardRequest)       returns BoardStatus
 }
 
-// Whether the vehicle may be updated now.
-interface senderReceiver SmStateStream   { data SmStateMsg sm_state }
-interface senderReceiver NmStatusStream  { data NmStatusMsg status }
-interface senderReceiver PhmHealthStream { data PhmHealthStatus health }
-
 node atomic UcmDaemon {
     tipc type=0x8001000E instance=0
     requires_timers
     tag = "UCMD"
     ports {
-        server   ctl      provides UcmCtlIf
-        receiver from_sm  requires SmStateStream
-        receiver from_nm  requires NmStatusStream
-        receiver from_phm requires PhmHealthStream
+        server ctl provides UcmCtlIf
     }
     // Read at the start; a vehicle's own values: deploy/config/<machine>/ucm.json.
     params {
@@ -104,6 +92,7 @@ node atomic UcmDaemon {
         go_budget_s : uint32 = 2100
         // 1: a person says go. 0: UCM does, as soon as every board is held.
         require_user_confirm : uint32 = 0
+        // Asked at the start of a campaign, not listened to: they announce changes only, and UCM may have begun after the last.
         // 1: a campaign is started only with the state machine RUNNING; the network at min_net_state (NetState) or
         // better; no health fault. And inside the window: minutes of the day, UTC; start > end spans midnight; 0/0 = always.
         enforce_sm : uint32 = 0

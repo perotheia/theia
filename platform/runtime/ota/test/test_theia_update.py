@@ -477,7 +477,7 @@ def ucm(b):
         d = daemon(enforce_sm=1)
         while (a := start(release="demo-1.2")).get("silent"):
             time.sleep(0.2)
-        check(a["accepted"] is False and "state does not allow it" in a["reason"], f"ucm: the state machine was never heard: not now: {a}", b)
+        check(a["accepted"] is False and "(SM) does not answer" in a["reason"], f"ucm: no state machine to ask: not now: {a}", b)
     finally:
         for p in started:
             p.kill()

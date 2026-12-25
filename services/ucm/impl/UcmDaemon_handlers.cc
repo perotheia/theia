@@ -1,6 +1,8 @@
 // UcmDaemon: reads the boards' records, keeps update/campaign. The rules are in campaign.h.
 #include "lib/UcmDaemon.hh"
 
+#include "impl/vehicle_link.h"
+
 #include "MachineInstance.hh"
 #include "ParamsConfig.hh"
 #include "TimerService.hh"
@@ -60,9 +62,19 @@ bool in_window(uint32_t start, uint32_t end) {
     return start <= end ? now >= start && now < end : now >= start || now < end;
 }
 std::string not_now(const UcmDaemonState& s) {
-    if (s.enforce_sm && s.sm != system_services_sm_SmState_SmState_RUNNING) return "the vehicle's state does not allow it (SM " + std::to_string(static_cast<int>(s.sm)) + ")";
-    if (s.enforce_nm && (s.net == UINT32_MAX || s.net < s.min_net_state)) return "the network does not allow it (NM " + std::to_string(static_cast<int>(s.net)) + ")";
-    if (s.enforce_phm && s.health >= 2) return "the vehicle has a health fault (PHM " + std::to_string(s.health) + ")";
+    uint32_t v = 0;
+    if (s.enforce_sm) {
+        if (!sm_state(v)) return "the state machine (SM) does not answer";
+        if (v != system_services_sm_SmState_SmState_RUNNING) return "the vehicle's state does not allow it (SM " + std::to_string(v) + ")";
+    }
+    if (s.enforce_nm) {
+        if (!net_state(v)) return "the network management (NM) does not answer";
+        if (v < s.min_net_state) return "the network does not allow it (NM " + std::to_string(v) + ")";
+    }
+    if (s.enforce_phm) {
+        if (!worst_health(v)) return "the health management (PHM) does not answer";
+        if (v >= system_services_phm_HealthLevel_HealthLevel_DEGRADED) return "the vehicle has a health fault (PHM " + std::to_string(v) + ")";
+    }
     if (!in_window(s.window_start_min, s.window_end_min)) return "outside its time window";
     return "";
 }
@@ -143,9 +155,6 @@ void UcmDaemon::init(UcmDaemonState& s) {
     s.min_net_state = cfg.u32("min_net_state", 6);
     s.window_start_min = cfg.u32("window_start_min", 0);
     s.window_end_min = cfg.u32("window_end_min", 0);
-    pg_join<SmStateMsg>();
-    pg_join<NmStatusMsg>();
-    pg_join<PhmHealthStatus>();
     this->log().info(std::string("up; go is said by ") + (s.budget.person ? "a person" : "UCM itself") + ", a campaign is open for " +
                      std::to_string(s.budget.open_s) + " s at most");
     again(*this);
@@ -228,9 +237,5 @@ BoardStatus UcmDaemon::handle_call(const BoardRequest& r, UcmDaemonState& /*s*/)
     if (!get("update/" + b, rec)) { BoardStatus o = system_services_ucm_BoardStatus_init_zero; put(o.reason, kAway); return o; }
     return status_of(b, rec);
 }
-
-void UcmDaemon::handle_cast(const SmStateMsg& m, UcmDaemonState& s) { s.sm = static_cast<uint32_t>(m.state); }
-void UcmDaemon::handle_cast(const NmStatusMsg& m, UcmDaemonState& s) { s.net = static_cast<uint32_t>(m.state); }
-void UcmDaemon::handle_cast(const PhmHealthStatus& m, UcmDaemonState& s) { s.health = static_cast<uint32_t>(m.level); }
 
 }  // namespace ara::ucm

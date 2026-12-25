@@ -810,6 +810,8 @@ def small_things(b):
           "first: a new runtime, and no name of the old one that lay in the same folder", b)
     check(b.call("first", "demo-1.0") == 1 and b.call("first", "../x") == 1 and b.current == "releases/runtime-1.1", "first: only runtimes", b)
     check(b.call("theia-app", "ArtifactInstall", "x") == 2 and b.call() == 2, "wrong use: 2", b)
+    no = subprocess.run(["sh", MODULES / "theia-swp", "ArtifactInstall", "x"], env=b.env, capture_output=True, text=True)
+    check(no.returncode == 1 and "comes with the package theia-runtime" in no.stderr, f"a module without theia-update names the package: {no.stderr}")
     os.link(UPDATE, b.root / "bin/theia-update") if os.stat(UPDATE).st_dev == os.stat(b.root).st_dev else \
         shutil.copy(UPDATE, b.root / "bin/theia-update")
     for m in ("theia-swp", "theia-release"):

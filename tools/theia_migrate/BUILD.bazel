@@ -1,8 +1,7 @@
 # theia-migrate — on-device config migration for the SWP overlay path (C++, no
 # probe/python). Ships in theia-runtime → /opt/theia/bin/theia-migrate; the
 # program of the updates, theia-update, calls it.
-# Reuses the runtime's RemoteRef/TipcMux + the per nanopb proto, exactly as
-# UcmGate's EvInstalled migration does.
+# Reuses the runtime's RemoteRef/TipcMux + the per nanopb proto.
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 
 package(default_visibility = ["//visibility:public"])

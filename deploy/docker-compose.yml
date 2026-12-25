@@ -55,7 +55,7 @@ services:
     restart: unless-stopped
 
   # central — a bare rig colony provisions over SSH (:2201). The coordinator
-  # board: runs the cluster singletons (supervisor, com, per, vucm, …) once
+  # board: runs the cluster singletons (supervisor, com, per, ucm, …) once
   # provisioned. Empty until colony pushes a release.
   central:
     image: theia-rig:latest

@@ -94,8 +94,7 @@ FC_SPECS = [
     FcSpec("per", "system/services/per/package.art", "ara::per", "services/per",
            hand_owned_impl_build=True),   # per_etcd + migration_registry targets
     FcSpec("ucm", "system/services/ucm/package.art", "ara::ucm", "services/ucm",
-           hand_owned_impl_build=True),   # release_dir.hpp (UcmGate's release-
-           # directory A/B replacement model)
+           hand_owned_impl_build=True),   # campaign.h hdr + the update store
     FcSpec("log", "system/services/log/package.art", "ara::log", "services/log",
            hand_owned_impl_build=True),   # shared trace_hub cc_library
     FcSpec("tsync", "system/services/tsync/package.art", "ara::tsync",

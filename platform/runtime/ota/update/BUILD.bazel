@@ -15,6 +15,7 @@ cc_library(
     hdrs = ["store.h"],
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     includes = ["."],
+    visibility = ["//services/ucm:__subpackages__"],
     deps = [
         "//platform/proto:platform_protos",
         "//platform/runtime:runtime",

@@ -7,22 +7,23 @@
 # override per field with an .art `[max_size:N]` / `[max_count:N]` option
 # (also: fixed_count, fixed_length, int_size, type:FT_*).
 
-system_services_ucm.PackageManifest.name   max_size:64
-system_services_ucm.PackageManifest.version   max_size:32
-system_services_ucm.PackageManifest.artifact_path   max_size:256
-system_services_ucm.PackageManifest.signature   max_size:512
-system_services_ucm.PackageManifest.requires   max_size:64 max_count:16
-system_services_ucm.PackageManifest.fcs   max_size:32 max_count:32
-system_services_ucm.UcmRequest.package_id   max_size:64
-system_services_ucm.UcmRequest.version   max_size:32
-system_services_ucm.ConfirmRequest.campaign_id   max_size:64
-system_services_ucm.CancelRequest.campaign_id   max_size:64
-system_services_ucm.UcmProgress.version   max_size:32
-system_services_ucm.UcmProgress.detail   max_size:128
-system_services_ucm.UcmActivation.version   max_size:32
-system_services_ucm.UcmActivation.campaign_id   max_size:64
-system_services_ucm.UcmSwState.machine   max_size:32
-system_services_ucm.UcmSwState.current_version   max_size:32
-system_services_ucm.UcmSwState.target_version   max_size:32
-system_services_ucm.UcmSwState.campaign_id   max_size:64
-system_services_ucm.UcmConfig.releases_root   max_size:128
+system_services_ucm.CampaignPart.board   max_size:48
+system_services_ucm.CampaignPart.release   max_size:72
+system_services_ucm.CampaignPart.device   max_size:64
+system_services_ucm.StartRequest.name   max_size:64
+system_services_ucm.StartRequest.parts   max_count:8
+system_services_ucm.GoRequest.name   max_size:64
+system_services_ucm.BackRequest.name   max_size:64
+system_services_ucm.BackRequest.reason   max_size:200
+system_services_ucm.UcmReply.reason   max_size:256
+system_services_ucm.BoardStatus.board   max_size:48
+system_services_ucm.BoardStatus.device   max_size:64
+system_services_ucm.BoardStatus.release   max_size:72
+system_services_ucm.BoardStatus.step   max_size:16
+system_services_ucm.BoardStatus.result   max_size:16
+system_services_ucm.BoardStatus.reason   max_size:256
+system_services_ucm.BoardStatus.campaign   max_size:64
+system_services_ucm.CampaignStatus.name   max_size:64
+system_services_ucm.CampaignStatus.reason   max_size:256
+system_services_ucm.CampaignStatus.boards   max_count:8
+system_services_ucm.BoardRequest.board   max_size:48

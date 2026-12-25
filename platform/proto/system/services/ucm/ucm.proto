@@ -4,137 +4,71 @@
 syntax = "proto3";
 package system_services_ucm;
 
-enum UpdateKind {
-    UpdateKind_UK_SOFTWARE = 0;
-    UpdateKind_UK_CONFIG = 1;
+enum CampaignState {
+    CampaignState_CMP_NONE = 0;
+    CampaignState_CMP_OPEN = 1;
+    CampaignState_CMP_HELD = 2;
+    CampaignState_CMP_GO = 3;
+    CampaignState_CMP_DONE = 4;
+    CampaignState_CMP_BACK = 5;
+    CampaignState_CMP_BROKEN = 6;
 }
 
-enum UpdateScope {
-    UpdateScope_US_FULL = 0;
-    UpdateScope_US_PARTIAL = 1;
+message CampaignPart {
+    string board = 1;
+    string release = 2;
+    string device = 3;
 }
 
-enum UcmState {
-    UcmState_IDLE = 0;
-    UcmState_DOWNLOADED = 1;
-    UcmState_VALIDATED = 2;
-    UcmState_STAGED = 3;
-    UcmState_INSTALLING = 4;
-    UcmState_RESTARTING = 5;
-    UcmState_VERIFYING = 6;
-    UcmState_ACTIVE = 7;
-    UcmState_ROLLBACK = 8;
-    UcmState_PROVISIONAL = 9;
-}
-
-enum ActivationState {
-    ActivationState_ACT_NONE = 0;
-    ActivationState_ACT_PROVISIONAL = 1;
-    ActivationState_ACT_CONFIRMED = 2;
-}
-
-message PackageManifest {
+message StartRequest {
     string name = 1;
-    string version = 2;
-    UpdateKind kind = 3;
-    UpdateScope scope = 4;
-    string artifact_path = 5;
-    string signature = 6;
-    repeated string requires = 7;
-    repeated string fcs = 8;
-    bool has_migrations = 9;
+    repeated CampaignPart parts = 2;
 }
 
-message UcmRequest {
-    string package_id = 1;
-    string version = 2;
+message GoRequest {
+    string name = 1;
+    uint32 try_nr = 2;
+}
+
+message BackRequest {
+    string name = 1;
+    uint32 try_nr = 2;
+    string reason = 3;
 }
 
 message UcmReply {
-    uint32 status = 1;
+    uint32 accepted = 1;
+    string reason = 2;
+    uint32 try_nr = 3;
 }
 
-message ConfirmRequest {
-    string campaign_id = 1;
+message BoardStatus {
+    string board = 1;
+    string device = 2;
+    string release = 3;
+    string step = 4;
+    string result = 5;
+    string reason = 6;
+    string campaign = 7;
+    uint64 at = 8;
 }
 
-message CancelRequest {
-    string campaign_id = 1;
-}
-
-message EvStartUpdate {
+message CampaignRequest {
     // empty body
 }
 
-message EvDownloaded {
-    // empty body
+message CampaignStatus {
+    uint32 valid = 1;
+    string name = 2;
+    uint32 try_nr = 3;
+    CampaignState state = 4;
+    string reason = 5;
+    uint64 opened_at = 6;
+    uint64 ends_at = 7;
+    repeated BoardStatus boards = 8;
 }
 
-message EvValidated {
-    // empty body
-}
-
-message EvStaged {
-    // empty body
-}
-
-message EvInstalled {
-    // empty body
-}
-
-message EvRestarted {
-    // empty body
-}
-
-message EvVerified {
-    // empty body
-}
-
-message EvProvisional {
-    // empty body
-}
-
-message EvConfirmed {
-    // empty body
-}
-
-message EvFailed {
-    // empty body
-}
-
-message EvRolledBack {
-    // empty body
-}
-
-message UcmProgress {
-    UcmState state = 1;
-    string version = 2;
-    UpdateKind kind = 3;
-    UpdateScope scope = 4;
-    string detail = 5;
-    uint64 ts_ns = 6;
-}
-
-message UcmActivation {
-    ActivationState state = 1;
-    string version = 2;
-    string campaign_id = 3;
-    uint64 deadline_ns = 4;
-    UpdateScope scope = 5;
-}
-
-message UcmSwState {
-    string machine = 1;
-    string current_version = 2;
-    string target_version = 3;
-    string campaign_id = 4;
-    UcmState state = 5;
-    uint64 updated_ns = 6;
-}
-
-message UcmConfig {
-    string releases_root = 1;
-    uint32 verify_budget_ms = 2;
-    uint32 retain_releases = 3;
+message BoardRequest {
+    string board = 1;
 }
 

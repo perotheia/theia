@@ -39,7 +39,16 @@ an update subscribes to the key (`WatchConfig`).
 board) in which this board stands with this release; else, and also when the store does not answer, it is refused. After the
 check the board holds: the package's own script before the commit calls `theia-update hold`, which answers 21 ("ask me
 again", every 5 s) until UCM's word is there: `go`, or `back` with the reason. No word: Mender goes back after 30 minutes,
-after a power cut at once. The commit itself also refuses without the `go`. The word of another try does not count.
+after a power cut at once. The commit itself also refuses without the `go`. The word of another try does not count. `done` of
+the own name and try is a `go` too: the others kept the release by the same word.
+
+- **UCM's part.** `go` stands until every board has written `good` or `back` itself; only then `done`, or `broken` with the
+  board's name. A campaign that gets no `go` within 20 minutes of its opening goes `back`: also when a board never reports.
+- **The one window left.** Power that goes between a board's `go` and its commit: Mender takes that board back, the others have
+  kept the release. The campaign ends as `broken`, naming the board; nothing is undone, a person decides.
+- **Who may write the key.** Whatever reaches `per` inside the vehicle's TIPC cluster: the vehicle is one trust. From outside only
+  `com` leads there, and asks for the role `gs`.
+- **Settings.** They are the vehicle's: of the boards that get one release, the lowest number migrates them, and restores them.
 
 | `result` | |
 |---|---|
@@ -57,6 +66,7 @@ after a power cut at once. The commit itself also refuses without the `go`. The 
 - **A runtime that does not fit** `requires_runtime.txt` (major.minor): refused at once, so that Mender is not held up: the
   runtime comes first (the ground station does it in that order). `THEIA_SWP_RUNTIME_WAIT_S` lets a lab wait for it.
 - **A tree that cannot be read**, one that starts a program which is not in the release, one for another machine.
+  So also a package whose tree was made for a runtime before 0.3.4 and starts `vucm`, which is gone: make it again.
 
 ## The check
 
@@ -133,12 +143,12 @@ Live, with real supervisors in temporary folders (needs AF_TIPC, no root); `ci/r
 ```sh
 bazel build //platform/supervisor/main:supervisor //platform/runtime/ota/update:theia-update
 python3 platform/runtime/ota/test/test_theia_update.py bazel-bin/platform/supervisor/main/supervisor \
-    bazel-bin/platform/runtime/ota/update/theia-update      # PER=…/services/per/main/per before it: with the shared store
+    bazel-bin/platform/runtime/ota/update/theia-update      # before it PER=…/services/per/main/per: with the shared store;
+                                                                # UCM=…/services/ucm/main/ucm UCM_TRY=…/services/com/impl/ucm-try: with UCM
 ```
 
 By hand on a rig: `mender-update install X.mender`, then `mender-update commit` or `mender-update rollback`.
 
 ## Not here yet
 
-UCM still has an update of its own (`services/ucm`), which moves the same links when a campaign asks it to
-(`RequestUpdate`). It goes when UCM only coordinates the boards; until then no board gets both at once.
+The plugins of an image after an update of its whole release: a release takes them out of the tree.

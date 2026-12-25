@@ -12,7 +12,6 @@ python -m pytest testing/deploy/ -q
 | file | covers |
 |---|---|
 | `test_ansible.py` | provision/orchestrate `--syntax-check`, `ansible-lint --profile production`, task-include completeness, inventory. Needs `ansible-core` + `ansible-lint` (auto-skips if absent). |
-| `test_fleet.py` | `fleet.py` Mender Management-API client — oss(v4)/hosted(v2) path layout, bearer auth, multipart upload framing, deployment creation, CLI. urllib mocked. |
 
 Deps beyond the base venv: `ansible-core`, `ansible-lint` (for `test_ansible.py`).
 The fleet tests use only the stdlib.

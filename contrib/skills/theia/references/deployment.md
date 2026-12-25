@@ -58,7 +58,7 @@ theia-framework  (artheia + rf wheels + bazel rules + setup.sh; Architecture: al
   `@pero_theia//platform/runtime:runtime` resolves.
   `Depends: theia-runtime, theia-framework, theia-system-dev, libnanopb-dev, build-essential`.
 - **theia-services** — the 16 service binaries,
-  `/opt/theia/bin/{com,per,sm,ucm,vucm,log,shwa,nm,osi,phm,rds,tsync,crypto,diag,fw,idsm}`
+  `/opt/theia/bin/{com,per,sm,ucm,log,shwa,nm,osi,phm,rds,tsync,crypto,diag,fw,idsm}`
   (per's etcd client is linked statically; no `.so` is shipped).
   `Depends: theia-runtime, libgrpc++1, libprotobuf23` on an Ubuntu 22.04 x86
   build; the names follow the build distro, and an arm64 build depends on

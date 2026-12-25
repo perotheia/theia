@@ -378,9 +378,8 @@ have no process:
 | `rds` | Raw Data Stream — the iceoryx broker (RouDi) and a status node | ✅ |
 | `sm` | State Management — a `GenStateM` FSM | ✅ |
 | `tsync` | Time Synchronization — picks a registered time source, disciplines the clock | ✅ |
-| `ucm` | Update & Config Mgmt — the on-device update agent | ✅ |
+| `ucm` | Update & Config Mgmt — an update of several boards: all keep it or none (a board's own update: Mender and `theia-update`) | ✅ |
 | `shwa` | Safe Hardware Accelerator — hardware telemetry and power mode | ✅ |
-| `vucm` | Vehicle Update & Config Mgmt — drives `ucm` one campaign at a time | ✅ |
 | `exec` | Execution Mgmt — **realized BY the supervisor**, not a separate process | ⛔ (`services/nop/exec`) |
 | `core` | `ara::core` — a note only, no process | ⛔ (`services/nop/core`) |
 

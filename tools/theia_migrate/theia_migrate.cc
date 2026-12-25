@@ -1,12 +1,11 @@
 // theia-migrate — on-device config migration for the SWP OVERLAY path.
 //
-// theia-update lays a package WITHOUT the UCM lifecycle, so UcmGate's C++
-// migration (EvInstalled) never fires for it. This tiny tool does exactly what UcmGate does — Snapshot + MigrateBulk over TIPC
+// theia-update calls it before the switch and on the way back: Snapshot + MigrateBulk over TIPC
 // to per (PerManager, 0x80010016) — in C++, so NO python/probe/artheia is
 // needed on the rig (the probe is a dev tool; it ships to no board).
 //
 // Reads releases/<ver>/migration/migration.json (the SWP artifact part packed
-// by `theia release-swp --migrate`) — the same file+format UcmGate reads:
+// by `theia release-swp --migrate`):
 //   {"artifact": "...", "steps": [{config_type, from_digest, to_digest,
 //                                  plugin, transform}, ...]}
 // The plugin .so is dlopen'd BY PER (MigrateBulk's plugin_so arg = the abs
@@ -47,7 +46,7 @@ struct Step {
     std::string config_type, from_digest, to_digest, plugin;
 };
 
-// Singleton link to per's PerManager (mirrors UcmGate's PerManLink).
+// Singleton link to per's PerManager.
 struct PerManLink {
     struct Tag { static constexpr const char* kNodeName = "per_manager"; };
     using Ref = ::theia::runtime::RemoteRef<Tag, 0x80010016u, 0u>;

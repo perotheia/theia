@@ -42,8 +42,7 @@
 #include "impl/per_link.hpp"      // per (persistency) proxy — ListSchemas/Snapshot
 #include "impl/nm_link.hpp"       // nm (network mgmt) proxy — GetStatus/WifiScan
 #include "impl/diag_link.hpp"     // diag (DoIP/UDS) proxy — SendUds
-#include "impl/ucm_link.hpp"      // ucm (ara::ucm) proxy — RequestUpdate + progress
-#include "impl/vucm_link.hpp"     // vucm (L4-B vehicle campaign) proxy — CheckForCampaign
+#include "impl/ucm_link.hpp"      // ucm — updates of several boards
 #include "impl/shwa_link.hpp"     // SHWA AccelTelemetry egress receiver (GPU/host)
 #include "impl/machine_manifest.hpp"  // cluster index→name map (per-machine label)
 #include "impl/com_tls.hpp"       // shared TLS-or-insecure ServerCredentials
@@ -1064,123 +1063,65 @@ public:
     }
 };
 
-// ---- gRPC service: UcmView — services/ucm (ara::ucm) over com gRPC ---------
-// The ara::com edge an OTA client (GS / VUCM) uses to drive + observe the UCM
-// agent. RequestUpdate forwards a package manifest to UcmDaemon (→ kicks the FSM:
-// verify → SM-session → stop → install → activate → restart → PHM-verify →
-// ACTIVE/ROLLBACK). GetProgress reads the latest UcmProgress the link folded off
-// the PG group (the ECU-lifecycle plane GS shows beside the Mender plane).
+// ---- gRPC service: UcmView — the updates of several boards (services/ucm) --
 class UcmViewImpl final : public services::com::UcmView::Service {
+    using Status = grpc::Status;
+    static Status away() { return Status(grpc::StatusCode::UNAVAILABLE, "ucm does not answer (is it on this board?)"); }
+    static Status said(bool there, const services_com::UcmAnswer& a, services::com::UcmAnswer* out) {
+        if (!there) return away();
+        out->set_accepted(a.accepted);
+        out->set_reason(a.reason);
+        out->set_try_nr(a.try_nr);
+        return Status::OK;
+    }
+    static void fill(const services_com::UcmBoardRow& r, services::com::UcmBoard* out) {
+        out->set_board(r.board);
+        out->set_device(r.device);
+        out->set_release(r.release);
+        out->set_step(r.step);
+        out->set_result(r.result);
+        out->set_reason(r.reason);
+        out->set_campaign(r.campaign);
+        out->set_at(r.at);
+    }
+
 public:
-    grpc::Status RequestUpdate(
-            grpc::ServerContext*,
-            const services::com::UcmRequestUpdateCall* req,
-            services::com::UcmRequestUpdateReply* out) override {
-        if (!req) return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "no request");
-        services_com::UcmUpdateReq r;
-        r.name          = req->name();
-        r.version       = req->version();
-        r.kind          = req->kind();
-        r.scope         = req->scope();
-        r.artifact_path = req->artifact_path();
-        r.signature     = req->signature();
-        r.confirm_window_ms = req->confirm_window_ms();
-        uint32_t status = 0;
-        if (!services_com::UcmLink::instance().request_update(r, status))
-            return grpc::Status(grpc::StatusCode::UNAVAILABLE,
-                                "ucm link unavailable / timeout");
-        out->set_status(status);
-        return grpc::Status::OK;
+    Status Start(grpc::ServerContext*, const services::com::UcmStartCall* q, services::com::UcmAnswer* out) override {
+        std::vector<services_com::UcmPartRow> parts;
+        for (const auto& p : q->parts()) parts.push_back({p.board(), p.release(), p.device()});
+        services_com::UcmAnswer a;
+        return said(services_com::UcmLink::instance().begin(q->name(), parts, a), a, out);
     }
-
-    grpc::Status Confirm(
-            grpc::ServerContext*,
-            const services::com::UcmConfirmCall* req,
-            services::com::UcmConfirmReply* out) override {
-        if (!req) return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "no request");
-        uint32_t status = 0;
-        if (!services_com::UcmLink::instance().confirm(
-                req->campaign_id(), req->cancel(), status))
-            return grpc::Status(grpc::StatusCode::UNAVAILABLE,
-                                "ucm link unavailable / timeout");
-        out->set_status(status);
-        return grpc::Status::OK;
+    Status Go(grpc::ServerContext*, const services::com::UcmWordCall* q, services::com::UcmAnswer* out) override {
+        services_com::UcmAnswer a;
+        return said(services_com::UcmLink::instance().go(q->name(), q->try_nr(), a), a, out);
     }
-
-    grpc::Status GetProgress(
-            grpc::ServerContext*,
-            const services::com::UcmProgressCall*,
-            services::com::UcmProgressReply* out) override {
-        auto p = services_com::UcmLink::instance().latest_progress();
-        out->set_state(p.state);
-        out->set_version(p.version);
-        out->set_kind(p.kind);
-        out->set_scope(p.scope);
-        out->set_detail(p.detail);
-        out->set_ts_ns(p.ts_ns);
-        out->set_ok(p.valid);
-        // The SM-session plane, folded off the SmStateMsg group.
-        auto sm = services_com::UcmLink::instance().latest_sm_state();
+    Status Back(grpc::ServerContext*, const services::com::UcmWordCall* q, services::com::UcmAnswer* out) override {
+        services_com::UcmAnswer a;
+        return said(services_com::UcmLink::instance().back(q->name(), q->try_nr(), q->reason(), a), a, out);
+    }
+    Status GetCampaign(grpc::ServerContext*, const services::com::UcmCampaignCall*, services::com::UcmCampaign* out) override {
+        services_com::UcmCampaignRow c;
+        if (!services_com::UcmLink::instance().campaign(c)) return away();
+        out->set_valid(c.valid);
+        out->set_name(c.name);
+        out->set_try_nr(c.try_nr);
+        out->set_state(c.state);
+        out->set_reason(c.reason);
+        out->set_opened_at(c.opened_at);
+        out->set_ends_at(c.ends_at);
+        for (const auto& b : c.boards) fill(b, out->add_boards());
+        return Status::OK;
+    }
+    Status GetBoard(grpc::ServerContext*, const services::com::UcmBoardCall* q, services::com::UcmBoardReply* out) override {
+        services_com::UcmBoardRow b;
+        if (!services_com::UcmLink::instance().board(q->board(), b)) return away();
+        fill(b, out->mutable_board());
+        const auto sm = services_com::UcmLink::instance().sm_state();
         out->set_sm_state(sm.state);
         out->set_sm_ts_ns(sm.ts_ns);
         out->set_sm_ok(sm.valid);
-        return grpc::Status::OK;
-    }
-};
-
-// ---- gRPC service: VucmView — services/vucm (the L4-B vehicle campaign) -----
-// UcmView drives ONE board's installer; VucmView drives the VEHICLE campaign
-// (V-UCM on the coordinator board): CheckForCampaign fans the package to every
-// board's UCM + holds CMP_CONFIRMING until ALL are PROVISIONAL, then fans the
-// aggregate Confirm. On a worker-only board (no vucm) the link stays unconnected
-// and these RPCs return UNAVAILABLE.
-class VucmViewImpl final : public services::com::VucmView::Service {
-public:
-    grpc::Status CheckForCampaign(
-            grpc::ServerContext*,
-            const services::com::VucmCampaignCall* req,
-            services::com::VucmCampaignReply* out) override {
-        if (!req) return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "no request");
-        services_com::VucmCampaignReq r;
-        r.campaign_id = req->campaign_id();
-        r.version     = req->version();
-        r.scope       = req->scope();
-        uint32_t accepted = 0, state = 0;
-        if (!services_com::VucmLink::instance().check_for_campaign(r, accepted, state))
-            return grpc::Status(grpc::StatusCode::UNAVAILABLE,
-                                "vucm link unavailable / timeout (no V-UCM on this board?)");
-        out->set_accepted(accepted);
-        out->set_state(state);
-        return grpc::Status::OK;
-    }
-
-    grpc::Status GetCampaignStatus(
-            grpc::ServerContext*,
-            const services::com::VucmStatusCall*,
-            services::com::VucmStatusReply* out) override {
-        auto s = services_com::VucmLink::instance().status();
-        out->set_state(s.state);
-        out->set_campaign_id(s.campaign_id);
-        out->set_version(s.version);
-        out->set_detail(s.detail);
-        out->set_ts_ns(s.ts_ns);
-        out->set_valid(s.valid);
-        return grpc::Status::OK;
-    }
-
-    grpc::Status Decide(
-            grpc::ServerContext*,
-            const services::com::VucmDecisionCall* req,
-            services::com::VucmDecisionReply* out) override {
-        if (!req) return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "no request");
-        uint32_t accepted = 0, state = 0;
-        if (!services_com::VucmLink::instance().decide(
-                req->campaign_id(), req->rollback(), accepted, state))
-            return grpc::Status(grpc::StatusCode::UNAVAILABLE,
-                                "vucm link unavailable / timeout");
-        out->set_accepted(accepted);
-        out->set_state(state);
-        return grpc::Status::OK;
+        return Status::OK;
     }
 };
 
@@ -1325,7 +1266,6 @@ std::unique_ptr<PerViewImpl>                g_per_svc;
 std::unique_ptr<NmViewImpl>                 g_nm_svc;
 std::unique_ptr<DiagViewImpl>               g_diag_svc;
 std::unique_ptr<UcmViewImpl>                g_ucm_svc;
-std::unique_ptr<VucmViewImpl>               g_vucm_svc;
 std::unique_ptr<ProvisioningImpl>           g_prov_svc;
 std::unique_ptr<grpc::Server>               g_server;
 std::atomic<bool>                           g_up{false};
@@ -1439,31 +1379,10 @@ void ComGrpcProxy::do_start() {
                          kNodeName);
     }).detach();
 
-    // Same detached-link treatment for ucm (ara::ucm OTA agent): UcmView.RequestUpdate
-    // returns UNAVAILABLE until UcmDaemon (0x8001000E) links; GetProgress reads the
-    // UcmProgress PG group. The ara::com edge for GS/VUCM-driven installs.
+    // The state machine's group, for UcmView.GetBoard. UCM itself is asked per call.
     std::thread([] {
-        if (services_com::UcmLink::instance().start())
-            std::fprintf(stderr,
-                         "[%s] ucm link up (RemoteRef 0x8001000E/0 + UcmProgress pg)\n",
-                         kNodeName);
-        else
-            std::fprintf(stderr,
-                         "[%s] WARN: ucm link (ucm 0x8001000E) not reachable; "
-                         "UcmView RPCs return UNAVAILABLE\n", kNodeName);
-    }).detach();
-
-    // vucm (L4-B vehicle campaign) — only the COORDINATOR board runs V-UCM, so a
-    // worker-only board's link simply stays down (VucmView RPCs → UNAVAILABLE).
-    std::thread([] {
-        if (services_com::VucmLink::instance().start())
-            std::fprintf(stderr,
-                         "[%s] vucm link up (RemoteRef 0x8001005E/0 — VucmView)\n",
-                         kNodeName);
-        else
-            std::fprintf(stderr,
-                         "[%s] vucm link (vucm 0x8001005E) not reachable "
-                         "(worker board?); VucmView RPCs return UNAVAILABLE\n", kNodeName);
+        if (!services_com::UcmLink::instance().start())
+            std::fprintf(stderr, "[%s] WARN: the state machine's group cannot be joined; UcmView shows no SM state\n", kNodeName);
     }).detach();
 
     // Load the cluster machine manifest (index→name) once, up front, so the
@@ -1491,7 +1410,6 @@ void ComGrpcProxy::do_start() {
     g_nm_svc   = std::make_unique<NmViewImpl>();
     g_diag_svc = std::make_unique<DiagViewImpl>();
     g_ucm_svc  = std::make_unique<UcmViewImpl>();
-    g_vucm_svc = std::make_unique<VucmViewImpl>();
     g_prov_svc = std::make_unique<ProvisioningImpl>();
 
     const std::string listen = listen_addr();
@@ -1511,7 +1429,6 @@ void ComGrpcProxy::do_start() {
         b.RegisterService(g_nm_svc.get());
         b.RegisterService(g_diag_svc.get());
         b.RegisterService(g_ucm_svc.get());
-        b.RegisterService(g_vucm_svc.get());
         b.RegisterService(g_prov_svc.get());
         g_server = b.BuildAndStart();
         if (!g_server && attempt < kBindAttempts) {

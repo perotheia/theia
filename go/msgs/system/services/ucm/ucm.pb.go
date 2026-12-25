@@ -23,246 +23,90 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type UpdateKind int32
+type CampaignState int32
 
 const (
-	UpdateKind_UpdateKind_UK_SOFTWARE UpdateKind = 0
-	UpdateKind_UpdateKind_UK_CONFIG   UpdateKind = 1
+	CampaignState_CampaignState_CMP_NONE   CampaignState = 0
+	CampaignState_CampaignState_CMP_OPEN   CampaignState = 1
+	CampaignState_CampaignState_CMP_HELD   CampaignState = 2
+	CampaignState_CampaignState_CMP_GO     CampaignState = 3
+	CampaignState_CampaignState_CMP_DONE   CampaignState = 4
+	CampaignState_CampaignState_CMP_BACK   CampaignState = 5
+	CampaignState_CampaignState_CMP_BROKEN CampaignState = 6
 )
 
-// Enum value maps for UpdateKind.
+// Enum value maps for CampaignState.
 var (
-	UpdateKind_name = map[int32]string{
-		0: "UpdateKind_UK_SOFTWARE",
-		1: "UpdateKind_UK_CONFIG",
+	CampaignState_name = map[int32]string{
+		0: "CampaignState_CMP_NONE",
+		1: "CampaignState_CMP_OPEN",
+		2: "CampaignState_CMP_HELD",
+		3: "CampaignState_CMP_GO",
+		4: "CampaignState_CMP_DONE",
+		5: "CampaignState_CMP_BACK",
+		6: "CampaignState_CMP_BROKEN",
 	}
-	UpdateKind_value = map[string]int32{
-		"UpdateKind_UK_SOFTWARE": 0,
-		"UpdateKind_UK_CONFIG":   1,
+	CampaignState_value = map[string]int32{
+		"CampaignState_CMP_NONE":   0,
+		"CampaignState_CMP_OPEN":   1,
+		"CampaignState_CMP_HELD":   2,
+		"CampaignState_CMP_GO":     3,
+		"CampaignState_CMP_DONE":   4,
+		"CampaignState_CMP_BACK":   5,
+		"CampaignState_CMP_BROKEN": 6,
 	}
 )
 
-func (x UpdateKind) Enum() *UpdateKind {
-	p := new(UpdateKind)
+func (x CampaignState) Enum() *CampaignState {
+	p := new(CampaignState)
 	*p = x
 	return p
 }
 
-func (x UpdateKind) String() string {
+func (x CampaignState) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (UpdateKind) Descriptor() protoreflect.EnumDescriptor {
+func (CampaignState) Descriptor() protoreflect.EnumDescriptor {
 	return file_system_services_ucm_ucm_proto_enumTypes[0].Descriptor()
 }
 
-func (UpdateKind) Type() protoreflect.EnumType {
+func (CampaignState) Type() protoreflect.EnumType {
 	return &file_system_services_ucm_ucm_proto_enumTypes[0]
 }
 
-func (x UpdateKind) Number() protoreflect.EnumNumber {
+func (x CampaignState) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use UpdateKind.Descriptor instead.
-func (UpdateKind) EnumDescriptor() ([]byte, []int) {
+// Deprecated: Use CampaignState.Descriptor instead.
+func (CampaignState) EnumDescriptor() ([]byte, []int) {
 	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{0}
 }
 
-type UpdateScope int32
-
-const (
-	UpdateScope_UpdateScope_US_FULL    UpdateScope = 0
-	UpdateScope_UpdateScope_US_PARTIAL UpdateScope = 1
-)
-
-// Enum value maps for UpdateScope.
-var (
-	UpdateScope_name = map[int32]string{
-		0: "UpdateScope_US_FULL",
-		1: "UpdateScope_US_PARTIAL",
-	}
-	UpdateScope_value = map[string]int32{
-		"UpdateScope_US_FULL":    0,
-		"UpdateScope_US_PARTIAL": 1,
-	}
-)
-
-func (x UpdateScope) Enum() *UpdateScope {
-	p := new(UpdateScope)
-	*p = x
-	return p
-}
-
-func (x UpdateScope) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (UpdateScope) Descriptor() protoreflect.EnumDescriptor {
-	return file_system_services_ucm_ucm_proto_enumTypes[1].Descriptor()
-}
-
-func (UpdateScope) Type() protoreflect.EnumType {
-	return &file_system_services_ucm_ucm_proto_enumTypes[1]
-}
-
-func (x UpdateScope) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use UpdateScope.Descriptor instead.
-func (UpdateScope) EnumDescriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{1}
-}
-
-type UcmState int32
-
-const (
-	UcmState_UcmState_IDLE        UcmState = 0
-	UcmState_UcmState_DOWNLOADED  UcmState = 1
-	UcmState_UcmState_VALIDATED   UcmState = 2
-	UcmState_UcmState_STAGED      UcmState = 3
-	UcmState_UcmState_INSTALLING  UcmState = 4
-	UcmState_UcmState_RESTARTING  UcmState = 5
-	UcmState_UcmState_VERIFYING   UcmState = 6
-	UcmState_UcmState_ACTIVE      UcmState = 7
-	UcmState_UcmState_ROLLBACK    UcmState = 8
-	UcmState_UcmState_PROVISIONAL UcmState = 9
-)
-
-// Enum value maps for UcmState.
-var (
-	UcmState_name = map[int32]string{
-		0: "UcmState_IDLE",
-		1: "UcmState_DOWNLOADED",
-		2: "UcmState_VALIDATED",
-		3: "UcmState_STAGED",
-		4: "UcmState_INSTALLING",
-		5: "UcmState_RESTARTING",
-		6: "UcmState_VERIFYING",
-		7: "UcmState_ACTIVE",
-		8: "UcmState_ROLLBACK",
-		9: "UcmState_PROVISIONAL",
-	}
-	UcmState_value = map[string]int32{
-		"UcmState_IDLE":        0,
-		"UcmState_DOWNLOADED":  1,
-		"UcmState_VALIDATED":   2,
-		"UcmState_STAGED":      3,
-		"UcmState_INSTALLING":  4,
-		"UcmState_RESTARTING":  5,
-		"UcmState_VERIFYING":   6,
-		"UcmState_ACTIVE":      7,
-		"UcmState_ROLLBACK":    8,
-		"UcmState_PROVISIONAL": 9,
-	}
-)
-
-func (x UcmState) Enum() *UcmState {
-	p := new(UcmState)
-	*p = x
-	return p
-}
-
-func (x UcmState) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (UcmState) Descriptor() protoreflect.EnumDescriptor {
-	return file_system_services_ucm_ucm_proto_enumTypes[2].Descriptor()
-}
-
-func (UcmState) Type() protoreflect.EnumType {
-	return &file_system_services_ucm_ucm_proto_enumTypes[2]
-}
-
-func (x UcmState) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use UcmState.Descriptor instead.
-func (UcmState) EnumDescriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{2}
-}
-
-type ActivationState int32
-
-const (
-	ActivationState_ActivationState_ACT_NONE        ActivationState = 0
-	ActivationState_ActivationState_ACT_PROVISIONAL ActivationState = 1
-	ActivationState_ActivationState_ACT_CONFIRMED   ActivationState = 2
-)
-
-// Enum value maps for ActivationState.
-var (
-	ActivationState_name = map[int32]string{
-		0: "ActivationState_ACT_NONE",
-		1: "ActivationState_ACT_PROVISIONAL",
-		2: "ActivationState_ACT_CONFIRMED",
-	}
-	ActivationState_value = map[string]int32{
-		"ActivationState_ACT_NONE":        0,
-		"ActivationState_ACT_PROVISIONAL": 1,
-		"ActivationState_ACT_CONFIRMED":   2,
-	}
-)
-
-func (x ActivationState) Enum() *ActivationState {
-	p := new(ActivationState)
-	*p = x
-	return p
-}
-
-func (x ActivationState) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (ActivationState) Descriptor() protoreflect.EnumDescriptor {
-	return file_system_services_ucm_ucm_proto_enumTypes[3].Descriptor()
-}
-
-func (ActivationState) Type() protoreflect.EnumType {
-	return &file_system_services_ucm_ucm_proto_enumTypes[3]
-}
-
-func (x ActivationState) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use ActivationState.Descriptor instead.
-func (ActivationState) EnumDescriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{3}
-}
-
-type PackageManifest struct {
+type CampaignPart struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	Kind          UpdateKind             `protobuf:"varint,3,opt,name=kind,proto3,enum=system_services_ucm.UpdateKind" json:"kind,omitempty"`
-	Scope         UpdateScope            `protobuf:"varint,4,opt,name=scope,proto3,enum=system_services_ucm.UpdateScope" json:"scope,omitempty"`
-	ArtifactPath  string                 `protobuf:"bytes,5,opt,name=artifact_path,json=artifactPath,proto3" json:"artifact_path,omitempty"`
-	Signature     string                 `protobuf:"bytes,6,opt,name=signature,proto3" json:"signature,omitempty"`
-	Requires      []string               `protobuf:"bytes,7,rep,name=requires,proto3" json:"requires,omitempty"`
-	Fcs           []string               `protobuf:"bytes,8,rep,name=fcs,proto3" json:"fcs,omitempty"`
-	HasMigrations bool                   `protobuf:"varint,9,opt,name=has_migrations,json=hasMigrations,proto3" json:"has_migrations,omitempty"`
+	Board         string                 `protobuf:"bytes,1,opt,name=board,proto3" json:"board,omitempty"`
+	Release       string                 `protobuf:"bytes,2,opt,name=release,proto3" json:"release,omitempty"`
+	Device        string                 `protobuf:"bytes,3,opt,name=device,proto3" json:"device,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *PackageManifest) Reset() {
-	*x = PackageManifest{}
+func (x *CampaignPart) Reset() {
+	*x = CampaignPart{}
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *PackageManifest) String() string {
+func (x *CampaignPart) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*PackageManifest) ProtoMessage() {}
+func (*CampaignPart) ProtoMessage() {}
 
-func (x *PackageManifest) ProtoReflect() protoreflect.Message {
+func (x *CampaignPart) ProtoReflect() protoreflect.Message {
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -274,97 +118,107 @@ func (x *PackageManifest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use PackageManifest.ProtoReflect.Descriptor instead.
-func (*PackageManifest) Descriptor() ([]byte, []int) {
+// Deprecated: Use CampaignPart.ProtoReflect.Descriptor instead.
+func (*CampaignPart) Descriptor() ([]byte, []int) {
 	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *PackageManifest) GetName() string {
+func (x *CampaignPart) GetBoard() string {
+	if x != nil {
+		return x.Board
+	}
+	return ""
+}
+
+func (x *CampaignPart) GetRelease() string {
+	if x != nil {
+		return x.Release
+	}
+	return ""
+}
+
+func (x *CampaignPart) GetDevice() string {
+	if x != nil {
+		return x.Device
+	}
+	return ""
+}
+
+type StartRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Parts         []*CampaignPart        `protobuf:"bytes,2,rep,name=parts,proto3" json:"parts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartRequest) Reset() {
+	*x = StartRequest{}
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartRequest) ProtoMessage() {}
+
+func (x *StartRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartRequest.ProtoReflect.Descriptor instead.
+func (*StartRequest) Descriptor() ([]byte, []int) {
+	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *StartRequest) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-func (x *PackageManifest) GetVersion() string {
+func (x *StartRequest) GetParts() []*CampaignPart {
 	if x != nil {
-		return x.Version
-	}
-	return ""
-}
-
-func (x *PackageManifest) GetKind() UpdateKind {
-	if x != nil {
-		return x.Kind
-	}
-	return UpdateKind_UpdateKind_UK_SOFTWARE
-}
-
-func (x *PackageManifest) GetScope() UpdateScope {
-	if x != nil {
-		return x.Scope
-	}
-	return UpdateScope_UpdateScope_US_FULL
-}
-
-func (x *PackageManifest) GetArtifactPath() string {
-	if x != nil {
-		return x.ArtifactPath
-	}
-	return ""
-}
-
-func (x *PackageManifest) GetSignature() string {
-	if x != nil {
-		return x.Signature
-	}
-	return ""
-}
-
-func (x *PackageManifest) GetRequires() []string {
-	if x != nil {
-		return x.Requires
+		return x.Parts
 	}
 	return nil
 }
 
-func (x *PackageManifest) GetFcs() []string {
-	if x != nil {
-		return x.Fcs
-	}
-	return nil
-}
-
-func (x *PackageManifest) GetHasMigrations() bool {
-	if x != nil {
-		return x.HasMigrations
-	}
-	return false
-}
-
-type UcmRequest struct {
+type GoRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	PackageId     string                 `protobuf:"bytes,1,opt,name=package_id,json=packageId,proto3" json:"package_id,omitempty"`
-	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	TryNr         uint32                 `protobuf:"varint,2,opt,name=try_nr,json=tryNr,proto3" json:"try_nr,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *UcmRequest) Reset() {
-	*x = UcmRequest{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[1]
+func (x *GoRequest) Reset() {
+	*x = GoRequest{}
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *UcmRequest) String() string {
+func (x *GoRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*UcmRequest) ProtoMessage() {}
+func (*GoRequest) ProtoMessage() {}
 
-func (x *UcmRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[1]
+func (x *GoRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -375,35 +229,97 @@ func (x *UcmRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use UcmRequest.ProtoReflect.Descriptor instead.
-func (*UcmRequest) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{1}
+// Deprecated: Use GoRequest.ProtoReflect.Descriptor instead.
+func (*GoRequest) Descriptor() ([]byte, []int) {
+	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *UcmRequest) GetPackageId() string {
+func (x *GoRequest) GetName() string {
 	if x != nil {
-		return x.PackageId
+		return x.Name
 	}
 	return ""
 }
 
-func (x *UcmRequest) GetVersion() string {
+func (x *GoRequest) GetTryNr() uint32 {
 	if x != nil {
-		return x.Version
+		return x.TryNr
+	}
+	return 0
+}
+
+type BackRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	TryNr         uint32                 `protobuf:"varint,2,opt,name=try_nr,json=tryNr,proto3" json:"try_nr,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BackRequest) Reset() {
+	*x = BackRequest{}
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackRequest) ProtoMessage() {}
+
+func (x *BackRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackRequest.ProtoReflect.Descriptor instead.
+func (*BackRequest) Descriptor() ([]byte, []int) {
+	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *BackRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *BackRequest) GetTryNr() uint32 {
+	if x != nil {
+		return x.TryNr
+	}
+	return 0
+}
+
+func (x *BackRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
 	}
 	return ""
 }
 
 type UcmReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        uint32                 `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
+	Accepted      uint32                 `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	TryNr         uint32                 `protobuf:"varint,3,opt,name=try_nr,json=tryNr,proto3" json:"try_nr,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UcmReply) Reset() {
 	*x = UcmReply{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[2]
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -415,7 +331,7 @@ func (x *UcmReply) String() string {
 func (*UcmReply) ProtoMessage() {}
 
 func (x *UcmReply) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[2]
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -428,124 +344,58 @@ func (x *UcmReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UcmReply.ProtoReflect.Descriptor instead.
 func (*UcmReply) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *UcmReply) GetStatus() uint32 {
-	if x != nil {
-		return x.Status
-	}
-	return 0
-}
-
-type ConfirmRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CampaignId    string                 `protobuf:"bytes,1,opt,name=campaign_id,json=campaignId,proto3" json:"campaign_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ConfirmRequest) Reset() {
-	*x = ConfirmRequest{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ConfirmRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ConfirmRequest) ProtoMessage() {}
-
-func (x *ConfirmRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ConfirmRequest.ProtoReflect.Descriptor instead.
-func (*ConfirmRequest) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *ConfirmRequest) GetCampaignId() string {
-	if x != nil {
-		return x.CampaignId
-	}
-	return ""
-}
-
-type CancelRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CampaignId    string                 `protobuf:"bytes,1,opt,name=campaign_id,json=campaignId,proto3" json:"campaign_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CancelRequest) Reset() {
-	*x = CancelRequest{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CancelRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CancelRequest) ProtoMessage() {}
-
-func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
-func (*CancelRequest) Descriptor() ([]byte, []int) {
 	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *CancelRequest) GetCampaignId() string {
+func (x *UcmReply) GetAccepted() uint32 {
 	if x != nil {
-		return x.CampaignId
+		return x.Accepted
+	}
+	return 0
+}
+
+func (x *UcmReply) GetReason() string {
+	if x != nil {
+		return x.Reason
 	}
 	return ""
 }
 
-type EvStartUpdate struct {
+func (x *UcmReply) GetTryNr() uint32 {
+	if x != nil {
+		return x.TryNr
+	}
+	return 0
+}
+
+type BoardStatus struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Board         string                 `protobuf:"bytes,1,opt,name=board,proto3" json:"board,omitempty"`
+	Device        string                 `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
+	Release       string                 `protobuf:"bytes,3,opt,name=release,proto3" json:"release,omitempty"`
+	Step          string                 `protobuf:"bytes,4,opt,name=step,proto3" json:"step,omitempty"`
+	Result        string                 `protobuf:"bytes,5,opt,name=result,proto3" json:"result,omitempty"`
+	Reason        string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	Campaign      string                 `protobuf:"bytes,7,opt,name=campaign,proto3" json:"campaign,omitempty"`
+	At            uint64                 `protobuf:"varint,8,opt,name=at,proto3" json:"at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *EvStartUpdate) Reset() {
-	*x = EvStartUpdate{}
+func (x *BoardStatus) Reset() {
+	*x = BoardStatus{}
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *EvStartUpdate) String() string {
+func (x *BoardStatus) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*EvStartUpdate) ProtoMessage() {}
+func (*BoardStatus) ProtoMessage() {}
 
-func (x *EvStartUpdate) ProtoReflect() protoreflect.Message {
+func (x *BoardStatus) ProtoReflect() protoreflect.Message {
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -557,31 +407,87 @@ func (x *EvStartUpdate) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use EvStartUpdate.ProtoReflect.Descriptor instead.
-func (*EvStartUpdate) Descriptor() ([]byte, []int) {
+// Deprecated: Use BoardStatus.ProtoReflect.Descriptor instead.
+func (*BoardStatus) Descriptor() ([]byte, []int) {
 	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{5}
 }
 
-type EvDownloaded struct {
+func (x *BoardStatus) GetBoard() string {
+	if x != nil {
+		return x.Board
+	}
+	return ""
+}
+
+func (x *BoardStatus) GetDevice() string {
+	if x != nil {
+		return x.Device
+	}
+	return ""
+}
+
+func (x *BoardStatus) GetRelease() string {
+	if x != nil {
+		return x.Release
+	}
+	return ""
+}
+
+func (x *BoardStatus) GetStep() string {
+	if x != nil {
+		return x.Step
+	}
+	return ""
+}
+
+func (x *BoardStatus) GetResult() string {
+	if x != nil {
+		return x.Result
+	}
+	return ""
+}
+
+func (x *BoardStatus) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *BoardStatus) GetCampaign() string {
+	if x != nil {
+		return x.Campaign
+	}
+	return ""
+}
+
+func (x *BoardStatus) GetAt() uint64 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
+type CampaignRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *EvDownloaded) Reset() {
-	*x = EvDownloaded{}
+func (x *CampaignRequest) Reset() {
+	*x = CampaignRequest{}
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *EvDownloaded) String() string {
+func (x *CampaignRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*EvDownloaded) ProtoMessage() {}
+func (*CampaignRequest) ProtoMessage() {}
 
-func (x *EvDownloaded) ProtoReflect() protoreflect.Message {
+func (x *CampaignRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -593,31 +499,39 @@ func (x *EvDownloaded) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use EvDownloaded.ProtoReflect.Descriptor instead.
-func (*EvDownloaded) Descriptor() ([]byte, []int) {
+// Deprecated: Use CampaignRequest.ProtoReflect.Descriptor instead.
+func (*CampaignRequest) Descriptor() ([]byte, []int) {
 	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{6}
 }
 
-type EvValidated struct {
+type CampaignStatus struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Valid         uint32                 `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	TryNr         uint32                 `protobuf:"varint,3,opt,name=try_nr,json=tryNr,proto3" json:"try_nr,omitempty"`
+	State         CampaignState          `protobuf:"varint,4,opt,name=state,proto3,enum=system_services_ucm.CampaignState" json:"state,omitempty"`
+	Reason        string                 `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	OpenedAt      uint64                 `protobuf:"varint,6,opt,name=opened_at,json=openedAt,proto3" json:"opened_at,omitempty"`
+	EndsAt        uint64                 `protobuf:"varint,7,opt,name=ends_at,json=endsAt,proto3" json:"ends_at,omitempty"`
+	Boards        []*BoardStatus         `protobuf:"bytes,8,rep,name=boards,proto3" json:"boards,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *EvValidated) Reset() {
-	*x = EvValidated{}
+func (x *CampaignStatus) Reset() {
+	*x = CampaignStatus{}
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *EvValidated) String() string {
+func (x *CampaignStatus) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*EvValidated) ProtoMessage() {}
+func (*CampaignStatus) ProtoMessage() {}
 
-func (x *EvValidated) ProtoReflect() protoreflect.Message {
+func (x *CampaignStatus) ProtoReflect() protoreflect.Message {
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -629,31 +543,88 @@ func (x *EvValidated) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use EvValidated.ProtoReflect.Descriptor instead.
-func (*EvValidated) Descriptor() ([]byte, []int) {
+// Deprecated: Use CampaignStatus.ProtoReflect.Descriptor instead.
+func (*CampaignStatus) Descriptor() ([]byte, []int) {
 	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{7}
 }
 
-type EvStaged struct {
+func (x *CampaignStatus) GetValid() uint32 {
+	if x != nil {
+		return x.Valid
+	}
+	return 0
+}
+
+func (x *CampaignStatus) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CampaignStatus) GetTryNr() uint32 {
+	if x != nil {
+		return x.TryNr
+	}
+	return 0
+}
+
+func (x *CampaignStatus) GetState() CampaignState {
+	if x != nil {
+		return x.State
+	}
+	return CampaignState_CampaignState_CMP_NONE
+}
+
+func (x *CampaignStatus) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *CampaignStatus) GetOpenedAt() uint64 {
+	if x != nil {
+		return x.OpenedAt
+	}
+	return 0
+}
+
+func (x *CampaignStatus) GetEndsAt() uint64 {
+	if x != nil {
+		return x.EndsAt
+	}
+	return 0
+}
+
+func (x *CampaignStatus) GetBoards() []*BoardStatus {
+	if x != nil {
+		return x.Boards
+	}
+	return nil
+}
+
+type BoardRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Board         string                 `protobuf:"bytes,1,opt,name=board,proto3" json:"board,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *EvStaged) Reset() {
-	*x = EvStaged{}
+func (x *BoardRequest) Reset() {
+	*x = BoardRequest{}
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *EvStaged) String() string {
+func (x *BoardRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*EvStaged) ProtoMessage() {}
+func (*BoardRequest) ProtoMessage() {}
 
-func (x *EvStaged) ProtoReflect() protoreflect.Message {
+func (x *BoardRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_system_services_ucm_ucm_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -665,660 +636,70 @@ func (x *EvStaged) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use EvStaged.ProtoReflect.Descriptor instead.
-func (*EvStaged) Descriptor() ([]byte, []int) {
+// Deprecated: Use BoardRequest.ProtoReflect.Descriptor instead.
+func (*BoardRequest) Descriptor() ([]byte, []int) {
 	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{8}
 }
 
-type EvInstalled struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvInstalled) Reset() {
-	*x = EvInstalled{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvInstalled) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvInstalled) ProtoMessage() {}
-
-func (x *EvInstalled) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[9]
+func (x *BoardRequest) GetBoard() string {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvInstalled.ProtoReflect.Descriptor instead.
-func (*EvInstalled) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{9}
-}
-
-type EvRestarted struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvRestarted) Reset() {
-	*x = EvRestarted{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvRestarted) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvRestarted) ProtoMessage() {}
-
-func (x *EvRestarted) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvRestarted.ProtoReflect.Descriptor instead.
-func (*EvRestarted) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{10}
-}
-
-type EvVerified struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvVerified) Reset() {
-	*x = EvVerified{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvVerified) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvVerified) ProtoMessage() {}
-
-func (x *EvVerified) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvVerified.ProtoReflect.Descriptor instead.
-func (*EvVerified) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{11}
-}
-
-type EvProvisional struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvProvisional) Reset() {
-	*x = EvProvisional{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvProvisional) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvProvisional) ProtoMessage() {}
-
-func (x *EvProvisional) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvProvisional.ProtoReflect.Descriptor instead.
-func (*EvProvisional) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{12}
-}
-
-type EvConfirmed struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvConfirmed) Reset() {
-	*x = EvConfirmed{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[13]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvConfirmed) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvConfirmed) ProtoMessage() {}
-
-func (x *EvConfirmed) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[13]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvConfirmed.ProtoReflect.Descriptor instead.
-func (*EvConfirmed) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{13}
-}
-
-type EvFailed struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvFailed) Reset() {
-	*x = EvFailed{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvFailed) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvFailed) ProtoMessage() {}
-
-func (x *EvFailed) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvFailed.ProtoReflect.Descriptor instead.
-func (*EvFailed) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{14}
-}
-
-type EvRolledBack struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvRolledBack) Reset() {
-	*x = EvRolledBack{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[15]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvRolledBack) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvRolledBack) ProtoMessage() {}
-
-func (x *EvRolledBack) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[15]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvRolledBack.ProtoReflect.Descriptor instead.
-func (*EvRolledBack) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{15}
-}
-
-type UcmProgress struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	State         UcmState               `protobuf:"varint,1,opt,name=state,proto3,enum=system_services_ucm.UcmState" json:"state,omitempty"`
-	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	Kind          UpdateKind             `protobuf:"varint,3,opt,name=kind,proto3,enum=system_services_ucm.UpdateKind" json:"kind,omitempty"`
-	Scope         UpdateScope            `protobuf:"varint,4,opt,name=scope,proto3,enum=system_services_ucm.UpdateScope" json:"scope,omitempty"`
-	Detail        string                 `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
-	TsNs          uint64                 `protobuf:"varint,6,opt,name=ts_ns,json=tsNs,proto3" json:"ts_ns,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UcmProgress) Reset() {
-	*x = UcmProgress{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[16]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UcmProgress) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UcmProgress) ProtoMessage() {}
-
-func (x *UcmProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[16]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UcmProgress.ProtoReflect.Descriptor instead.
-func (*UcmProgress) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{16}
-}
-
-func (x *UcmProgress) GetState() UcmState {
-	if x != nil {
-		return x.State
-	}
-	return UcmState_UcmState_IDLE
-}
-
-func (x *UcmProgress) GetVersion() string {
-	if x != nil {
-		return x.Version
+		return x.Board
 	}
 	return ""
-}
-
-func (x *UcmProgress) GetKind() UpdateKind {
-	if x != nil {
-		return x.Kind
-	}
-	return UpdateKind_UpdateKind_UK_SOFTWARE
-}
-
-func (x *UcmProgress) GetScope() UpdateScope {
-	if x != nil {
-		return x.Scope
-	}
-	return UpdateScope_UpdateScope_US_FULL
-}
-
-func (x *UcmProgress) GetDetail() string {
-	if x != nil {
-		return x.Detail
-	}
-	return ""
-}
-
-func (x *UcmProgress) GetTsNs() uint64 {
-	if x != nil {
-		return x.TsNs
-	}
-	return 0
-}
-
-type UcmActivation struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	State         ActivationState        `protobuf:"varint,1,opt,name=state,proto3,enum=system_services_ucm.ActivationState" json:"state,omitempty"`
-	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	CampaignId    string                 `protobuf:"bytes,3,opt,name=campaign_id,json=campaignId,proto3" json:"campaign_id,omitempty"`
-	DeadlineNs    uint64                 `protobuf:"varint,4,opt,name=deadline_ns,json=deadlineNs,proto3" json:"deadline_ns,omitempty"`
-	Scope         UpdateScope            `protobuf:"varint,5,opt,name=scope,proto3,enum=system_services_ucm.UpdateScope" json:"scope,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UcmActivation) Reset() {
-	*x = UcmActivation{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[17]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UcmActivation) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UcmActivation) ProtoMessage() {}
-
-func (x *UcmActivation) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[17]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UcmActivation.ProtoReflect.Descriptor instead.
-func (*UcmActivation) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{17}
-}
-
-func (x *UcmActivation) GetState() ActivationState {
-	if x != nil {
-		return x.State
-	}
-	return ActivationState_ActivationState_ACT_NONE
-}
-
-func (x *UcmActivation) GetVersion() string {
-	if x != nil {
-		return x.Version
-	}
-	return ""
-}
-
-func (x *UcmActivation) GetCampaignId() string {
-	if x != nil {
-		return x.CampaignId
-	}
-	return ""
-}
-
-func (x *UcmActivation) GetDeadlineNs() uint64 {
-	if x != nil {
-		return x.DeadlineNs
-	}
-	return 0
-}
-
-func (x *UcmActivation) GetScope() UpdateScope {
-	if x != nil {
-		return x.Scope
-	}
-	return UpdateScope_UpdateScope_US_FULL
-}
-
-type UcmSwState struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Machine        string                 `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
-	CurrentVersion string                 `protobuf:"bytes,2,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
-	TargetVersion  string                 `protobuf:"bytes,3,opt,name=target_version,json=targetVersion,proto3" json:"target_version,omitempty"`
-	CampaignId     string                 `protobuf:"bytes,4,opt,name=campaign_id,json=campaignId,proto3" json:"campaign_id,omitempty"`
-	State          UcmState               `protobuf:"varint,5,opt,name=state,proto3,enum=system_services_ucm.UcmState" json:"state,omitempty"`
-	UpdatedNs      uint64                 `protobuf:"varint,6,opt,name=updated_ns,json=updatedNs,proto3" json:"updated_ns,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *UcmSwState) Reset() {
-	*x = UcmSwState{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[18]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UcmSwState) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UcmSwState) ProtoMessage() {}
-
-func (x *UcmSwState) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[18]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UcmSwState.ProtoReflect.Descriptor instead.
-func (*UcmSwState) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{18}
-}
-
-func (x *UcmSwState) GetMachine() string {
-	if x != nil {
-		return x.Machine
-	}
-	return ""
-}
-
-func (x *UcmSwState) GetCurrentVersion() string {
-	if x != nil {
-		return x.CurrentVersion
-	}
-	return ""
-}
-
-func (x *UcmSwState) GetTargetVersion() string {
-	if x != nil {
-		return x.TargetVersion
-	}
-	return ""
-}
-
-func (x *UcmSwState) GetCampaignId() string {
-	if x != nil {
-		return x.CampaignId
-	}
-	return ""
-}
-
-func (x *UcmSwState) GetState() UcmState {
-	if x != nil {
-		return x.State
-	}
-	return UcmState_UcmState_IDLE
-}
-
-func (x *UcmSwState) GetUpdatedNs() uint64 {
-	if x != nil {
-		return x.UpdatedNs
-	}
-	return 0
-}
-
-type UcmConfig struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	ReleasesRoot   string                 `protobuf:"bytes,1,opt,name=releases_root,json=releasesRoot,proto3" json:"releases_root,omitempty"`
-	VerifyBudgetMs uint32                 `protobuf:"varint,2,opt,name=verify_budget_ms,json=verifyBudgetMs,proto3" json:"verify_budget_ms,omitempty"`
-	RetainReleases uint32                 `protobuf:"varint,3,opt,name=retain_releases,json=retainReleases,proto3" json:"retain_releases,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *UcmConfig) Reset() {
-	*x = UcmConfig{}
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[19]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UcmConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UcmConfig) ProtoMessage() {}
-
-func (x *UcmConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_system_services_ucm_ucm_proto_msgTypes[19]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UcmConfig.ProtoReflect.Descriptor instead.
-func (*UcmConfig) Descriptor() ([]byte, []int) {
-	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{19}
-}
-
-func (x *UcmConfig) GetReleasesRoot() string {
-	if x != nil {
-		return x.ReleasesRoot
-	}
-	return ""
-}
-
-func (x *UcmConfig) GetVerifyBudgetMs() uint32 {
-	if x != nil {
-		return x.VerifyBudgetMs
-	}
-	return 0
-}
-
-func (x *UcmConfig) GetRetainReleases() uint32 {
-	if x != nil {
-		return x.RetainReleases
-	}
-	return 0
 }
 
 var File_system_services_ucm_ucm_proto protoreflect.FileDescriptor
 
 const file_system_services_ucm_ucm_proto_rawDesc = "" +
 	"\n" +
-	"\x1dsystem/services/ucm/ucm.proto\x12\x13system_services_ucm\"\xc4\x02\n" +
-	"\x0fPackageManifest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\tR\aversion\x123\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x1f.system_services_ucm.UpdateKindR\x04kind\x126\n" +
-	"\x05scope\x18\x04 \x01(\x0e2 .system_services_ucm.UpdateScopeR\x05scope\x12#\n" +
-	"\rartifact_path\x18\x05 \x01(\tR\fartifactPath\x12\x1c\n" +
-	"\tsignature\x18\x06 \x01(\tR\tsignature\x12\x1a\n" +
-	"\brequires\x18\a \x03(\tR\brequires\x12\x10\n" +
-	"\x03fcs\x18\b \x03(\tR\x03fcs\x12%\n" +
-	"\x0ehas_migrations\x18\t \x01(\bR\rhasMigrations\"E\n" +
-	"\n" +
-	"UcmRequest\x12\x1d\n" +
-	"\n" +
-	"package_id\x18\x01 \x01(\tR\tpackageId\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\tR\aversion\"\"\n" +
-	"\bUcmReply\x12\x16\n" +
-	"\x06status\x18\x01 \x01(\rR\x06status\"1\n" +
-	"\x0eConfirmRequest\x12\x1f\n" +
-	"\vcampaign_id\x18\x01 \x01(\tR\n" +
-	"campaignId\"0\n" +
-	"\rCancelRequest\x12\x1f\n" +
-	"\vcampaign_id\x18\x01 \x01(\tR\n" +
-	"campaignId\"\x0f\n" +
-	"\rEvStartUpdate\"\x0e\n" +
-	"\fEvDownloaded\"\r\n" +
-	"\vEvValidated\"\n" +
-	"\n" +
-	"\bEvStaged\"\r\n" +
-	"\vEvInstalled\"\r\n" +
-	"\vEvRestarted\"\f\n" +
-	"\n" +
-	"EvVerified\"\x0f\n" +
-	"\rEvProvisional\"\r\n" +
-	"\vEvConfirmed\"\n" +
-	"\n" +
-	"\bEvFailed\"\x0e\n" +
-	"\fEvRolledBack\"\xf6\x01\n" +
-	"\vUcmProgress\x123\n" +
-	"\x05state\x18\x01 \x01(\x0e2\x1d.system_services_ucm.UcmStateR\x05state\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\tR\aversion\x123\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x1f.system_services_ucm.UpdateKindR\x04kind\x126\n" +
-	"\x05scope\x18\x04 \x01(\x0e2 .system_services_ucm.UpdateScopeR\x05scope\x12\x16\n" +
-	"\x06detail\x18\x05 \x01(\tR\x06detail\x12\x13\n" +
-	"\x05ts_ns\x18\x06 \x01(\x04R\x04tsNs\"\xdf\x01\n" +
-	"\rUcmActivation\x12:\n" +
-	"\x05state\x18\x01 \x01(\x0e2$.system_services_ucm.ActivationStateR\x05state\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1f\n" +
-	"\vcampaign_id\x18\x03 \x01(\tR\n" +
-	"campaignId\x12\x1f\n" +
-	"\vdeadline_ns\x18\x04 \x01(\x04R\n" +
-	"deadlineNs\x126\n" +
-	"\x05scope\x18\x05 \x01(\x0e2 .system_services_ucm.UpdateScopeR\x05scope\"\xeb\x01\n" +
-	"\n" +
-	"UcmSwState\x12\x18\n" +
-	"\amachine\x18\x01 \x01(\tR\amachine\x12'\n" +
-	"\x0fcurrent_version\x18\x02 \x01(\tR\x0ecurrentVersion\x12%\n" +
-	"\x0etarget_version\x18\x03 \x01(\tR\rtargetVersion\x12\x1f\n" +
-	"\vcampaign_id\x18\x04 \x01(\tR\n" +
-	"campaignId\x123\n" +
-	"\x05state\x18\x05 \x01(\x0e2\x1d.system_services_ucm.UcmStateR\x05state\x12\x1d\n" +
-	"\n" +
-	"updated_ns\x18\x06 \x01(\x04R\tupdatedNs\"\x83\x01\n" +
-	"\tUcmConfig\x12#\n" +
-	"\rreleases_root\x18\x01 \x01(\tR\freleasesRoot\x12(\n" +
-	"\x10verify_budget_ms\x18\x02 \x01(\rR\x0everifyBudgetMs\x12'\n" +
-	"\x0fretain_releases\x18\x03 \x01(\rR\x0eretainReleases*B\n" +
-	"\n" +
-	"UpdateKind\x12\x1a\n" +
-	"\x16UpdateKind_UK_SOFTWARE\x10\x00\x12\x18\n" +
-	"\x14UpdateKind_UK_CONFIG\x10\x01*B\n" +
-	"\vUpdateScope\x12\x17\n" +
-	"\x13UpdateScope_US_FULL\x10\x00\x12\x1a\n" +
-	"\x16UpdateScope_US_PARTIAL\x10\x01*\xf3\x01\n" +
-	"\bUcmState\x12\x11\n" +
-	"\rUcmState_IDLE\x10\x00\x12\x17\n" +
-	"\x13UcmState_DOWNLOADED\x10\x01\x12\x16\n" +
-	"\x12UcmState_VALIDATED\x10\x02\x12\x13\n" +
-	"\x0fUcmState_STAGED\x10\x03\x12\x17\n" +
-	"\x13UcmState_INSTALLING\x10\x04\x12\x17\n" +
-	"\x13UcmState_RESTARTING\x10\x05\x12\x16\n" +
-	"\x12UcmState_VERIFYING\x10\x06\x12\x13\n" +
-	"\x0fUcmState_ACTIVE\x10\a\x12\x15\n" +
-	"\x11UcmState_ROLLBACK\x10\b\x12\x18\n" +
-	"\x14UcmState_PROVISIONAL\x10\t*w\n" +
-	"\x0fActivationState\x12\x1c\n" +
-	"\x18ActivationState_ACT_NONE\x10\x00\x12#\n" +
-	"\x1fActivationState_ACT_PROVISIONAL\x10\x01\x12!\n" +
-	"\x1dActivationState_ACT_CONFIRMED\x10\x02b\x06proto3"
+	"\x1dsystem/services/ucm/ucm.proto\x12\x13system_services_ucm\"V\n" +
+	"\fCampaignPart\x12\x14\n" +
+	"\x05board\x18\x01 \x01(\tR\x05board\x12\x18\n" +
+	"\arelease\x18\x02 \x01(\tR\arelease\x12\x16\n" +
+	"\x06device\x18\x03 \x01(\tR\x06device\"[\n" +
+	"\fStartRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x127\n" +
+	"\x05parts\x18\x02 \x03(\v2!.system_services_ucm.CampaignPartR\x05parts\"6\n" +
+	"\tGoRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x15\n" +
+	"\x06try_nr\x18\x02 \x01(\rR\x05tryNr\"P\n" +
+	"\vBackRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x15\n" +
+	"\x06try_nr\x18\x02 \x01(\rR\x05tryNr\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"U\n" +
+	"\bUcmReply\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\rR\baccepted\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x15\n" +
+	"\x06try_nr\x18\x03 \x01(\rR\x05tryNr\"\xc5\x01\n" +
+	"\vBoardStatus\x12\x14\n" +
+	"\x05board\x18\x01 \x01(\tR\x05board\x12\x16\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\x12\x18\n" +
+	"\arelease\x18\x03 \x01(\tR\arelease\x12\x12\n" +
+	"\x04step\x18\x04 \x01(\tR\x04step\x12\x16\n" +
+	"\x06result\x18\x05 \x01(\tR\x06result\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x1a\n" +
+	"\bcampaign\x18\a \x01(\tR\bcampaign\x12\x0e\n" +
+	"\x02at\x18\b \x01(\x04R\x02at\"\x11\n" +
+	"\x0fCampaignRequest\"\x93\x02\n" +
+	"\x0eCampaignStatus\x12\x14\n" +
+	"\x05valid\x18\x01 \x01(\rR\x05valid\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x15\n" +
+	"\x06try_nr\x18\x03 \x01(\rR\x05tryNr\x128\n" +
+	"\x05state\x18\x04 \x01(\x0e2\".system_services_ucm.CampaignStateR\x05state\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x12\x1b\n" +
+	"\topened_at\x18\x06 \x01(\x04R\bopenedAt\x12\x17\n" +
+	"\aends_at\x18\a \x01(\x04R\x06endsAt\x128\n" +
+	"\x06boards\x18\b \x03(\v2 .system_services_ucm.BoardStatusR\x06boards\"$\n" +
+	"\fBoardRequest\x12\x14\n" +
+	"\x05board\x18\x01 \x01(\tR\x05board*\xd3\x01\n" +
+	"\rCampaignState\x12\x1a\n" +
+	"\x16CampaignState_CMP_NONE\x10\x00\x12\x1a\n" +
+	"\x16CampaignState_CMP_OPEN\x10\x01\x12\x1a\n" +
+	"\x16CampaignState_CMP_HELD\x10\x02\x12\x18\n" +
+	"\x14CampaignState_CMP_GO\x10\x03\x12\x1a\n" +
+	"\x16CampaignState_CMP_DONE\x10\x04\x12\x1a\n" +
+	"\x16CampaignState_CMP_BACK\x10\x05\x12\x1c\n" +
+	"\x18CampaignState_CMP_BROKEN\x10\x06b\x06proto3"
 
 var (
 	file_system_services_ucm_ucm_proto_rawDescOnce sync.Once
@@ -1332,48 +713,29 @@ func file_system_services_ucm_ucm_proto_rawDescGZIP() []byte {
 	return file_system_services_ucm_ucm_proto_rawDescData
 }
 
-var file_system_services_ucm_ucm_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_system_services_ucm_ucm_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_system_services_ucm_ucm_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_system_services_ucm_ucm_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_system_services_ucm_ucm_proto_goTypes = []any{
-	(UpdateKind)(0),         // 0: system_services_ucm.UpdateKind
-	(UpdateScope)(0),        // 1: system_services_ucm.UpdateScope
-	(UcmState)(0),           // 2: system_services_ucm.UcmState
-	(ActivationState)(0),    // 3: system_services_ucm.ActivationState
-	(*PackageManifest)(nil), // 4: system_services_ucm.PackageManifest
-	(*UcmRequest)(nil),      // 5: system_services_ucm.UcmRequest
-	(*UcmReply)(nil),        // 6: system_services_ucm.UcmReply
-	(*ConfirmRequest)(nil),  // 7: system_services_ucm.ConfirmRequest
-	(*CancelRequest)(nil),   // 8: system_services_ucm.CancelRequest
-	(*EvStartUpdate)(nil),   // 9: system_services_ucm.EvStartUpdate
-	(*EvDownloaded)(nil),    // 10: system_services_ucm.EvDownloaded
-	(*EvValidated)(nil),     // 11: system_services_ucm.EvValidated
-	(*EvStaged)(nil),        // 12: system_services_ucm.EvStaged
-	(*EvInstalled)(nil),     // 13: system_services_ucm.EvInstalled
-	(*EvRestarted)(nil),     // 14: system_services_ucm.EvRestarted
-	(*EvVerified)(nil),      // 15: system_services_ucm.EvVerified
-	(*EvProvisional)(nil),   // 16: system_services_ucm.EvProvisional
-	(*EvConfirmed)(nil),     // 17: system_services_ucm.EvConfirmed
-	(*EvFailed)(nil),        // 18: system_services_ucm.EvFailed
-	(*EvRolledBack)(nil),    // 19: system_services_ucm.EvRolledBack
-	(*UcmProgress)(nil),     // 20: system_services_ucm.UcmProgress
-	(*UcmActivation)(nil),   // 21: system_services_ucm.UcmActivation
-	(*UcmSwState)(nil),      // 22: system_services_ucm.UcmSwState
-	(*UcmConfig)(nil),       // 23: system_services_ucm.UcmConfig
+	(CampaignState)(0),      // 0: system_services_ucm.CampaignState
+	(*CampaignPart)(nil),    // 1: system_services_ucm.CampaignPart
+	(*StartRequest)(nil),    // 2: system_services_ucm.StartRequest
+	(*GoRequest)(nil),       // 3: system_services_ucm.GoRequest
+	(*BackRequest)(nil),     // 4: system_services_ucm.BackRequest
+	(*UcmReply)(nil),        // 5: system_services_ucm.UcmReply
+	(*BoardStatus)(nil),     // 6: system_services_ucm.BoardStatus
+	(*CampaignRequest)(nil), // 7: system_services_ucm.CampaignRequest
+	(*CampaignStatus)(nil),  // 8: system_services_ucm.CampaignStatus
+	(*BoardRequest)(nil),    // 9: system_services_ucm.BoardRequest
 }
 var file_system_services_ucm_ucm_proto_depIdxs = []int32{
-	0, // 0: system_services_ucm.PackageManifest.kind:type_name -> system_services_ucm.UpdateKind
-	1, // 1: system_services_ucm.PackageManifest.scope:type_name -> system_services_ucm.UpdateScope
-	2, // 2: system_services_ucm.UcmProgress.state:type_name -> system_services_ucm.UcmState
-	0, // 3: system_services_ucm.UcmProgress.kind:type_name -> system_services_ucm.UpdateKind
-	1, // 4: system_services_ucm.UcmProgress.scope:type_name -> system_services_ucm.UpdateScope
-	3, // 5: system_services_ucm.UcmActivation.state:type_name -> system_services_ucm.ActivationState
-	1, // 6: system_services_ucm.UcmActivation.scope:type_name -> system_services_ucm.UpdateScope
-	2, // 7: system_services_ucm.UcmSwState.state:type_name -> system_services_ucm.UcmState
-	8, // [8:8] is the sub-list for method output_type
-	8, // [8:8] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	1, // 0: system_services_ucm.StartRequest.parts:type_name -> system_services_ucm.CampaignPart
+	0, // 1: system_services_ucm.CampaignStatus.state:type_name -> system_services_ucm.CampaignState
+	6, // 2: system_services_ucm.CampaignStatus.boards:type_name -> system_services_ucm.BoardStatus
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_system_services_ucm_ucm_proto_init() }
@@ -1386,8 +748,8 @@ func file_system_services_ucm_ucm_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_system_services_ucm_ucm_proto_rawDesc), len(file_system_services_ucm_ucm_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   20,
+			NumEnums:      1,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -152,7 +152,6 @@ struct Services {
     services::com::Provisioning::Service prov;
     services::com::DiagView::Service diag;
     services::com::UcmView::Service ucm;
-    services::com::VucmView::Service vucm;
 };
 
 static std::unique_ptr<grpc::Server> start_server(Services& s, int* port) {
@@ -160,7 +159,7 @@ static std::unique_ptr<grpc::Server> start_server(Services& s, int* port) {
     b.AddListeningPort("127.0.0.1:0", sc::make_server_creds("com_roles_test"), port);
     b.RegisterService(&s.sup);  b.RegisterService(&s.trace); b.RegisterService(&s.log);
     b.RegisterService(&s.per);  b.RegisterService(&s.nm);    b.RegisterService(&s.prov);
-    b.RegisterService(&s.diag); b.RegisterService(&s.ucm);   b.RegisterService(&s.vucm);
+    b.RegisterService(&s.diag); b.RegisterService(&s.ucm);  
     return b.BuildAndStart();
 }
 
@@ -288,11 +287,11 @@ int main() {
             "/services.com.SupervisorView/RestartChild", "/services.com.SupervisorView/TerminateChild",
             "/services.com.SupervisorView/Reload", "/services.com.SupervisorView/ConfigureLogLevel",
             "/services.com.SupervisorView/ConfigureTrace", "/services.com.SupervisorView/GetTombstone",
-            "/services.com.UcmView/GetProgress", "/services.com.VucmView/GetCampaignStatus",
+            "/services.com.UcmView/GetBoard", "/services.com.UcmView/GetCampaign",
             "/services.com.PerView/GetSnapshot", "/services.com.Provisioning/GetProvisionStatus"};
         const char* fleet[] = {
-            "/services.com.UcmView/RequestUpdate", "/services.com.UcmView/Confirm",
-            "/services.com.VucmView/CheckForCampaign", "/services.com.VucmView/Decide",
+            "/services.com.UcmView/Start", "/services.com.UcmView/Go",
+            "/services.com.UcmView/Back",
             "/services.com.NmView/SetVpn", "/services.com.NmView/AddWifi"};
         const char* debug[] = {
             "/services.com.SupervisorView/StartChild", "/services.com.SupervisorView/InjectSignal",
@@ -324,7 +323,7 @@ int main() {
             const Result r = call(channel_as(port, ca.cert_pem, gs_other), kProvision);
             CHECK(denied(r) && r.msg.find("provisioner") != std::string::npos,
                   "gs with CN gs-2: Provision denied by the CN gate (%s)", r.msg.c_str());
-            CHECK(allowed(call(channel_as(port, ca.cert_pem, gs_other), "/services.com.UcmView/RequestUpdate")),
+            CHECK(allowed(call(channel_as(port, ca.cert_pem, gs_other), "/services.com.UcmView/Start")),
                   "gs with CN gs-2: RequestUpdate allowed");
         }
         CHECK(denied(call(channel_as(port, ca.cert_pem, op_as_gs), kProvision)),
@@ -386,7 +385,7 @@ int main() {
             auto ch_rig = channel_as(port, ca.cert_pem, rig);
             CHECK(allowed(call(ch_rig, "/services.com.SupervisorView/StartChild")), "dev run: StartChild open");
             CHECK(allowed(call(ch_rig, "/services.com.Provisioning/Provision")), "dev run: Provision open");
-            CHECK(allowed(call(ch_rig, "/services.com.UcmView/RequestUpdate")), "dev run: RequestUpdate open");
+            CHECK(allowed(call(ch_rig, "/services.com.UcmView/Start")), "dev run: Start open");
             srv->Shutdown();
         }
     }

@@ -219,7 +219,7 @@ node atomic PerManager {
         // PERSISTENT (under $THEIA_ROOT, not /tmp): an OTA migration's pre-<ver>
         // snapshot is the rollback anchor, and a mid-update REBOOT must not lose
         // it (a /tmp dir is wiped on boot → a rolled-back board with no anchor).
-        // theia-migrate/UcmGate write here on the OTA path.
+        // theia-migrate writes here on the OTA path.
         snapshot_dir : string = "/opt/theia/dbbackup"
     }
 }

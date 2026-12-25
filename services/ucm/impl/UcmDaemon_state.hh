@@ -1,22 +1,18 @@
-// State struct for UcmDaemon — APP-OWNED, WRITE-ONCE.
-//
-// `artheia gen-fc` seeds this once and then NEVER overwrites
-// it (unless --force). The node's persistent state is app behaviour,
-// which gen-fc does NOT derive from the .art — so you own this file.
-// Add the fields the node's handlers / init() need here; the generated
-// lib/UcmDaemon.hh #includes it and binds it as the GenServer
-// State type.
-
+// State of UcmDaemon, owned by hand. What it knows of a campaign is in the store, not here.
 #pragma once
 
+#include "impl/campaign.h"
+
 #include <cstdint>
-#include <string>
 
 namespace ara::ucm {
 
 struct UcmDaemonState {
-    // Add app fields here, e.g.:
-    //   int32_t counter = 0;
+    Budget   budget;
+    bool     enforce_sm{false}, enforce_nm{false}, enforce_phm{false};
+    uint32_t min_net_state{6}, window_start_min{0}, window_end_min{0};
+    uint32_t sm{UINT32_MAX}, net{UINT32_MAX}, health{0};       // UINT32_MAX: never heard
+    bool     quiet{false};                                     // the store's silence was already logged
 };
 
 }  // namespace ara::ucm

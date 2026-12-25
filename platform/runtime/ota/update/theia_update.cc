@@ -702,6 +702,10 @@ void Board::need_campaign(const json& app) {
         throw Refused("REFUSED: " + mine + "none is open for " + b + " with this release");
     rec_["campaign"] = c.value("name", string());
     rec_["try"] = c.value("try", 0);
+    // The settings are the vehicle's, not the board's: of the boards that get one release, the lowest number migrates them.
+    const auto nr = [](const string& s) { return std::atoi(s.substr(s.rfind('-') + 1).c_str()); };
+    for (const auto& [other, release] : c["boards"].items())
+        if (release == field("artifact") && nr(other) < nr(b)) rec_["migrated_by"] = other;
     say("one of several boards: update '" + field("campaign") + "', try " + std::to_string(rec_.value("try", 0)));
 }
 
@@ -720,7 +724,7 @@ int Board::hold() {
     }
     const string state = c.value("state", string());
     if (state == "open") return 21;
-    if (state == "go") {
+    if (state == "go" || state == "done") {                          // done: the others kept it already, by the same go
         rec_["go"] = true;
         save();
         say("all boards run it: go");
@@ -783,7 +787,8 @@ void Board::install() {
 
     const std::set<string> excused = resting();
     step("switching");
-    if (fs::exists(to / "migration" / "migration.json")) {
+    if (const string other = field("migrated_by"); !other.empty()) say("the settings are " + other + "'s to migrate");
+    else if (fs::exists(to / "migration" / "migration.json")) {
         rec_["migrating"] = true;
         save();
         migrate("forward", to);

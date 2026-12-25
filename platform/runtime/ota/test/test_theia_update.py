@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Live: theia-update over small boards in temporary folders, each with a real supervisor.
 
-  [PER=…/per] test_theia_update.py SUPERVISOR THEIA_UPDATE [NAME ...]      without PER the cases of the shared store are left out
+  [PER=…/per] [UCM=…/ucm UCM_TRY=…/ucm-try] test_theia_update.py SUPERVISOR THEIA_UPDATE [NAME ...]
+  without PER the cases of the shared store are left out, without UCM those of UCM itself
 
 Needs AF_TIPC. Every case has a board of its own (a machine number of its own), and they run side by side.
 """
@@ -309,6 +310,27 @@ def together(b):
         check(b.rc == 0 and b.current == "releases/runtime-1.0" and "zonal-1: CHECK FAILED" in b.record["reason"],
               "together: the record keeps the other board's reason", b)
 
+        part = {"./migration/migration.json": {"artifact": "demo", "steps": []}}
+        b.program(b.root / "bin/theia-migrate", f"#!/bin/sh\necho $1 >> {b.d}/migrate\n")
+        files = app(**part)
+        files["./app.json"]["together"] = True
+        b.package("demo-1.0", files)
+        first, twin = "other-0", {"boards": {me: "demo-1.0", "other-0": "demo-1.0"}}
+        lay(nr=2, **twin)
+        b.do("ArtifactRollback")
+        check(not (b.d / "migrate").exists() and first in b.record.get("migrated_by", ""),
+              "together: the settings are migrated by the lowest number, once", b)
+        lay(nr=2, boards={me: "demo-1.0", "other-0": "another-1.0"})
+        b.do("ArtifactRollback")
+        check((b.d / "migrate").read_text() == "forward\nrollback\n", "together: another board's release does not migrate for this one", b)
+        pack()
+
+        lay(nr=2)
+        say("done", nr=2)
+        check(b.call("hold") == 0 and b.record["go"] is True, "together: done of the same try: the others kept it by the same go", b)
+        b.do("ArtifactRollback")
+        check(b.current == "releases/runtime-1.0" and b.record["result"] == "back", "together: the power goes between go and commit: back", b)
+
         lay(nr=3)
         say("go", nr=3)
         check(b.call("hold") == 0 and b.record["go"] is True, "together: go", b)
@@ -320,6 +342,124 @@ def together(b):
         pack("demo-1.1", word=False)
         check(b.do("ArtifactInstall") == 0 and b.call("hold") == 0 and b.do("ArtifactCommit") == 0,
               "together: false: a board alone waits for nobody", b)
+    finally:
+        for p in started:
+            p.kill()
+
+
+@case
+def ucm(b):
+    """UCM itself over a real store: this board is real, zonal-1 a record written by hand."""
+    if not (os.environ.get("PER") and os.environ.get("UCM")):
+        print("SKIP ucm: PER and UCM are not set", flush=True)
+        return
+    me, started, env = f"m-{b.n}", [], {**b.env, "THEIA_PG_SUPERVISOR_INSTANCE": str(b.n)}
+
+    def daemon(**params):
+        config = b.d / "ucm-config"
+        config.mkdir(exist_ok=True)
+        (config / "ucm.json").write_text(json.dumps({"package": "system.services.ucm", "nodes": {"ucm_daemon": params}}))
+        p = subprocess.Popen([str(Path(os.environ["UCM"]).resolve()), f"--tipc=ucm_daemon=:{b.n}"], cwd=b.d, stdout=open(b.d / "ucm.log", "a"),
+                             stderr=subprocess.STDOUT, env={**env, "THEIA_CONFIG_DIR": str(config)})
+        started.append(p)
+        return p
+
+    def ask(*args):
+        r = subprocess.run([os.environ["UCM_TRY"], *map(str, args)], env=env, capture_output=True, text=True, timeout=60)
+        return json.loads(r.stdout) if r.returncode == 0 else {"silent": True}
+
+    def state(want, wait=12):
+        end = time.monotonic() + wait
+        while (c := ask("show")).get("state") != want and time.monotonic() < end:
+            time.sleep(0.3)
+        return c if c.get("state") == want else {"not": want, **c}
+
+    begun = [7]
+
+    def zonal(step, result="", nr=1, reason="", release="demo-1.0", name="spring"):
+        v = json.dumps({"board": "zonal-1", "artifact": release, "campaign": name, "try": nr, "step": step, "result": result, "reason": reason, "started": begun[0]})
+        assert subprocess.run([STORE_TRY, str(b.n), "update/zonal-1", v]).returncode == 0
+
+    def start(name="spring", release="demo-1.0"):
+        return ask("start", name, f"{me}={release}=dev-a", f"zonal-1={release}=dev-b")
+
+    def pack(version="demo-1.0"):
+        f = app()
+        f["./app.json"]["together"] = True
+        b.package(version, f)
+
+    b.start()
+    try:
+        d = daemon()
+        end = time.monotonic() + 10
+        while (a := start()).get("silent") and time.monotonic() < end:
+            time.sleep(0.2)
+        check(a.get("accepted") is False and "store does not answer" in a["reason"], f"ucm: no store, no campaign: {a}", b)
+        check(ask("show")["valid"] is False, "ucm: and it says that it does not know", b)
+        p = per(b, started)
+        check(ask("show").get("state") == 0, "ucm: there never was one", b)
+        a = start()
+        check(a == {"accepted": True, "reason": "", "try": 1}, f"ucm: opened: {a}", b)
+        check("is not over" in start("summer")["reason"], "ucm: one at a time", b)
+        pack()
+        check(b.do("ArtifactInstall") == 0 and b.call("hold") == 21, "ucm: the board lays it and holds", b)
+        d.kill()
+        d.wait()
+        d = daemon()
+        check(state(1)["boards"][0]["step"] == "checked", "ucm: started anew in the middle, it knows it all", b)
+        zonal("checked")
+        c = state(3)
+        check(c.get("state") == 3 and [x["device"] for x in c["boards"]] == ["dev-a", "dev-b"], f"ucm: all held: go, by itself: {c}", b)
+        check("too late" in ask("back", "spring", 1, "no")["reason"], "ucm: no way back after the go", b)
+        check(b.call("hold") == 0 and b.do("ArtifactCommit") == 0, "ucm: the board commits", b)
+        time.sleep(4)
+        check(state(3, 1).get("state") == 3, "ucm: go stands while a board has not said its word", b)
+        p.kill()                                                     # the store is away, and comes back empty
+        p.wait()
+        time.sleep(3)
+        check(ask("show")["valid"] is False, "ucm: the store is away: it says so, and lives", b)
+        p = per(b, started)
+
+        d.kill()
+        d.wait()
+        d = daemon(require_user_confirm=1, open_budget_s=25)
+        while start("x").get("silent"):
+            time.sleep(0.2)
+        zonal("checked", name="x", release="demo-1.0")
+        ask("back", "x", 1, "wrong day")
+        c = state(5)
+        check(c.get("reason") == "wrong day", f"ucm: a person says back, and why: {c}", b)
+        zonal("done", "good", name="x")
+        check("runs demo-1.0 already" in start()["reason"], "ucm: a board that runs it", b)
+        zonal("laying", release="demo-1.1")
+        check("in the middle of an update" in start(release="demo-1.1")["reason"], "ucm: a board in the middle of one", b)
+        zonal("done", "back", reason="old", release="demo-1.1")
+        a = start(release="demo-1.1")
+        nr, begun[0] = a["try"], 8
+        check(a["accepted"] and nr == 2, f"ucm: the number runs on, though the name was there before: {a}", b)
+        time.sleep(3)
+        check(ask("show").get("state") == 1, "ucm: what zonal-1 wrote before the opening is no word", b)
+        pack("demo-1.1")
+        b.do("ArtifactInstall")
+        no = ask("go", "spring", nr)
+        check(no["accepted"] is False and "'zonal-1' does not run it yet" in no["reason"], f"ucm: a person's go, too early: {no}", b)
+        zonal("checked", release="demo-1.1", nr=nr)
+        check(state(2).get("state") == 2, "ucm: held, a person is asked", b)
+        check("the open one" in ask("go", "spring", 1)["reason"], "ucm: the go of another try", b)
+        check(ask("go", "spring", nr)["accepted"] and b.call("hold") == 0 and b.do("ArtifactCommit") == 0, "ucm: a person's go", b)
+        zonal("done", "back", reason="ends again", release="demo-1.1", nr=nr)
+        c = state(6)
+        check("zonal-1: ends again" in c.get("reason", "") and f"kept by {me}" in c["reason"], f"ucm: one kept it, one did not: broken, named: {c}", b)
+        a = start(release="demo-1.2")
+        c = state(5, 32)
+        check(a["try"] == nr + 1 and "the time is over" in c.get("reason", "") and "zonal-1" in c["reason"], f"ucm: nobody reports: over by itself: {a} {c}", b)
+
+        d.kill()
+        d.wait()
+        d = daemon(enforce_sm=1)
+        while (a := start(release="demo-1.2")).get("silent"):
+            time.sleep(0.2)
+        check(a["accepted"] is False and "state does not allow it" in a["reason"], f"ucm: the state machine was never heard: not now: {a}", b)
     finally:
         for p in started:
             p.kill()

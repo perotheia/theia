@@ -103,15 +103,10 @@ DEPLOYMENT = DeploymentLayer(
             start_cmd=Explicit('bin/shwa'), function_group=Explicit('services'),
             fg_states={"Startup", "Running"},
         ),
-        ProcessLayer(
-            name='vucm', executable=Explicit('//services/vucm/main:vucm'),
-            start_cmd=Explicit('bin/vucm'), function_group=Explicit('services'),
-            fg_states={"Startup", "Running"},
-        ),
     }),
     applications=ApplicationSetLayer(applications={
         # one AA bundling every process; host bound by the variant.
-        ApplicationLayer(name='services', processes={'com', 'crypto', 'diag', 'fw', 'idsm', 'log', 'nm', 'osi', 'per', 'phm', 'rds', 'sm', 'tsync', 'ucm', 'shwa', 'vucm'}),
+        ApplicationLayer(name='services', processes={'com', 'crypto', 'diag', 'fw', 'idsm', 'log', 'nm', 'osi', 'per', 'phm', 'rds', 'sm', 'tsync', 'ucm', 'shwa'}),
     }),
 )
 
@@ -253,24 +248,7 @@ PROCESS_NODES = {   'com': {   'modules': ['services/com'],
                'nodes': [   {   'name': 'ucm_daemon',
                                 'reporting': True,
                                 'tipc_instance': '0',
-                                'tipc_type': '0x8001000E'},
-                            {   'name': 'ucm_gate',
-                                'reporting': True,
-                                'tipc_instance': '0',
-                                'tipc_type': '0x8001003E'},
-                            {   'name': 'ucm_fsm',
-                                'reporting': True,
-                                'tipc_instance': '0',
-                                'tipc_type': '0x8001001E'}]},
-    'vucm': {   'modules': ['services/vucm'],
-                'nodes': [   {   'name': 'vucm_gate',
-                                 'reporting': True,
-                                 'tipc_instance': '0',
-                                 'tipc_type': '0x8001005E'},
-                             {   'name': 'vucm_campaign',
-                                 'reporting': True,
-                                 'tipc_instance': '0',
-                                 'tipc_type': '0x80010050'}]}}
+                                'tipc_type': '0x8001000E'}]}}
 
 
 # Per-process static params defaults derived from the .art at
@@ -313,8 +291,16 @@ PROCESS_PARAMS = {   'com': {   'nodes': {'com_grpc_proxy': {'grpc_listen': '0.0
                                                     'enabled': True},
                               'tsync_ctl': {'poll_ms': 100}},
                  'package': 'system.services.tsync'},
-    'ucm': {'nodes': {}, 'package': 'system.services.ucm'},
-    'vucm': {'nodes': {}, 'package': 'system.services.vucm'}}
+    'ucm': {   'nodes': {   'ucm_daemon': {   'enforce_nm': 0,
+                                              'enforce_phm': 0,
+                                              'enforce_sm': 0,
+                                              'go_budget_s': 2100,
+                                              'min_net_state': 6,
+                                              'open_budget_s': 1200,
+                                              'require_user_confirm': 0,
+                                              'window_end_min': 0,
+                                              'window_start_min': 0}},
+               'package': 'system.services.ucm'}}
 
 
 # Per-process etcd config-defaults derived from the .art at
@@ -361,13 +347,14 @@ PROCESS_CONFIG_DEFAULTS = {   'com': {'configs': {}, 'package': 'system.services
               'package': 'system.services.fw'},
     'idsm': {   'configs': {   'idsm_daemon': {   'art_package': 'system.services.idsm',
                                                   'config_type': 'IdsmConfig',
-                                                  'digest': 'cfg_2ae527cb19bbcc13',
+                                                  'digest': 'cfg_23e20cb8d7b7c3ee',
                                                   'proto_type': 'system_services_idsm_IdsmConfig',
                                                   'values': {   'bpf_object_path': '',
                                                                 'elf_digests': '',
                                                                 'escalate_severity': 4,
                                                                 'expected_listeners': 'com:7700,com:7710,com:7711',
                                                                 'grpc_servers': 'com',
+                                                                'known_fcs': 'com,crypto,log,nm,osi,per,sm,tsync,ucm,shwa,fw,idsm,p1,p2,p3,p4',
                                                                 'mock_event_path': '',
                                                                 'poll_ms': 500,
                                                                 'proc_scan': True,
@@ -442,27 +429,4 @@ PROCESS_CONFIG_DEFAULTS = {   'com': {'configs': {}, 'package': 'system.services
                                                                'source': 'ptp',
                                                                'source_timeout_ms': 3000}}},
                  'package': 'system.services.tsync'},
-    'ucm': {   'configs': {   'ucm_gate': {   'art_package': 'system.services.ucm',
-                                              'config_type': 'UcmConfig',
-                                              'digest': 'cfg_144bb81e70faf02b',
-                                              'proto_type': 'system_services_ucm_UcmConfig',
-                                              'values': {   'releases_root': '/opt/theia/releases',
-                                                            'retain_releases': 3,
-                                                            'verify_budget_ms': 30000}}},
-               'package': 'system.services.ucm'},
-    'vucm': {   'configs': {   'vucm_campaign': {   'art_package': 'system.services.vucm',
-                                                    'config_type': 'VucmConfig',
-                                                    'digest': 'cfg_6d5542b29f5200f1',
-                                                    'proto_type': 'system_services_vucm_VucmConfig',
-                                                    'values': {   'authorize_budget_ms': 60000,
-                                                                  'auto_confirm_in_window': False,
-                                                                  'confirm_budget_ms': 120000,
-                                                                  'enforce_nm': False,
-                                                                  'enforce_phm': False,
-                                                                  'enforce_sm': False,
-                                                                  'min_net_state': 6,
-                                                                  'require_user_confirm': False,
-                                                                  'validate_budget_ms': 30000,
-                                                                  'window_end_min': 0,
-                                                                  'window_start_min': 0}}},
-                'package': 'system.services.vucm'}}
+    'ucm': {'configs': {}, 'package': 'system.services.ucm'}}

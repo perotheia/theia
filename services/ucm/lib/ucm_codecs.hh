@@ -26,105 +26,70 @@
 #include "RemoteCodec.hh"   // THEIA_DECLARE_REMOTE_CODEC
 #include "system/services/ucm/ucm.pb.h"
 
+#include "system/services/sm/sm.pb.h"
+#include "system/services/nm/nm.pb.h"
 #include "system/services/phm/phm.pb.h"
 
 
 
-#ifndef THEIA_CODEC_system_services_ucm_UcmProgress
-#define THEIA_CODEC_system_services_ucm_UcmProgress
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_UcmProgress)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvStartUpdate
-#define THEIA_CODEC_system_services_ucm_EvStartUpdate
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvStartUpdate)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvDownloaded
-#define THEIA_CODEC_system_services_ucm_EvDownloaded
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvDownloaded)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvValidated
-#define THEIA_CODEC_system_services_ucm_EvValidated
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvValidated)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvStaged
-#define THEIA_CODEC_system_services_ucm_EvStaged
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvStaged)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvInstalled
-#define THEIA_CODEC_system_services_ucm_EvInstalled
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvInstalled)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvRestarted
-#define THEIA_CODEC_system_services_ucm_EvRestarted
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvRestarted)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvVerified
-#define THEIA_CODEC_system_services_ucm_EvVerified
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvVerified)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvProvisional
-#define THEIA_CODEC_system_services_ucm_EvProvisional
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvProvisional)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvConfirmed
-#define THEIA_CODEC_system_services_ucm_EvConfirmed
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvConfirmed)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvFailed
-#define THEIA_CODEC_system_services_ucm_EvFailed
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvFailed)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_EvRolledBack
-#define THEIA_CODEC_system_services_ucm_EvRolledBack
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_EvRolledBack)
-#endif
-#ifndef THEIA_CODEC_system_services_phm_PhmHealthStatus
-#define THEIA_CODEC_system_services_phm_PhmHealthStatus
-THEIA_DECLARE_REMOTE_CODEC(system_services_phm_PhmHealthStatus)
-#endif
-#ifndef THEIA_CODEC_system_services_ucm_PackageManifest
-#define THEIA_CODEC_system_services_ucm_PackageManifest
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_PackageManifest)
+#ifndef THEIA_CODEC_system_services_ucm_StartRequest
+#define THEIA_CODEC_system_services_ucm_StartRequest
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_StartRequest)
 #endif
 #ifndef THEIA_CODEC_system_services_ucm_UcmReply
 #define THEIA_CODEC_system_services_ucm_UcmReply
 THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_UcmReply)
 #endif
-#ifndef THEIA_CODEC_system_services_ucm_ConfirmRequest
-#define THEIA_CODEC_system_services_ucm_ConfirmRequest
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_ConfirmRequest)
+#ifndef THEIA_CODEC_system_services_ucm_GoRequest
+#define THEIA_CODEC_system_services_ucm_GoRequest
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_GoRequest)
 #endif
-#ifndef THEIA_CODEC_system_services_ucm_CancelRequest
-#define THEIA_CODEC_system_services_ucm_CancelRequest
-THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_CancelRequest)
+#ifndef THEIA_CODEC_system_services_ucm_BackRequest
+#define THEIA_CODEC_system_services_ucm_BackRequest
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_BackRequest)
+#endif
+#ifndef THEIA_CODEC_system_services_ucm_CampaignRequest
+#define THEIA_CODEC_system_services_ucm_CampaignRequest
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_CampaignRequest)
+#endif
+#ifndef THEIA_CODEC_system_services_ucm_CampaignStatus
+#define THEIA_CODEC_system_services_ucm_CampaignStatus
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_CampaignStatus)
+#endif
+#ifndef THEIA_CODEC_system_services_ucm_BoardRequest
+#define THEIA_CODEC_system_services_ucm_BoardRequest
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_BoardRequest)
+#endif
+#ifndef THEIA_CODEC_system_services_ucm_BoardStatus
+#define THEIA_CODEC_system_services_ucm_BoardStatus
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_BoardStatus)
+#endif
+#ifndef THEIA_CODEC_system_services_sm_SmStateMsg
+#define THEIA_CODEC_system_services_sm_SmStateMsg
+THEIA_DECLARE_REMOTE_CODEC(system_services_sm_SmStateMsg)
+#endif
+#ifndef THEIA_CODEC_system_services_nm_NmStatusMsg
+#define THEIA_CODEC_system_services_nm_NmStatusMsg
+THEIA_DECLARE_REMOTE_CODEC(system_services_nm_NmStatusMsg)
+#endif
+#ifndef THEIA_CODEC_system_services_phm_PhmHealthStatus
+#define THEIA_CODEC_system_services_phm_PhmHealthStatus
+THEIA_DECLARE_REMOTE_CODEC(system_services_phm_PhmHealthStatus)
 #endif
 
 // FC-wide enum aliases — the enum TYPE and each VALUE inside the FC namespace, so
-// impl code writes the readable `UpdateKind` / `UK_SOFTWARE`
+// impl code writes the readable `CampaignState` / `CMP_NONE`
 // instead of nanopb's double-prefixed name
 // (system_services_ucm_<Enum>_<Enum>_<VALUE>). Emitted ONCE here (this header
 // is #pragma once + included by every node header) — NOT per-node, so two node
 // headers in one TU don't redefine them.
 namespace ara::ucm {
-using UpdateKind = system_services_ucm_UpdateKind;
-inline constexpr UpdateKind UK_SOFTWARE = system_services_ucm_UpdateKind_UpdateKind_UK_SOFTWARE;
-inline constexpr UpdateKind UK_CONFIG = system_services_ucm_UpdateKind_UpdateKind_UK_CONFIG;
-using UpdateScope = system_services_ucm_UpdateScope;
-inline constexpr UpdateScope US_FULL = system_services_ucm_UpdateScope_UpdateScope_US_FULL;
-inline constexpr UpdateScope US_PARTIAL = system_services_ucm_UpdateScope_UpdateScope_US_PARTIAL;
-using UcmState = system_services_ucm_UcmState;
-inline constexpr UcmState IDLE = system_services_ucm_UcmState_UcmState_IDLE;
-inline constexpr UcmState DOWNLOADED = system_services_ucm_UcmState_UcmState_DOWNLOADED;
-inline constexpr UcmState VALIDATED = system_services_ucm_UcmState_UcmState_VALIDATED;
-inline constexpr UcmState STAGED = system_services_ucm_UcmState_UcmState_STAGED;
-inline constexpr UcmState INSTALLING = system_services_ucm_UcmState_UcmState_INSTALLING;
-inline constexpr UcmState RESTARTING = system_services_ucm_UcmState_UcmState_RESTARTING;
-inline constexpr UcmState VERIFYING = system_services_ucm_UcmState_UcmState_VERIFYING;
-inline constexpr UcmState ACTIVE = system_services_ucm_UcmState_UcmState_ACTIVE;
-inline constexpr UcmState ROLLBACK = system_services_ucm_UcmState_UcmState_ROLLBACK;
-inline constexpr UcmState PROVISIONAL = system_services_ucm_UcmState_UcmState_PROVISIONAL;
-using ActivationState = system_services_ucm_ActivationState;
-inline constexpr ActivationState ACT_NONE = system_services_ucm_ActivationState_ActivationState_ACT_NONE;
-inline constexpr ActivationState ACT_PROVISIONAL = system_services_ucm_ActivationState_ActivationState_ACT_PROVISIONAL;
-inline constexpr ActivationState ACT_CONFIRMED = system_services_ucm_ActivationState_ActivationState_ACT_CONFIRMED;
+using CampaignState = system_services_ucm_CampaignState;
+inline constexpr CampaignState CMP_NONE = system_services_ucm_CampaignState_CampaignState_CMP_NONE;
+inline constexpr CampaignState CMP_OPEN = system_services_ucm_CampaignState_CampaignState_CMP_OPEN;
+inline constexpr CampaignState CMP_HELD = system_services_ucm_CampaignState_CampaignState_CMP_HELD;
+inline constexpr CampaignState CMP_GO = system_services_ucm_CampaignState_CampaignState_CMP_GO;
+inline constexpr CampaignState CMP_DONE = system_services_ucm_CampaignState_CampaignState_CMP_DONE;
+inline constexpr CampaignState CMP_BACK = system_services_ucm_CampaignState_CampaignState_CMP_BACK;
+inline constexpr CampaignState CMP_BROKEN = system_services_ucm_CampaignState_CampaignState_CMP_BROKEN;
 }  // namespace ara::ucm

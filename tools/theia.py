@@ -2243,7 +2243,7 @@ def _inject_resources(deb: Path, machine_dir: Path) -> int:
 
 # The two runtime service ROLES the services deb carries config for. `master` is
 # the full-platform coordinator (all FCs); `zonal` is the per-board worker slice
-# (ucm + shwa). The rig declares both as machines (name == role), so one
+# (shwa). The rig declares both as machines (name == role), so one
 # serialize pass emits both slices — see _generate_role_configs.
 _SERVICES_ROLES = ("master", "zonal")
 
@@ -4034,10 +4034,9 @@ def cmd_release_swp(args: list[str]) -> int:
         _sh.copy2(new_schema, stage / "schema.json")
     # (c3) The CONFIG-migration part: the per-dlopen plugin .so's + their
     # reviewed transform.json's + migration.json (the step manifest). This is
-    # DATA for the on-device executor — the migration runs in C++ inside
-    # UcmGate (EvInstalled: Snapshot + MigrateBulk from the staged release,
-    # per the P4 redesign), NOT a python driver. The probe/artheia env does
-    # NOT ship to rigs, so NO python runs on-device; UcmGate reads exactly
+    # DATA for the on-device executor — the migration runs in C++ in
+    # theia-migrate (Snapshot + MigrateBulk from the laid release), NOT a python driver. The probe/artheia env does
+    # NOT ship to rigs, so NO python runs on-device; theia-migrate reads exactly
     # these files from releases/<ver>/migration/.
     if config_steps:
         mdir_stage = stage / "migration"
@@ -4053,7 +4052,7 @@ def cmd_release_swp(args: list[str]) -> int:
                          "plugin", "transform")} for st in config_steps]},
             indent=2) + "\n")
         print(f"theia release-swp: packed config-migration part "
-              f"({len(config_steps)} step(s) + plugins; UcmGate executes)",
+              f"({len(config_steps)} step(s) + plugins; theia-migrate executes)",
               file=sys.stderr)
     # The plane-index fields the GS catalog reads, all DERIVED from the manifest.
     swp_meta = {"abi": abi, "arity": arity, "roles": roles, "on": swp_on,
@@ -4494,8 +4493,7 @@ def cmd_cert(args: list[str]) -> int:
 def cmd_release_role(args: list[str]) -> int:
     """Build a per-board ROLE .mender artifact for the L4-C vehicle campaign.
 
-    The L4-C update STORY: V-UCM fans RequestUpdate to each board's UCM with a
-    BUNDLE base; each UCM resolves ITS role slice (<bundle>/<role>.mender, role =
+    One artifact per role: each board gets ITS role slice (<bundle>/<role>.mender, role =
     the board's machine name) and runs `mender install` of it. This verb builds
     that per-board role artifact: a `theia-release`-type Mender artifact carrying
     the board's runtime+services tree (/opt/theia/{bin,lib}), which the on-device
@@ -4525,7 +4523,7 @@ def cmd_release_role(args: list[str]) -> int:
     Output:
       dist/roles/<role>-<V>.mender   the role Mender artifact (theia-release module)
       → s3://theia-roles/<fleet>/<V>/<role>.mender   (when --s3 given) — the bundle
-        base V-UCM passes as the manifest artifact_path."""
+        base."""
     import json   # noqa: F401
     import os
     import shutil as _sh

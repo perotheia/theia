@@ -105,7 +105,7 @@ per-role runtime + manifest come from the **S3 runtime plane**
 
 The framework services manifest is **role-keyed**: exactly two machines whose
 name IS the role — `master` (full platform, etcd, all singletons) and `zonal`
-(the worker slice: shwa+ucm). `1 master, N zonal, all named zonal`; N-arity is a
+(the worker slice: shwa). `1 master, N zonal, all named zonal`; N-arity is a
 DEPLOY fact (colony fans the one zonal slice onto N boards), the framework names
 no boards. **Always pass `role`** so colony pulls the right `manifest/<role>/`
 slice.

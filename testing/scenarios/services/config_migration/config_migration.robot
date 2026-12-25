@@ -8,8 +8,7 @@ Documentation    OTA config-migration, end to end and LIVE against etcd-backed p
 ...
 ...              This runs the ON-DEVICE overlay path: `theia-migrate forward`
 ...              does Snapshot(pre-<artifact>) + PerManager.MigrateBulk over TIPC
-...              (per dlopen's the plugin .so), the same call UcmGate's EvInstalled
-...              runs for a UCM-adopted update; `theia-migrate rollback` does
+...              (per dlopen's the plugin .so); `theia-migrate rollback` does
 ...              RestoreSnapshot (the config rollback a PHM-unhealthy update fires
 ...              alongside the SW rollback). The assertion is the etcd KEYSPACE:
 ...              the stored shape digest flips v1 → v2 and back.

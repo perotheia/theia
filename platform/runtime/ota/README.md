@@ -178,3 +178,6 @@ What was in the former release's own `executor.json` and is not in the new one i
 ## Not here yet
 
 An update that brings plugins: `theia-update` lays no file in that folder.
+
+Asking whether the vehicle is parked: neither `theia-update` nor UCM does. `theia-state --is PARKED` answers it for a script on
+the board (0: yes; 1: another state; 3: State Management does not answer).

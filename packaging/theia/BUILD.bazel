@@ -188,7 +188,7 @@ _SERVICES_PROGRAMS = {"//services/%s/main:%s" % (n, n): "/opt/theia/bin/" + n fo
     "diag",
     "fw",
     "idsm",
-]}
+]} | {"//services/sm/ask:theia-state": "/opt/theia/bin/theia-state"}  # for a script: may an update begin (PARKED)?
 
 pkg_deb(
     name = "theia-runtime_deb",

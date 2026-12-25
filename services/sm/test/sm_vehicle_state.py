@@ -4,7 +4,9 @@
 Starts its own sm, so it needs no running stack. In a private namespace:
 
   unshare -Urn sh -c 'ip link set lo up && \\
-      python services/sm/test/sm_vehicle_state.py bazel-bin/services/sm/main/sm'
+      python services/sm/test/sm_vehicle_state.py bazel-bin/services/sm/main/sm bazel-bin/services/sm/ask/theia-state'
+
+With theia-state, each state is asked by that program too.
 """
 import os
 import subprocess
@@ -17,6 +19,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "artheia"))
 from artheia.gen_server.probe import ArtheiaContext  # noqa: E402
 
+NAMES = "OFF STARTING RUNNING DEGRADED UPDATE SHUTDOWN PARKED READY DRIVING".split()
 OFF, STARTING, RUNNING, DEGRADED, UPDATE, SHUTDOWN, PARKED, READY, DRIVING = range(9)
 V_UNKNOWN, V_PARKED, V_READY, V_DRIVING = range(4)
 fails = 0
@@ -41,6 +44,18 @@ def main():
         got = state()[0]
         print("ok  " if got == want else "FAIL", "-", what, f"(state {got}, want {want})", flush=True)
         fails += got != want
+        asked(NAMES[want], what)
+
+    def asked(want, what):
+        global fails
+        if len(sys.argv) < 3:
+            return
+        ask = lambda *a: subprocess.run([os.path.abspath(sys.argv[2]), *a], capture_output=True, text=True, timeout=10)
+        other = "DRIVING" if want == "PARKED" else "PARKED"
+        got = (ask().stdout.strip(), ask("--is", want).returncode, ask("--is", other).returncode)
+        if got != (want, 0, 1):
+            fails += 1
+            print("FAIL - theia-state:", what, got, flush=True)
 
     def send(msg, **kw):
         p.cast("SmGate", msg, **kw)
@@ -91,6 +106,13 @@ def main():
         send("VehicleObserved", state=V_DRIVING)
         send("ShutdownRequest")
         expect(SHUTDOWN, "shutdown from a vehicle state")
+        if len(sys.argv) > 2:
+            sm.terminate()
+            sm.wait(10)
+            for args, code in (((), 3), (("--is", "PARKED"), 3), (("--is", "parked"), 2), (("-i", "x"), 2), (("-i", "7", "--is", "PARKED"), 3)):
+                got = subprocess.run([os.path.abspath(sys.argv[2]), *args], capture_output=True, timeout=10).returncode
+                print("ok  " if got == code else "FAIL", "- without State Management: theia-state", *args, got, flush=True)
+                fails += got != code
     finally:
         p.stop()
         sm.terminate()

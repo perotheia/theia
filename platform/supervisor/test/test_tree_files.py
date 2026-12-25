@@ -86,7 +86,7 @@ try:
     check(steady > 0 and radio > 0, "the base tree and the file's group run from the start")
     check(tree("list") == (0, "taken     radio.json 1.0"), "list: " + tree("list")[1])
 
-    # Watched for the whole 30 s, beside everything that follows.
+    # Watched until its third new start, beside everything that follows.
     lay("restless", group("restless", "1", "/bin/sh", "-c", "sleep 4"))
     restless = subprocess.Popen([TREE, "reload", "--check", "restless"], env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True)
@@ -129,7 +129,7 @@ try:
     check(tree("reload", "--check", "video")[0] == 1, "--check of a file that is not there: 1")
 
     out = restless.communicate(timeout=40)[0].strip()
-    check(restless.returncode == 1, f"one that ends every 4 s: {out.splitlines()[-1]!r}")
+    check(restless.returncode == 1 and "was started again 3 times" in out, f"one that ends every 4 s: {out.splitlines()[-1]!r}")
     (folder / "restless.json").unlink()
     tree("reload")
 

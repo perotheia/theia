@@ -54,7 +54,10 @@ int no_answer() {
     return 3;
 }
 
-// NAME's children that start with the group run, each with one and the same process for 10 s.
+// NAME's children that start with the group run, each with one and the same process for 10 s. A slow board may take its time
+// for that; one that is started again for the third time is broken, and that is said at once.
+constexpr int Within = 180;
+constexpr int Again = 3;
 int healthy(Link& link, const std::string& name) {
     const supervisor::TreeFolder folder = supervisor::tree_folder();
     std::string version;
@@ -71,8 +74,8 @@ int healthy(Link& link, const std::string& name) {
         std::fprintf(stderr, "theia-tree: %s.json: %s\n", name.c_str(), e.what());
         return 1;
     }
-    const auto end = Clock::now() + std::chrono::seconds(30);
-    std::map<std::string, int> pids;
+    const auto end = Clock::now() + std::chrono::seconds(Within);
+    std::map<std::string, int> pids, last, again;
     auto since = Clock::now();
     std::string missing;
     while (Clock::now() < end) {
@@ -88,7 +91,16 @@ int healthy(Link& link, const std::string& name) {
                 return 1;
             }
             if (it == rows.end() || it->second.pid <= 0) missing = c->worker.name;
-            else now[it->first] = it->second.pid;
+            else {
+                const int pid = it->second.pid;
+                now[it->first] = pid;
+                auto& was = last[it->first];
+                if (was && was != pid && ++again[it->first] >= Again) {
+                    std::fprintf(stderr, "theia-tree: %s: %s was started again %d times\n", name.c_str(), it->first.c_str(), Again);
+                    return 1;
+                }
+                was = pid;
+            }
         }
         if (!missing.empty() || now != pids) { pids = now; since = Clock::now(); }
         else if (Clock::now() - since >= std::chrono::seconds(10)) {
@@ -97,8 +109,8 @@ int healthy(Link& link, const std::string& name) {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
     }
-    std::fprintf(stderr, "theia-tree: %s: %s within 30 s\n", name.c_str(),
-                 missing.empty() ? "no 10 s without a restart" : ("'" + missing + "' does not run").c_str());
+    std::fprintf(stderr, "theia-tree: %s: %s within %d s\n", name.c_str(),
+                 missing.empty() ? "no 10 s without a restart" : ("'" + missing + "' does not run").c_str(), Within);
     return 1;
 }
 

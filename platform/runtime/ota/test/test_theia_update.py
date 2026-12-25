@@ -835,6 +835,37 @@ def runtime_as_update(b):
 
 
 @case
+def plugins_stay(b):
+    """A plugin's file of the tree lies outside the release: an update of the whole release and the way back leave it."""
+    home = b.root / "plugins/radio/bin"
+    home.mkdir(parents=True)
+    b.program(home / "radio")
+    group = tree()["children"][0]
+    group.update(name="radio", version="1.2.0", children=[{**tree("radio_daemon")["children"][0]["children"][0],
+                                                           "start_cmd": [str(home / "radio"), "1000"]}])
+    (b.d / "tree.d/radio.json").write_text(json.dumps(group))
+    for p in (b.d, b.d / "tree.d", b.d / "tree.d/radio.json", b.root, b.root / "plugins", home.parent, home):
+        p.chmod(0o755)                    # the supervisor refuses what a group may write
+    b.start()
+
+    def there(what):
+        end = time.monotonic() + 5
+        while b.runs("radio") is None and time.monotonic() < end:
+            time.sleep(0.1)
+        check(b.rc == 0 and b.runs("radio") == "plugins/radio", f"plugins: {what}", b)
+
+    there("a file of the tree runs beside the release")
+    old = b.supervisor()
+    b.package("runtime-2.0", {"./bin/com": SLEEP, "./config/executor.json": tree("com")}, kind="theia-release", name="release.tar.gz")
+    b.do("ArtifactInstall")
+    check(b.supervisor() != old and b.runs("com") == "releases/runtime-2.0", "plugins: another release, another supervisor", b)
+    there("it comes back with the supervisor of a new whole release")
+    b.do("ArtifactRollback")
+    check(b.current == "releases/runtime-1.0", "plugins: the former release", b)
+    there("and with that of the way back")
+
+
+@case
 def small_things(b):
     """No supervisor needed: the lab's opt-out, long names, first, wrong use, the shims."""
     b.package("demo-1.0", {**app(), "./share/" + "long/" * 40 + "name": "x"})

@@ -163,6 +163,18 @@ python3 platform/runtime/ota/test/test_theia_update.py bazel-bin/platform/superv
 
 By hand on a rig: `mender-update install X.mender`, then `mender-update commit` or `mender-update rollback`.
 
+## Plugins
+
+A plugin whose group is a file in `/usr/lib/theia/tree.d` lies outside the release: the supervisor that starts with a new
+release, or with the former one on the way back, reads the folder again and starts it. Two things to know:
+
+- The check looks at the release's own programs. A plugin that does not run with the new release does not send the update
+  back: look with `theia-tree list`.
+- A name or a TIPC address that the new release has itself is taken: the plugin's file is then refused, with the reason in
+  the supervisor's log and in `theia-tree list`.
+
+What was in the former release's own `executor.json` and is not in the new one is gone; the update names it (`WARNING: runs with …`).
+
 ## Not here yet
 
-The plugins of an image after an update of its whole release: a release takes them out of the tree.
+An update that brings plugins: `theia-update` lays no file in that folder.

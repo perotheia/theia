@@ -671,12 +671,14 @@ void Supervisor::ctl_on_heartbeat(const std::string& node_name, pid_t pid,
     // A node's dropped pg messages (runtime PgDrops.hh): never silent. Each RISE is
     // one warning here (the node's own log names the type, once per type); the total
     // rides NodeState.pg_drops.
-    if (pg_drops > s.pg_drops)
+    auto& had = s.node_drops[node_name];     // a process's nodes may each count their own
+    if (pg_drops > had)
         engine_log().warn("pg: node " + node_name + " (pid " +
                           std::to_string(static_cast<int>(pid)) + ") dropped " +
-                          std::to_string(pg_drops - s.pg_drops) + " pg message(s), " +
+                          std::to_string(pg_drops - had) + " pg message(s), " +
                           std::to_string(pg_drops) + " in all: see its log");
-    s.pg_drops = pg_drops;
+    had = pg_drops;
+    s.pg_drops = std::max(s.pg_drops, pg_drops);
     // The process beats, but one of its nodes has been in the same handler for long.
     constexpr uint32_t kBusyWarnMs = 3000;
     if (busy_limit_ms ? busy_ms > busy_limit_ms : busy_ms >= kBusyWarnMs) {
@@ -1797,7 +1799,8 @@ int Supervisor::run() {
                 // window from now to send its next beat. A genuinely dead child
                 // still won't beat and is caught next round.
                 const auto shift = tick_gap - milliseconds(1000);
-                for (auto& kv : heartbeats_) kv.second.last_seen += shift;
+                for (auto& kv : heartbeats_)
+                    kv.second.last_seen = std::min(now, kv.second.last_seen + shift);
                 std::ostringstream m;
                 m << "watchdog: engine loop stalled "
                   << duration_cast<milliseconds>(tick_gap).count()
@@ -2695,7 +2698,13 @@ void Supervisor::check_heartbeats() {
         }
         it = watchdog_kill_.erase(it);
     }
-    constexpr milliseconds kMaxAge{3000};  // 3s = 3 missed beats at 1Hz
+    // A child hangs when it is silent while the others beat: 3 beats at 1 Hz. When most
+    // of them are silent at the same time, it is the machine that has no time for them
+    // (a slow board under load), and to end them all would take the platform down for
+    // nothing: that is waited for, but not for ever.
+    constexpr milliseconds kMaxAge{3000};
+    constexpr milliseconds kAllSilent{20000};
+    constexpr int kMissed = 3;
 
     // Drop entries for pids that aren't alive any more (avoids growing
     // unbounded as workers get restarted with new pids).
@@ -2704,6 +2713,19 @@ void Supervisor::check_heartbeats() {
     for (auto* w : alive) {
         if (w->pid > 0) by_pid[w->pid] = w;
     }
+
+    size_t heard = 0;
+    for (const auto& [p, s] : heartbeats_) heard += s.last_seen > last_check_;
+    const bool beats_come = heard * 2 >= heartbeats_.size();
+    if (!beats_come && !silence_said_)
+        log_warn("watchdog: only " + std::to_string(heard) + " of " + std::to_string(heartbeats_.size()) +
+                 " were heard in the last second: the machine is short of time; none is judged by it");
+    silence_said_ = !beats_come;
+    for (auto& [p, s] : heartbeats_) {
+        if (s.last_seen > last_check_) s.missed = 0;
+        else if (beats_come) ++s.missed;
+    }
+    last_check_ = now;
 
     for (auto it = heartbeats_.begin(); it != heartbeats_.end(); ) {
         const pid_t hb_pid = it->first;
@@ -2725,7 +2747,7 @@ void Supervisor::check_heartbeats() {
             continue;
         }
         auto age = duration_cast<milliseconds>(now - it->second.last_seen);
-        if (age > kMaxAge) {
+        if ((age > kMaxAge && it->second.missed >= kMissed) || age > kAllSilent) {
             if (w) {
                 std::ostringstream msg;
                 msg << "watchdog: " << w->name << " (pid=" << w->pid

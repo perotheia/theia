@@ -665,7 +665,7 @@ private:
 
     // Watchdog state (phase 4): last heartbeat timestamp per pid + the
     // last seq we saw. ``check_heartbeats()`` runs every tick of the
-    // main loop; pids that have missed `kHeartbeatMaxAge` get SIGTERMed
+    // main loop; pids that were silent while the others beat get SIGTERMed
     // and the restart strategy kicks in via the normal on_child_exit
     // path. We only watchdog pids that have ever delivered a beat —
     // children configured without a HeartbeatPublisher (most demo /
@@ -673,10 +673,14 @@ private:
     struct HeartbeatState {
         std::chrono::steady_clock::time_point last_seen;
         uint64_t                              last_seq{0};
-        uint64_t                              pg_drops{0};   // the last reported total
+        int                                   missed{0};     // ticks in which most of the others were heard and it was not
+        uint64_t                              pg_drops{0};   // the highest total that a node of it reported
+        std::map<std::string, uint64_t>       node_drops;    // and each node's own
         std::set<std::string>                 busy_warned;   // nodes named once as busy
     };
     std::map<pid_t, HeartbeatState>  heartbeats_;
+    std::chrono::steady_clock::time_point last_check_{};
+    bool silence_said_{false};
     void check_heartbeats();
     // The watchdog's stop: SIGTERM, and SIGKILL after the child's shutdown time if it
     // is still there. A process that hangs or is stopped does not follow SIGTERM. Not

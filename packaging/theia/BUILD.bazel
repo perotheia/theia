@@ -141,7 +141,7 @@ fi
 exit 0
 """
 
-_VERSION = "0.3.3"
+_VERSION = "0.3.4"
 
 # Debian runtime/-dev split: a RUNTIME-ONLY machine gets just the binaries (+ the
 # shared libs they link); everything build-time — sources, headers, protos, the
@@ -162,6 +162,34 @@ _DEB_ARCH = select({
     "//conditions:default": "amd64",
 })
 
+# What a board gets, once for every kind of package: a new program is added here and nowhere else.
+_RUNTIME_PROGRAMS = {
+    "//platform/supervisor/main:supervisor": "/opt/theia/bin/supervisor",
+    "//platform/supervisor/tree:theia-tree": "/opt/theia/bin/theia-tree",
+    # What a Mender update does on a board, and the migration of the settings it may bring.
+    "//platform/runtime/ota/update:theia-update": "/opt/theia/bin/theia-update",
+    "//tools/theia_migrate:theia-migrate": "/opt/theia/bin/theia-migrate",
+}
+
+# The same set as manifest.services.rig.
+_SERVICES_PROGRAMS = {"//services/%s/main:%s" % (n, n): "/opt/theia/bin/" + n for n in [
+    "com",
+    "per",
+    "sm",
+    "ucm",
+    "log",
+    "shwa",
+    "nm",
+    "osi",
+    "phm",
+    "rds",
+    "tsync",
+    "crypto",
+    "diag",
+    "fw",
+    "idsm",
+]} | {"//services/sm/ask:theia-state": "/opt/theia/bin/theia-state"}  # for a script: may an update begin (PARKED)?
+
 pkg_deb(
     name = "theia-runtime_deb",
     package = "theia-runtime",
@@ -170,13 +198,7 @@ pkg_deb(
     section = "misc",
     arch = _DEB_ARCH,
     postinst = _RUNTIME_POSTINST,
-    files = {
-        "//platform/supervisor/main:supervisor": "/opt/theia/bin/supervisor",
-        "//platform/supervisor/tree:theia-tree": "/opt/theia/bin/theia-tree",
-        # What a Mender update does on a board, and the migration of the settings it may bring.
-        "//platform/runtime/ota/update:theia-update": "/opt/theia/bin/theia-update",
-        "//tools/theia_migrate:theia-migrate": "/opt/theia/bin/theia-migrate",
-    },
+    files = _RUNTIME_PROGRAMS,
 )
 
 # ── theia-runtime-dev (build) ────────────────────────────────────────────────
@@ -257,23 +279,7 @@ pkg_deb(
     # (manifest.services.rig) supervises, so the executor.json tree and
     # the shipped binaries match (a child in the tree with no binary fails to exec
     # → 127 → takes services_sup down). Keep this in lockstep with manifest.services.rig.
-    files = {
-        "//services/com/main:com": "/opt/theia/bin/com",
-        "//services/per/main:per": "/opt/theia/bin/per",
-        "//services/sm/main:sm": "/opt/theia/bin/sm",
-        "//services/ucm/main:ucm": "/opt/theia/bin/ucm",
-        "//services/log/main:log": "/opt/theia/bin/log",
-        "//services/shwa/main:shwa": "/opt/theia/bin/shwa",
-        "//services/nm/main:nm": "/opt/theia/bin/nm",
-        "//services/osi/main:osi": "/opt/theia/bin/osi",
-        "//services/phm/main:phm": "/opt/theia/bin/phm",
-        "//services/rds/main:rds": "/opt/theia/bin/rds",
-        "//services/tsync/main:tsync": "/opt/theia/bin/tsync",
-        "//services/crypto/main:crypto": "/opt/theia/bin/crypto",
-        "//services/diag/main:diag": "/opt/theia/bin/diag",
-        "//services/fw/main:fw": "/opt/theia/bin/fw",
-        "//services/idsm/main:idsm": "/opt/theia/bin/idsm",
-    },
+    files = _SERVICES_PROGRAMS,
 )
 
 # ── theia-services-dev (build) ───────────────────────────────────────────────
@@ -385,12 +391,7 @@ pkg_rpm(
     summary = "Theia runtime: the supervisor binary (run-time fabric)",
     description = "Theia runtime: the supervisor binary (run-time fabric) and theia-migrate.",
     postinst = _RUNTIME_POSTINST,
-    files = {
-        "//platform/supervisor/main:supervisor": "/opt/theia/bin/supervisor",
-        "//platform/runtime/ota/update:theia-update": "/opt/theia/bin/theia-update",
-        "//tools/theia_migrate:theia-migrate": "/opt/theia/bin/theia-migrate",
-        "//platform/supervisor/tree:theia-tree": "/opt/theia/bin/theia-tree",
-    },
+    files = _RUNTIME_PROGRAMS,
 )
 
 pkg_rpm(
@@ -402,24 +403,7 @@ pkg_rpm(
     description = "Theia ARA platform services: com, per, sm, ucm, log, shwa and the rest (binaries).",
     requires = "theia-runtime",
     postinst = _SERVICES_POSTINST,
-    # Full service set — keep in lockstep with theia-services_deb + manifest.services.rig.
-    files = {
-        "//services/com/main:com": "/opt/theia/bin/com",
-        "//services/per/main:per": "/opt/theia/bin/per",
-        "//services/sm/main:sm": "/opt/theia/bin/sm",
-        "//services/ucm/main:ucm": "/opt/theia/bin/ucm",
-        "//services/log/main:log": "/opt/theia/bin/log",
-        "//services/shwa/main:shwa": "/opt/theia/bin/shwa",
-        "//services/nm/main:nm": "/opt/theia/bin/nm",
-        "//services/osi/main:osi": "/opt/theia/bin/osi",
-        "//services/phm/main:phm": "/opt/theia/bin/phm",
-        "//services/rds/main:rds": "/opt/theia/bin/rds",
-        "//services/tsync/main:tsync": "/opt/theia/bin/tsync",
-        "//services/crypto/main:crypto": "/opt/theia/bin/crypto",
-        "//services/diag/main:diag": "/opt/theia/bin/diag",
-        "//services/fw/main:fw": "/opt/theia/bin/fw",
-        "//services/idsm/main:idsm": "/opt/theia/bin/idsm",
-    },
+    files = _SERVICES_PROGRAMS,
 )
 
 # Convenience: build the bazel-buildable package set in one shot.

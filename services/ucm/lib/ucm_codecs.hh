@@ -26,9 +26,6 @@
 #include "RemoteCodec.hh"   // THEIA_DECLARE_REMOTE_CODEC
 #include "system/services/ucm/ucm.pb.h"
 
-#include "system/services/sm/sm.pb.h"
-#include "system/services/nm/nm.pb.h"
-#include "system/services/phm/phm.pb.h"
 
 
 
@@ -63,18 +60,6 @@ THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_BoardRequest)
 #ifndef THEIA_CODEC_system_services_ucm_BoardStatus
 #define THEIA_CODEC_system_services_ucm_BoardStatus
 THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_BoardStatus)
-#endif
-#ifndef THEIA_CODEC_system_services_sm_SmStateMsg
-#define THEIA_CODEC_system_services_sm_SmStateMsg
-THEIA_DECLARE_REMOTE_CODEC(system_services_sm_SmStateMsg)
-#endif
-#ifndef THEIA_CODEC_system_services_nm_NmStatusMsg
-#define THEIA_CODEC_system_services_nm_NmStatusMsg
-THEIA_DECLARE_REMOTE_CODEC(system_services_nm_NmStatusMsg)
-#endif
-#ifndef THEIA_CODEC_system_services_phm_PhmHealthStatus
-#define THEIA_CODEC_system_services_phm_PhmHealthStatus
-THEIA_DECLARE_REMOTE_CODEC(system_services_phm_PhmHealthStatus)
 #endif
 
 // FC-wide enum aliases — the enum TYPE and each VALUE inside the FC namespace, so

@@ -38,6 +38,7 @@ cc_library(
     name = "ucm_impl",
     srcs = [
         "UcmDaemon_handlers.cc",
+        "vehicle_link.h",
     ],
     copts = [
         "-std=c++17",

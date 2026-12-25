@@ -1083,6 +1083,9 @@ class UcmViewImpl final : public services::com::UcmView::Service {
         out->set_reason(r.reason);
         out->set_campaign(r.campaign);
         out->set_at(r.at);
+        out->set_runs(r.runs);
+        out->set_former(r.former);
+        out->set_silent_s(r.silent_s);
     }
 
 public:

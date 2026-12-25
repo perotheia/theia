@@ -209,10 +209,12 @@ def store(b):
     b.start()
     try:
         p = per(b, started)
-        check(b.call("report") == 0 and there() == {}, "store: a board without an update has nothing to say", b)
+        check(there() == {}, "store: a board that never reported is not there", b)
+        check(b.call("report") == 0 and there()["board"] == f"m-{b.n}" and there()["step"] == "done" and there()["result"] == "",
+              "store: a board without an update says that it is there, and what it runs", b)
         b.package("demo-1.0")
         b.do("ArtifactInstall")
-        check(there() == {**b.record, "board": f"m-{b.n}"} and there()["step"] == "checked", "store: checked, under update/<machine>-<number>", b)
+        check(there() == {**b.record, "board": f"m-{b.n}", "runs": "demo-1.0"} and there()["step"] == "checked", "store: checked, under update/<machine>-<number>", b)
         b.do("ArtifactCommit")
         check(there(f"m-{b.n}")["result"] == "good", "store: good", b)
         check(there("other") == {} and "no record of 'other'" in b.out, "store: nothing of a board that never wrote", b)
@@ -221,6 +223,14 @@ def store(b):
         check(b.rc == 1 and "REFUSED" in b.out.strip().splitlines()[-1], "store: the reason stays the last line", b)
         b.do("ArtifactRollback")
         check(there()["result"] == "refused" and "invalid release name" in there()["reason"], "store: refused, with the reason", b)
+        check(b.call("board") == 0 and b.out == f"m-{b.n}\n", "store: the board says its name", b)
+        renamed = app()
+        renamed["./manifest/m/executor.json"]["machine"] = "n"
+        b.package("demo-2.0", renamed)
+        b.do("ArtifactInstall")
+        check(b.call("board") == 0 and b.out == f"m-{b.n}\n" and there(f"m-{b.n}")["step"] == "checked",
+              "store: one update, one name, though the new tree calls the machine otherwise", b)
+        b.do("ArtifactRollback")
         rev = (b.d / "per.log").read_text().count("PutConfig")
         check(b.call("report") == 0 and (b.d / "per.log").read_text().count("PutConfig") == rev, "store: nothing new, nothing sent", b)
         p.kill()
@@ -330,6 +340,11 @@ def together(b):
         check(b.call("hold") == 0 and b.record["go"] is True, "together: done of the same try: the others kept it by the same go", b)
         b.do("ArtifactRollback")
         check(b.current == "releases/runtime-1.0" and b.record["result"] == "back", "together: the power goes between go and commit: back", b)
+        check(b.record["reason"] == "it held, and Mender gave up or was started anew", f"together: why: {b.record['reason']}", b)
+        lay(nr=2)
+        (b.state / "record.json").write_text(json.dumps({**b.record, "boot": "another"}))
+        b.do("ArtifactRollback")
+        check(b.record["reason"] == "the board was restarted while it held", f"together: a board that was off: {b.record['reason']}", b)
 
         lay(nr=3)
         say("go", nr=3)
@@ -374,11 +389,24 @@ def ucm(b):
             time.sleep(0.3)
         return c if c.get("state") == want else {"not": want, **c}
 
-    begun = [7]
+    begun, asks = [7], [0]
 
-    def zonal(step, result="", nr=1, reason="", release="demo-1.0", name="spring"):
-        v = json.dumps({"board": "zonal-1", "artifact": release, "campaign": name, "try": nr, "step": step, "result": result, "reason": reason, "started": begun[0]})
+    def zonal(step, result="", nr=1, reason="", release="demo-1.0", name="spring", runs="demo-0.9"):
+        asks[0] += 1
+        v = json.dumps({"board": "zonal-1", "artifact": release, "campaign": name, "try": nr, "step": step, "result": result, "reason": reason,
+                        "started": begun[0], "asked": asks[0] if step == "checked" else 0, "runs": runs, "from": "releases/demo-0.9"})
         assert subprocess.run([STORE_TRY, str(b.n), "update/zonal-1", v]).returncode == 0
+
+    def alive(want, wait=20, **held):
+        """Both boards hold and ask on, as Mender lets them, until UCM is at `want`."""
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            zonal("checked", **held)
+            b.call("hold")
+            if (c := ask("show")).get("state") == want:
+                return c
+            time.sleep(1)
+        return {"not": want, **c}
 
     def start(name="spring", release="demo-1.0"):
         return ask("start", name, f"{me}={release}=dev-a", f"zonal-1={release}=dev-b")
@@ -398,6 +426,11 @@ def ucm(b):
         check(ask("show")["valid"] is False, "ucm: and it says that it does not know", b)
         p = per(b, started)
         check(ask("show").get("state") == 0, "ucm: there never was one", b)
+        check(f"no board '{me}'" in start()["reason"], "ucm: a board that never reported is none", b)
+        b.call("report")
+        check("no board 'zonal-1'" in start()["reason"], "ucm: nor is the other", b)
+        zonal("done", release="demo-0.9")
+        begun[0] = 8
         a = start()
         check(a == {"accepted": True, "reason": "", "try": 1}, f"ucm: opened: {a}", b)
         check("is not over" in start("summer")["reason"], "ucm: one at a time", b)
@@ -407,8 +440,7 @@ def ucm(b):
         d.wait()
         d = daemon()
         check(state(1)["boards"][0]["step"] == "checked", "ucm: started anew in the middle, it knows it all", b)
-        zonal("checked")
-        c = state(3)
+        c = alive(3)
         check(c.get("state") == 3 and [x["device"] for x in c["boards"]] == ["dev-a", "dev-b"], f"ucm: all held: go, by itself: {c}", b)
         check("too late" in ask("back", "spring", 1, "no")["reason"], "ucm: no way back after the go", b)
         check(b.call("hold") == 0 and b.do("ArtifactCommit") == 0, "ucm: the board commits", b)
@@ -422,20 +454,24 @@ def ucm(b):
 
         d.kill()
         d.wait()
-        d = daemon(require_user_confirm=1, open_budget_s=25)
-        while start("x").get("silent"):
-            time.sleep(0.2)
-        zonal("checked", name="x", release="demo-1.0")
+        d = daemon(require_user_confirm=1, open_budget_s=60)
+        check(b.call("report") == 0 and ask("board", me)["release"] == "demo-1.0", "ucm: a store that lost everything is told again", b)
+        zonal("done", release="demo-0.9")
+        begun[0] = 9
+        a = start("x", "demo-1.5")
+        check(a["accepted"] and a["try"] == 1, f"ucm: and a campaign opens in it: {a}", b)
+        zonal("checked", name="x", release="demo-1.5")
         ask("back", "x", 1, "wrong day")
         c = state(5)
         check(c.get("reason") == "wrong day", f"ucm: a person says back, and why: {c}", b)
-        zonal("done", "good", name="x")
-        check("runs demo-1.0 already" in start()["reason"], "ucm: a board that runs it", b)
+        zonal("done", "good", name="x", release="demo-1.5")
+        zonal("done", "good", name="x", release="demo-1.0", runs="demo-1.0")
+        check("every board of it runs its release already" in start()["reason"], "ucm: nothing would change", b)
         zonal("laying", release="demo-1.1")
         check("in the middle of an update" in start(release="demo-1.1")["reason"], "ucm: a board in the middle of one", b)
         zonal("done", "back", reason="old", release="demo-1.1")
         a = start(release="demo-1.1")
-        nr, begun[0] = a["try"], 8
+        nr, begun[0] = a["try"], 10
         check(a["accepted"] and nr == 2, f"ucm: the number runs on, though the name was there before: {a}", b)
         time.sleep(3)
         check(ask("show").get("state") == 1, "ucm: what zonal-1 wrote before the opening is no word", b)
@@ -443,13 +479,42 @@ def ucm(b):
         b.do("ArtifactInstall")
         no = ask("go", "spring", nr)
         check(no["accepted"] is False and "'zonal-1' does not run it yet" in no["reason"], f"ucm: a person's go, too early: {no}", b)
-        zonal("checked", release="demo-1.1", nr=nr)
-        check(state(2).get("state") == 2, "ucm: held, a person is asked", b)
+        check(alive(2, release="demo-1.1", nr=nr).get("state") == 2, "ucm: held, a person is asked", b)
+        end = time.monotonic() + 17                                  # zonal-1 loses its power while the person looks
+        while time.monotonic() < end:
+            b.call("hold")
+            time.sleep(2)
+        c = ask("show")
+        quiet = {x["board"]: x["silent_s"] for x in c["boards"]}
+        check(c["state"] == 1 and quiet["zonal-1"] > 15 and quiet[me] == 0, f"ucm: a board that fell silent is not held, and is named: {c}", b)
+        no = ask("go", "spring", nr)
+        check(no["accepted"] is False and "'zonal-1' has not been heard of for" in no["reason"], f"ucm: no go without it: {no}", b)
+        check(alive(2, release="demo-1.1", nr=nr).get("state") == 2, "ucm: it is there again", b)
         check("the open one" in ask("go", "spring", 1)["reason"], "ucm: the go of another try", b)
-        check(ask("go", "spring", nr)["accepted"] and b.call("hold") == 0 and b.do("ArtifactCommit") == 0, "ucm: a person's go", b)
+        check(ask("go", "spring", nr)["accepted"], "ucm: a person's go", b)
+        time.sleep(3)
+        c = ask("show")
+        check(c["state"] == 2 and "asked once more" in c["reason"], f"ucm: each board shows itself once more: {c}", b)
+        check(alive(3, release="demo-1.1", nr=nr).get("state") == 3 and b.call("hold") == 0 and b.do("ArtifactCommit") == 0, "ucm: then it is said", b)
         zonal("done", "back", reason="ends again", release="demo-1.1", nr=nr)
         c = state(6)
         check("zonal-1: ends again" in c.get("reason", "") and f"kept by {me}" in c["reason"], f"ucm: one kept it, one did not: broken, named: {c}", b)
+
+        begun[0] = 11                                                # made whole: this board keeps demo-1.1, zonal-1 comes to it
+        a = start("whole", release="demo-1.1")
+        check(a["accepted"] and a["try"] == nr + 1, f"ucm: a broken vehicle: the board that changes is enough: {a}", b)
+        rows = {x["board"]: x for x in ask("show")["boards"]}
+        check(rows[me]["result"] == "good" and rows[me]["runs"] == "demo-1.1" and rows["zonal-1"]["result"] == "", f"ucm: this one is good at once: {rows}", b)
+        check(alive(2, name="whole", release="demo-1.1", nr=nr + 1).get("state") == 2 and ask("go", "whole", nr + 1)["accepted"]
+              and alive(3, name="whole", release="demo-1.1", nr=nr + 1).get("state") == 3, "ucm: and go", b)
+        zonal("done", "good", name="whole", release="demo-1.1", nr=nr + 1, runs="demo-1.1")
+        check(state(4).get("state") == 4 and b.current == "releases/demo-1.1", "ucm: whole again", b)
+        nr += 1
+        d.kill()
+        d.wait()
+        d = daemon(require_user_confirm=1, open_budget_s=25)
+        while ask("show").get("silent"):
+            time.sleep(0.2)
         a = start(release="demo-1.2")
         c = state(5, 32)
         check(a["try"] == nr + 1 and "the time is over" in c.get("reason", "") and "zonal-1" in c["reason"], f"ucm: nobody reports: over by itself: {a} {c}", b)
@@ -459,7 +524,7 @@ def ucm(b):
         d = daemon(enforce_sm=1)
         while (a := start(release="demo-1.2")).get("silent"):
             time.sleep(0.2)
-        check(a["accepted"] is False and "state does not allow it" in a["reason"], f"ucm: the state machine was never heard: not now: {a}", b)
+        check(a["accepted"] is False and "(SM) does not answer" in a["reason"], f"ucm: no state machine to ask: not now: {a}", b)
     finally:
         for p in started:
             p.kill()
@@ -473,7 +538,9 @@ def undisturbed(b, sup, what):
 @case
 def good_update(b):
     b.start()
-    b.package("demo-1.0", app(**{"./psp/driver.txt": "x", "./config/executor.json": "{}"}))
+    (b.root / "config/sm.json").write_text("the board's")
+    (b.root / "config/per.json").write_text("the board's")
+    b.package("demo-1.0", app(**{"./psp/driver.txt": "x", "./config/executor.json": "{}", "./manifest/m/per.json": "the package's"}))
     b.do("ArtifactInstall")
     check(b.rc == 0 and b.runs("app") == "releases/demo-1.0" and "check OK" in b.out,
           "good: checked in the install step, before anybody is asked for the commit", b)
@@ -488,9 +555,14 @@ def good_update(b):
     check((b.root / "releases/demo-1.0/psp/driver.txt").read_text() == "x" and
           json.loads((b.root / "releases/demo-1.0/config/executor.json").read_text()) == tree("com", "app"),
           "good: its other folders come along, but no config/ that nobody judged", b)
+    laid = b.root / "releases/demo-1.0/config"
+    check((laid / "sm.json").read_text() == "the board's" and (laid / "per.json").read_text() == "the package's",
+          "good: the services' settings come along from the runtime, the package's own go first", b)
     check(b.do("Cleanup") == 0 and b.runs("com") == "releases/demo-1.0", "good: com came along from the runtime", b)
     b.package("other-1.0", app("other"))
+    check("is not started by" not in b.out, "good: nothing was taken away, nothing is said", b)
     b.do("ArtifactInstall")
+    check("WARNING: runs with demo-1.0 and is not started by other-1.0: 'app'\n" in b.out, "good: a program that the next tree leaves out is named", b)
     check(b.rc == 0 and not (b.root / "releases/other-1.0/bin/app").exists() and b.runs("com") == "releases/other-1.0",
           "good: the next package stands on the runtime, not on the leftovers of the one before", b)
     b.do("ArtifactRollback")
@@ -763,6 +835,37 @@ def runtime_as_update(b):
 
 
 @case
+def plugins_stay(b):
+    """A plugin's file of the tree lies outside the release: an update of the whole release and the way back leave it."""
+    home = b.root / "plugins/radio/bin"
+    home.mkdir(parents=True)
+    b.program(home / "radio")
+    group = tree()["children"][0]
+    group.update(name="radio", version="1.2.0", children=[{**tree("radio_daemon")["children"][0]["children"][0],
+                                                           "start_cmd": [str(home / "radio"), "1000"]}])
+    (b.d / "tree.d/radio.json").write_text(json.dumps(group))
+    for p in (b.d, b.d / "tree.d", b.d / "tree.d/radio.json", b.root, b.root / "plugins", home.parent, home):
+        p.chmod(0o755)                    # the supervisor refuses what a group may write
+    b.start()
+
+    def there(what):
+        end = time.monotonic() + 5
+        while b.runs("radio") is None and time.monotonic() < end:
+            time.sleep(0.1)
+        check(b.rc == 0 and b.runs("radio") == "plugins/radio", f"plugins: {what}", b)
+
+    there("a file of the tree runs beside the release")
+    old = b.supervisor()
+    b.package("runtime-2.0", {"./bin/com": SLEEP, "./config/executor.json": tree("com")}, kind="theia-release", name="release.tar.gz")
+    b.do("ArtifactInstall")
+    check(b.supervisor() != old and b.runs("com") == "releases/runtime-2.0", "plugins: another release, another supervisor", b)
+    there("it comes back with the supervisor of a new whole release")
+    b.do("ArtifactRollback")
+    check(b.current == "releases/runtime-1.0", "plugins: the former release", b)
+    there("and with that of the way back")
+
+
+@case
 def small_things(b):
     """No supervisor needed: the lab's opt-out, long names, first, wrong use, the shims."""
     b.package("demo-1.0", {**app(), "./share/" + "long/" * 40 + "name": "x"})
@@ -787,6 +890,8 @@ def small_things(b):
           "first: a new runtime, and no name of the old one that lay in the same folder", b)
     check(b.call("first", "demo-1.0") == 1 and b.call("first", "../x") == 1 and b.current == "releases/runtime-1.1", "first: only runtimes", b)
     check(b.call("theia-app", "ArtifactInstall", "x") == 2 and b.call() == 2, "wrong use: 2", b)
+    no = subprocess.run(["sh", MODULES / "theia-swp", "ArtifactInstall", "x"], env=b.env, capture_output=True, text=True)
+    check(no.returncode == 1 and "comes with the package theia-runtime" in no.stderr, f"a module without theia-update names the package: {no.stderr}")
     os.link(UPDATE, b.root / "bin/theia-update") if os.stat(UPDATE).st_dev == os.stat(b.root).st_dev else \
         shutil.copy(UPDATE, b.root / "bin/theia-update")
     for m in ("theia-swp", "theia-release"):

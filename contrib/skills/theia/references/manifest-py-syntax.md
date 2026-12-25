@@ -161,7 +161,8 @@ counts is restarted for ever, as in any group.
 
 A plugin does not change `executor.json`. What it runs is one file, `/usr/lib/theia/tree.d/NAME.json`, and
 whoever lays it tells the supervisor to look (today by hand or the plugin's package; `theia-update` is to do
-it when an update brings plugins, which is not built yet):
+it when an update brings plugins, which is not built yet). An image with a fixed set of plugins lays their files itself, as
+files of its own packages; `theia-update` takes away only what it laid.
 
 ```json
 {"name": "radio", "version": "1.2.0", "strategy": "one_for_one", "max_restarts": 3, "max_seconds": 5,
@@ -181,6 +182,12 @@ theia-tree list                   # every file, its version, and why one is refu
   the same folder, so it has the same tree.
 - `reload`: a new file starts its group, a changed one is stopped and started anew, one that is gone is
   stopped and out of the tree. A file with the same content is not touched, and what is held stays held.
+- What an install step calls on a running board, after the programs and the file are laid: `theia-tree reload --check NAME`, once
+  for each file of the package, and nothing else. A new file starts its group, a changed one starts it anew, and with `--check`
+  one that is THE SAME does too, for its programs may be new: the `version` need not move. 1 is the step's failure. It takes
+  10 s or more. Do not restart the group beside it.
+- The way back is the same call after the former package is laid again. Did the former one have no such file, or is the package
+  taken out: the file away, then `theia-tree reload` without a name.
 - Refused, with the reason in the log, in `theia-tree list` and in `tdb ps`: a name or a TIPC address that the
   base tree or an earlier file has; a group in the group; a child `X` beside a group `X_sup`; a program that is
   not an absolute path, that is missing, or under `/opt/theia`; a `shutdown` over 30 s. A refused file does

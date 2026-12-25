@@ -46,7 +46,7 @@ bool answer(const Request& q, UcmAnswer& out) {
 }
 
 UcmBoardRow row(const system_services_ucm_BoardStatus& b) {
-    return {b.board, b.device, b.release, b.step, b.result, b.reason, b.campaign, b.at};
+    return {b.board, b.device, b.release, b.step, b.result, b.reason, b.campaign, b.at, b.runs, b.former, b.silent_s};
 }
 
 }  // namespace

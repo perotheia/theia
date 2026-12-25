@@ -94,6 +94,9 @@ def _run(argv: list[str], cwd: "Path | None" = None) -> int:
 
     `cwd` overrides the working dir — e.g. a framework bazel build runs from
     THEIA_ROOT when the consuming workspace has no MODULE.bazel of its own."""
+    if argv[:2] == ["bazel", "build"]:
+        # what is built to be laid somewhere says which commit it is (tdb info)
+        argv = [*argv[:2], "--stamp", f"--workspace_status_command={THEIA_ROOT / 'tools' / 'workspace_status.sh'}", *argv[2:]]
     print(f"$ {' '.join(argv)}", file=sys.stderr)
     env = os.environ.copy()
     ws = str(WORKSPACE)
@@ -458,7 +461,7 @@ def cmd_start(args: list[str]) -> int:
     brings it down. Either way a pidfile is written; idempotent (refuses if one
     is already up).
 
-    Pass an INSTANCE via `--instance N` (THEIA_SUPERVISOR_INSTANCE, default 0)."""
+    Pass an INSTANCE via `--instance N` (default 0)."""
     if "-h" in args or "--help" in args:
         print(cmd_start.__doc__, file=sys.stderr)
         return 0
@@ -563,7 +566,6 @@ def cmd_start(args: list[str]) -> int:
         # _stage_local lays). No $ROOT anchoring — matches the two-plane OTA model
         # (init_config resolves relative config against CWD=current).
         "THEIA_ROOT_DIR": _dest_abs,
-        "THEIA_SUPERVISOR_INSTANCE": instance,
         # The cluster machine index — a supervisor BOOT knob (not a node address):
         # the supervisor reads it to shift each CHILD's --tipc instance by N when
         # it builds the child's argv. The supervisor's OWN ctl address is passed
@@ -2774,9 +2776,10 @@ def _release_runtime_plane(target: str, args: list[str]) -> int:
     """Build (via `theia dist <target>`) + push the RUNTIME plane to S3.
 
     The runtime-plane counterpart to `theia release-swp` (the app/SWP plane):
-      theia release <target> [--arch A] [--version V] [--s3 URL] [--bucket B]
+      theia release <target> [--attr ATTR] [--arch A] [--version V] [--s3 URL] [--bucket B]
 
-    Builds the theia-runtime + theia-services .debs from the manifest (theia dist
+    Makes the manifest anew (`theia manifest <target>`) and builds the theia-runtime +
+    theia-services .debs from it (theia dist
     associates a runtime manifest with that Deb set), then `aws s3 cp`s them to
     s3://<bucket>/<ver>-<abi>/ — the versioned runtime plane colony provisions a
     fresh board from (the `runtime_build` a Distribution role references). Omit
@@ -2799,6 +2802,12 @@ def _release_runtime_plane(target: str, args: list[str]) -> int:
     allow_dev = _ALLOW_DEV_CERTS in args
     if _refuse_dev_certs_with_s3("theia release", args, s3_url):
         return 2
+
+    # The boards' trees go out with the packages: made anew here, or a release would ship what dist/manifest happened to hold.
+    attr = _opt("--attr")
+    if (rc := cmd_manifest([target] + (["--attr", attr] if attr else []))) != 0:
+        print("theia release: no manifest, nothing to push.", file=sys.stderr)
+        return rc
 
     # Build the runtime debs into dist/debian/ via the shared dist path (passes
     # --arch through so the runtime is released for the requested arch/os).
@@ -3025,7 +3034,7 @@ def cmd_release(args: list[str]) -> int:
 
     # A bare positional is the target — but SKIP option VALUES (`--arch host` has
     # "host" as the value, not a target). Track tokens consumed by a value-opt.
-    _VALUE_OPTS = {"--arch", "--distro", "--version", "--s3", "--bucket"}
+    _VALUE_OPTS = {"--arch", "--attr", "--distro", "--version", "--s3", "--bucket"}
     _skip = set()
     for i, a in enumerate(args):
         if a in _VALUE_OPTS and i + 1 < len(args):
@@ -4460,11 +4469,12 @@ def cmd_cert(args: list[str]) -> int:
             print(f"theia cert: no public key at {pub} — run "
                   "`theia cert generate` first.", file=sys.stderr)
             return 1
-        s3_url = _opt("--s3") or os.environ.get("THEIA_S3_URL")
+        s3_url = _opt("--s3") or (os.environ.get("THEIA_S3_URL")
+                                  or os.environ.get("THEIA_S3"))
         bucket = (_opt("--bucket") or os.environ.get("THEIA_RUNTIME_BUCKET")
                   or "theia-runtime")
         if not s3_url:
-            print("theia cert: no --s3 URL (or $THEIA_S3_URL) — where should the "
+            print("theia cert: no --s3 URL (or $THEIA_S3) — where should the "
                   "verify key go? (e.g. --s3 http://192.0.2.10:9000)",
                   file=sys.stderr)
             return 1
@@ -8078,10 +8088,7 @@ def cmd_rollout(args: list[str]) -> int:
               f"({ro.get('status','?')})")
         print(f"  target: {tgt.get('fleet') or tgt.get('group')}  "
               f"phase {cur}/{len(phases)}  ({ro.get('total_devices','?')} devices)")
-        # --ucm queries the ECU plane (ara::ucm FSM + ara::sm session over com) per
-        # phase, so `rollout status` shows the ON-DEVICE install lifecycle, not just
-        # Mender transport. A finished Mender deployment only means the bytes landed;
-        # UCM state (…→INSTALLING→VERIFYING→ACTIVE) is what confirms activation.
+        # --ucm: beside Mender's word, what each board's own update wrote (its step or result) and its state machine.
         want_ucm = "--ucm" in args
         for ph in phases:
             if not isinstance(ph, dict):
@@ -8103,11 +8110,11 @@ def cmd_rollout(args: list[str]) -> int:
                         print(f"      · {dev}: com unreachable ({d['error']})")
                         continue
                     p = d.get("progress", {}) or {}
-                    ucm = p.get("state_name") or (f"state {p.get('state')}"
-                                                  if p.get("state") is not None else "—")
+                    ucm = p.get("state_name") or "—"
                     sm = p.get("sm_state_name") or ("ok" if p.get("sm_ok") else "—")
-                    print(f"      · {dev}: UCM {ucm}  ·  SM {sm}")
-        for row in (r.get("sw_compare", []) if isinstance(r, dict) else []):
+                    print(f"      · {dev}: {ucm} {p.get('release') or ''}  ·  SM {sm}"
+                          + (f"  ({p['reason']})" if p.get("reason") else ""))
+        for row in (r.get("sw", []) if isinstance(r, dict) else []):
             if not isinstance(row, dict):
                 continue
             mark = "✓" if row.get("at_target") else "·"

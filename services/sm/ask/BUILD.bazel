@@ -1,0 +1,15 @@
+# HAND-OWNED. theia-state: State Management asked by a script on the board.
+
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "theia-state",
+    srcs = ["theia_state.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    linkopts = ["-lpthread"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//platform/supervisor/tree:link",
+        "//services/sm/lib:sm_lib",
+    ],
+)

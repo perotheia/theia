@@ -44,10 +44,21 @@ the own name and try is a `go` too: the others kept the release by the same word
 
 - **UCM's part.** `go` stands until every board has written `good` or `back` itself; only then `done`, or `broken` with the
   board's name. A campaign that gets no `go` within 20 minutes of its opening goes `back`: also when a board never reports.
-- **The one window left.** Power that goes between a board's `go` and its commit: Mender takes that board back, the others have
+  The minutes are counted on a clock that nobody sets, and begin anew when UCM itself is started anew; each board's own 30
+  minutes end it in any case.
+- **Which boards there are** the boards say themselves: `theia-update report` writes a first record before any update, and a
+  campaign with a name nobody has written is refused. One update, one name: `theia-update board` says it, the same until the
+  end though the new release may call the machine otherwise.
+- **A board that holds is there.** Each time Mender asks it, every 5 s, it writes `asked` anew; UCM sees by the change, on its
+  own clock, that it lives. Silent for 15 s: no `go`, not by UCM and not by a person, who is told the board's name. Once the go is wanted, each board must show itself once more before it is said.
+- **Made whole.** A board says in its record what `runs`. One that runs its release when the update is opened is `good` at once and
+  gets no package; one board that changes is enough. So after `broken` the same release, or the former one, for all boards is an
+  update like any other. The former one does not take back settings that the kept release had migrated.
+- **The one window left.** Power that goes between a board's `go` and its commit, or in the few seconds before the `go`: Mender takes that board back, the others have
   kept the release. The campaign ends as `broken`, naming the board; nothing is undone, a person decides.
 - **Who may write the key.** Whatever reaches `per` inside the vehicle's TIPC cluster: the vehicle is one trust. From outside only
   `com` leads there, and asks for the role `gs`.
+- **Who says go.** UCM itself; with `require_user_confirm` = 1 for `ucm_daemon` in board 0's `config/ucm.json` a person.
 - **Settings.** They are the vehicle's: of the boards that get one release, the lowest number migrates them, and restores them.
 
 | `result` | |
@@ -63,6 +74,9 @@ the own name and try is a `go` too: the others kept the release by the same word
 - **The running release**, and a package that is called `runtime-*`.
 - **Archives** (`.tar`, `.tar.gz`, `.tar.zst`) that hold anything but plain files and folders, an absolute path, a `..`, or that
   are damaged. Owner and rights in the archive are not taken, only "may be run".
+- **Not refused, but said:** a program that runs now and that the new tree does not start (`WARNING: runs with … and is not
+  started by …`). The check looks at the new tree's programs only. A plugin's belong into its own file, outside the release
+  (`/usr/lib/theia/tree.d`).
 - **A runtime that does not fit** `requires_runtime.txt` (major.minor): refused at once, so that Mender is not held up: the
   runtime comes first (the ground station does it in that order). `THEIA_SWP_RUNTIME_WAIT_S` lets a lab wait for it.
 - **A tree that cannot be read**, one that starts a program which is not in the release, one for another machine.
@@ -149,6 +163,21 @@ python3 platform/runtime/ota/test/test_theia_update.py bazel-bin/platform/superv
 
 By hand on a rig: `mender-update install X.mender`, then `mender-update commit` or `mender-update rollback`.
 
+## Plugins
+
+A plugin whose group is a file in `/usr/lib/theia/tree.d` lies outside the release: the supervisor that starts with a new
+release, or with the former one on the way back, reads the folder again and starts it. Two things to know:
+
+- The check looks at the release's own programs. A plugin that does not run with the new release does not send the update
+  back: look with `theia-tree list`.
+- A name or a TIPC address that the new release has itself is taken: the plugin's file is then refused, with the reason in
+  the supervisor's log and in `theia-tree list`.
+
+What was in the former release's own `executor.json` and is not in the new one is gone; the update names it (`WARNING: runs with …`).
+
 ## Not here yet
 
-The plugins of an image after an update of its whole release: a release takes them out of the tree.
+An update that brings plugins: `theia-update` lays no file in that folder.
+
+Asking whether the vehicle is parked: neither `theia-update` nor UCM does. `theia-state --is PARKED` answers it for a script on
+the board (0: yes; 1: another state; 3: State Management does not answer).

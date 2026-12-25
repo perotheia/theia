@@ -11,7 +11,8 @@ using namespace services_com;
 
 static json of(const UcmBoardRow& b) {
     return {{"board", b.board}, {"device", b.device}, {"release", b.release}, {"step", b.step}, {"result", b.result},
-            {"reason", b.reason}, {"campaign", b.campaign}, {"at", b.at}};
+            {"reason", b.reason}, {"campaign", b.campaign}, {"at", b.at},
+            {"runs", b.runs}, {"former", b.former}, {"silent_s", b.silent_s}};
 }
 
 int main(int argc, char** argv) {

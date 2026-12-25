@@ -1,3 +1,5 @@
 #!/bin/sh
 # Mender's update module for artifacts of type theia-swp: all of it is in theia-update (../update).
-exec "${THEIA_ROOT:-/opt/theia}/bin/theia-update" theia-swp "$@"
+u="${THEIA_ROOT:-/opt/theia}/bin/theia-update"
+[ -x "$u" ] || { echo "theia-swp: $u is missing: it comes with the package theia-runtime (0.3.3 or newer)" >&2; exit 1; }
+exec "$u" theia-swp "$@"

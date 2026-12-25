@@ -5,6 +5,9 @@
 // ONE record, key update/campaign: name, try, state, the release of each board. The boards whose packages say
 // "together" read it: none is laid without an open campaign, none is kept without its `go`.
 //
+//   A board that runs its release already is good from the beginning: so a broken vehicle is made whole again.
+//   A holding board shows every 5 s that it is there; one that is silent for 15 s holds up the `go`.
+//
 //   open  ── every board runs its release and checked it ─────────────► go ── every board kept it ──► done
 //    └── one refused or went back, the time is over, a person said so ► back    └── one did not ────► broken
 //
@@ -16,14 +19,10 @@
 
 package system.services.ucm
 
-import system.services.sm.*
-import system.services.nm.*
-import system.services.phm.*
-
 enum CampaignState {
     CMP_NONE   = 0   // there never was one
     CMP_OPEN   = 1   // packages are on their way, laid and checked
-    CMP_HELD   = 2   // all boards run it and wait; a person must say go (require_user_confirm)
+    CMP_HELD   = 2   // all boards run it, are there and wait; a person must say go (require_user_confirm)
     CMP_GO     = 3   // the boards commit
     CMP_DONE   = 4   // all of them kept it
     CMP_BACK   = 5   // all of them go back, or went
@@ -59,6 +58,9 @@ message BoardStatus {
     string reason   [max_size:256]
     string campaign [max_size:64]
     uint64 at                            // the board's clock, seconds
+    string runs     [max_size:72]        // the release that is current on it, by its own word
+    string former   [max_size:72]        // the one before the update that it speaks of
+    uint32 silent_s                      // it holds (checked) and has not asked for so long; 0 = it is there
 }
 message CampaignRequest { }
 message CampaignStatus {
@@ -81,20 +83,12 @@ interface clientServer UcmCtlIf {
     operation GetBoard(in r: BoardRequest)       returns BoardStatus
 }
 
-// Whether the vehicle may be updated now.
-interface senderReceiver SmStateStream   { data SmStateMsg sm_state }
-interface senderReceiver NmStatusStream  { data NmStatusMsg status }
-interface senderReceiver PhmHealthStream { data PhmHealthStatus health }
-
 node atomic UcmDaemon {
     tipc type=0x8001000E instance=0
     requires_timers
     tag = "UCMD"
     ports {
-        server   ctl      provides UcmCtlIf
-        receiver from_sm  requires SmStateStream
-        receiver from_nm  requires NmStatusStream
-        receiver from_phm requires PhmHealthStream
+        server ctl provides UcmCtlIf
     }
     // Read at the start; a vehicle's own values: deploy/config/<machine>/ucm.json.
     params {
@@ -104,6 +98,7 @@ node atomic UcmDaemon {
         go_budget_s : uint32 = 2100
         // 1: a person says go. 0: UCM does, as soon as every board is held.
         require_user_confirm : uint32 = 0
+        // Asked at the start of a campaign, not listened to: they announce changes only, and UCM may have begun after the last.
         // 1: a campaign is started only with the state machine RUNNING; the network at min_net_state (NetState) or
         // better; no health fault. And inside the window: minutes of the day, UTC; start > end spans midnight; 0/0 = always.
         enforce_sm : uint32 = 0

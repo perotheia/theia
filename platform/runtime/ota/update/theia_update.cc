@@ -177,9 +177,10 @@ public:
     void back();
     void cleanup();
     void first(const string& name);
-    bool report();
+    bool report(int64_t asked = 0);
     int  hold();
     bool print_record(string of) const;
+    bool print_board();
     // The reason of a failed step, for whoever reads the record; the step stays what it was.
     void failed(const string& why) {
         if (rec_.is_null()) return;
@@ -202,11 +203,21 @@ private:
     }
     void step(const char* s) {
         rec_["step"] = s;
+        rec_["boot"] = boot();
         save();
         // For the tests only, and never with the board's own record: the power is cut here.
         if (env("THEIA_UPDATE_CUT_AT", "") == s && state_ != "/var/lib/theia/update") ::raise(SIGKILL);
     }
     string field(const char* k) const { return rec_.is_object() ? rec_.value(k, string()) : string(); }
+    static string boot() { return stripped(read_file("/proc/sys/kernel/random/boot_id")); }
+    // Why an update that nobody judged goes back.
+    string stopped() const {
+        const string at = field("step");
+        const bool again = !field("boot").empty() && field("boot") != boot();
+        if (at == "checked" && !field("campaign").empty())
+            return again ? "the board was restarted while it held" : "it held, and Mender gave up or was started anew";
+        return again ? "the board was restarted at '" + at + "'" : "stopped at '" + at + "'";
+    }
     void finish(const char* result, const string& reason) {
         rec_["result"] = result;
         rec_["reason"] = reason;
@@ -216,7 +227,9 @@ private:
     // ---- the shared store: update/<board> --------------------------------------------------------
     // A vehicle has several boards of one machine (zonal): the number tells them apart. Not a number alone: per
     // would take it for the instance of the node to be told.
+    // One update, one name: the new release's tree may call the machine otherwise.
     string board() const {
+        if (field("step") != "done" && !field("board").empty()) return field("board");
         const string m = machine();
         return m.empty() ? "" : m + "-" + std::to_string(supervisor::this_machine(root_));
     }
@@ -400,6 +413,11 @@ void Board::lay(const fs::path& from, const fs::path& to) {
         fs::create_directories(to / n);
         copy_into(d.path(), to / n);
     }
+    // The services' settings (sm.json, com.json, …) come along with their programs; what says which tree this is does not.
+    static const std::set<string> kTree = {"executor.json", "execution.json", "application.json", "machine.json", "machines.json", "service.json"};
+    if (fs::is_directory(base / "config"))
+        for (const auto& f : fs::directory_iterator(base / "config"))
+            if (f.is_regular_file() && f.path().extension() == ".json" && !kTree.count(f.path().filename())) put_file(f.path(), to / "config" / f.path().filename());
     for (const auto& f : fs::directory_iterator(manifest))
         if (f.path().extension() == ".json") put_file(f.path(), to / "config" / f.path().filename());
     if (fs::exists(from / "manifest" / "machines.json")) put_file(from / "manifest" / "machines.json", to / "config" / "machines.json");
@@ -458,6 +476,19 @@ void Board::judge(const fs::path& release) {
     for (const auto& [name, exe] : processes(app_of(release)))
         if (::access((release / "bin" / exe).c_str(), X_OK) != 0)
             throw Refused("REFUSED: app.json names '" + name + "', and bin/" + exe + " is not in the release");
+}
+
+// What a release starts by itself. A tree that cannot be read: nothing.
+std::set<string> starts(const fs::path& release) {
+    std::set<string> out;
+    std::function<void(const supervisor::Node&)> look = [&](const supervisor::Node& n) {
+        for (const auto& c : n.sup.children)
+            if (c->is_supervisor()) look(*c);
+            else if (c->worker.run_on_start) out.insert(c->worker.name);
+    };
+    try { look(*supervisor::load_manifest(release / "config" / "executor.json")); }
+    catch (const std::exception&) { out.clear(); }
+    return out;
 }
 
 void Board::give_to_theia(const fs::path& release) const {
@@ -657,25 +688,36 @@ void Board::migrate(const char* verb, const fs::path& release) {
 
 // The update never waits for this and never fails by it: a board that works does not go back because nobody could be
 // told. The file `reported` holds what the store has; anything else is sent at the next call.
-bool Board::report() {
+bool Board::report(int64_t asked) {
     try {
         load();
-        if (rec_.is_null()) return true;
-        json r = rec_;
-        r["board"] = board();
+        // A board that never had an update says that it is there: UCM opens a campaign only for names that have reported.
+        json r = rec_.is_null() ? json{{"artifact", fs::path(link_of(current_)).filename().string()}, {"step", "done"}, {"result", ""}, {"reason", ""}, {"started", 0}} : rec_;
+        if (field("board").empty()) r["board"] = board();
+        r["runs"] = fs::path(link_of(current_)).filename().string();
+        if (asked) r["asked"] = asked;
         if (r["board"] == "") { warn("the record is not in the shared store: this board's tree does not say its machine"); return false; }
         if (const string why = r.value("reason", string()); why.size() > 1000) r["reason"] = why.substr(0, 1000);
         const string text = r.dump(-1, ' ', false, json::error_handler_t::replace);
-        const fs::path sent = state_ / "reported";
-        if (read_file(sent) == text) return true;
-        if (!theia::update::store_put(per_at(), "update/" + r["board"].get<string>(), text)) {
+        // Compared with the store, not with a note of what was sent: a store that lost its data is told again.
+        const string key = "update/" + r["board"].get<string>();
+        string has;
+        const bool there = theia::update::store_get(per_at(), key, has);
+        if (there && has == text) return true;
+        if (!there || !theia::update::store_put(per_at(), key, text)) {
             warn("the record is not in the shared store yet (step '" + field("step") + "'): per or etcd does not answer; it stays in " + record_.string());
             return false;
         }
-        write_file(sent, text);
         return true;
     } catch (const std::exception& e) { warn(string("the record is not in the shared store: ") + e.what()); }
     return false;
+}
+
+bool Board::print_board() {
+    load();
+    const string b = board();
+    if (!b.empty()) std::puts(b.c_str());
+    return !b.empty();
 }
 
 bool Board::print_record(string of) const {
@@ -723,7 +765,7 @@ int Board::hold() {
         return 1;
     }
     const string state = c.value("state", string());
-    if (state == "open") return 21;
+    if (state == "open") { report(std::time(nullptr)); return 21; }  // UCM sees by it that this board is still there
     if (state == "go" || state == "done") {                          // done: the others kept it already, by the same go
         rec_["go"] = true;
         save();
@@ -749,7 +791,8 @@ void Board::install() {
         take_back();
     }
     rec_ = {{"artifact", good_name(name) ? name : "?"}, {"type", type_}, {"started", static_cast<int64_t>(std::time(nullptr))},
-            {"from", link_of(current_)}, {"former_previous", link_of(previous_)}, {"result", ""}, {"reason", ""}};
+            {"board", ""}, {"from", link_of(current_)}, {"former_previous", link_of(previous_)}, {"result", ""}, {"reason", ""}};
+    rec_["board"] = board();
     step("judging");
     if (!good_name(name)) throw Refused("REFUSED: invalid release name in version.txt (one of [A-Za-z0-9._+-], at most 64)");
     const fs::path to = releases_ / name, part = releases_ / (".laying-" + name);
@@ -784,6 +827,12 @@ void Board::install() {
     fs::rename(part, to);
     ::sync();                                                        // all of it, before anything points to it
     say("laid releases/" + name);
+    // Allowed, a package may leave a program out; but the check below looks only at what the new tree names.
+    string gone_now;
+    const std::set<string> then = starts(to);
+    for (const auto& n : starts(now))
+        if (!then.count(n)) gone_now += (gone_now.empty() ? "'" : ", '") + n + "'";
+    if (!gone_now.empty()) warn("WARNING: runs with " + now.filename().string() + " and is not started by " + name + ": " + gone_now);
 
     const std::set<string> excused = resting();
     step("switching");
@@ -831,7 +880,7 @@ void Board::back() {
 }
 
 void Board::take_back() {
-    const string name = field("artifact"), at = field("step"), from = field("from"), why = field("reason");
+    const string name = field("artifact"), at = field("step"), from = field("from"), why = field("reason"), ended = why.empty() ? stopped() : why;
     if (name.empty()) { say("nothing to take back: no update was begun"); return; }
     if (at == "done" && (field("result") == "refused" || field("result") == "back")) { say("nothing to take back: " + name + " is off this board"); return; }
     std::error_code e;                                               // a power cut may have left them; never a release in use
@@ -870,7 +919,7 @@ void Board::take_back() {
         finish("back failed", string(e.what()) + (why.empty() ? "" : "; before that: " + why));
         throw Failure(string("ROLLBACK FAILED: ") + from + " is laid again and is not well: " + e.what());
     }
-    finish("back", why.empty() ? "stopped at '" + at + "'" : why);
+    finish("back", ended);
     say("the board runs " + from + " again");
 }
 
@@ -939,10 +988,11 @@ int main(int argc, char** argv) {
         try { return Board("", "").hold(); }
         catch (const std::exception& e) { warn(e.what()); return 1; }
     }
+    if (type == "board") return Board("", "").print_board() ? 0 : 1;
     if (type == "record") return Board("", "").print_record(state) ? 0 : 1;
     if ((type != "theia-swp" && type != "theia-release") || state.empty()) {
         std::fprintf(stderr, "theia-update theia-swp|theia-release STATE TREE\ntheia-update first runtime-VERSION\n"
-                             "theia-update hold\ntheia-update report\ntheia-update record [BOARD]\n");
+                             "theia-update hold\ntheia-update report\ntheia-update record [BOARD]\ntheia-update board\n");
         return 2;
     }
     if (state == "SupportsRollback") { std::puts("Yes"); return 0; }

@@ -50,9 +50,6 @@ using CampaignRequest = system_services_ucm_CampaignRequest;
 using CampaignStatus = system_services_ucm_CampaignStatus;
 using BoardRequest = system_services_ucm_BoardRequest;
 using BoardStatus = system_services_ucm_BoardStatus;
-using SmStateMsg = system_services_sm_SmStateMsg;
-using NmStatusMsg = system_services_nm_NmStatusMsg;
-using PhmHealthStatus = system_services_phm_PhmHealthStatus;
 
 
 
@@ -180,12 +177,6 @@ public:
     // TraceControl) the handler signature is identical and only
     // gets emitted once. handle_call/handle_cast dispatch by
     // request type, not by port.
-
-    void handle_cast(const SmStateMsg& msg, UcmDaemonState& s);
-
-    void handle_cast(const NmStatusMsg& msg, UcmDaemonState& s);
-
-    void handle_cast(const PhmHealthStatus& msg, UcmDaemonState& s);
 
 
     UcmReply handle_call(const StartRequest& req,

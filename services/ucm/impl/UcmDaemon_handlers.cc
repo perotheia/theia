@@ -86,6 +86,17 @@ UcmReply reply(bool ok, const std::string& reason, int64_t nr = 0) {
     return r;
 }
 
+// The wall clock may jump (a board without a battery gets its time late): the budgets run on the steady one. After a start of
+// this process they begin anew; the boards' own 30 minutes end it in any case.
+int64_t waited(UcmDaemonState& s, const json& c) {
+    const auto now = std::chrono::steady_clock::now();
+    if (std::string is = std::to_string(number(c, "try")) + " " + text(c, "state"); is != s.standing) {
+        s.standing = std::move(is);
+        s.since = now;
+    }
+    return std::chrono::duration_cast<std::chrono::seconds>(now - s.since).count();
+}
+
 constexpr const char* kAway = "the vehicle's shared store does not answer";
 
 // One look at the store and what follows from it. "" = done as asked, else why not.
@@ -109,7 +120,8 @@ std::string look(UcmDaemon& self, UcmDaemonState& s, const std::string& word = "
             for (const auto& b : boards_of(c))
                 if (const Heard h = heard(c, b, records[b]); h != Heard::Held && h != Heard::Good) return "'" + b + "' does not run it yet, or not well";
     }
-    if (!advance(c, records, std::time(nullptr), s.budget, word, why)) return "";
+    if (!advance(c, records, waited(s, c), s.budget, word, why)) return "";
+    if (text(c, "state") == "go") c["go_at"] = std::time(nullptr);
     if (!write(c)) return kAway;                                     // nothing is lost: seen again at the next look
     self.log().info("campaign '" + text(c, "name") + "' (try " + std::to_string(number(c, "try")) + "): " + text(c, "state") +
                     (text(c, "reason").empty() ? "" : ": " + text(c, "reason")));
@@ -202,7 +214,7 @@ CampaignStatus UcmDaemon::handle_call(const CampaignRequest& /*r*/, UcmDaemonSta
     }
     using S = system_services_ucm_CampaignState;
     o.state = static_cast<S>(state == "open" ? (held == o.boards_count ? 2 : 1) : state == "go" ? 3 : state == "done" ? 4 : state == "back" ? 5 : 6);
-    if (state == "open") o.ends_at = o.opened_at + static_cast<uint64_t>(s.budget.open_s);
+    if (state == "open") o.ends_at = static_cast<uint64_t>(std::max<int64_t>(0, std::time(nullptr) + s.budget.open_s - waited(s, c)));
     return o;
 }
 

@@ -8073,10 +8073,7 @@ def cmd_rollout(args: list[str]) -> int:
               f"({ro.get('status','?')})")
         print(f"  target: {tgt.get('fleet') or tgt.get('group')}  "
               f"phase {cur}/{len(phases)}  ({ro.get('total_devices','?')} devices)")
-        # --ucm queries the ECU plane (ara::ucm FSM + ara::sm session over com) per
-        # phase, so `rollout status` shows the ON-DEVICE install lifecycle, not just
-        # Mender transport. A finished Mender deployment only means the bytes landed;
-        # UCM state (…→INSTALLING→VERIFYING→ACTIVE) is what confirms activation.
+        # --ucm: beside Mender's word, what each board's own update wrote (its step or result) and its state machine.
         want_ucm = "--ucm" in args
         for ph in phases:
             if not isinstance(ph, dict):
@@ -8098,11 +8095,11 @@ def cmd_rollout(args: list[str]) -> int:
                         print(f"      · {dev}: com unreachable ({d['error']})")
                         continue
                     p = d.get("progress", {}) or {}
-                    ucm = p.get("state_name") or (f"state {p.get('state')}"
-                                                  if p.get("state") is not None else "—")
+                    ucm = p.get("state_name") or "—"
                     sm = p.get("sm_state_name") or ("ok" if p.get("sm_ok") else "—")
-                    print(f"      · {dev}: UCM {ucm}  ·  SM {sm}")
-        for row in (r.get("sw_compare", []) if isinstance(r, dict) else []):
+                    print(f"      · {dev}: {ucm} {p.get('release') or ''}  ·  SM {sm}"
+                          + (f"  ({p['reason']})" if p.get("reason") else ""))
+        for row in (r.get("sw", []) if isinstance(r, dict) else []):
             if not isinstance(row, dict):
                 continue
             mark = "✓" if row.get("at_target") else "·"

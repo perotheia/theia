@@ -209,7 +209,9 @@ def store(b):
     b.start()
     try:
         p = per(b, started)
-        check(b.call("report") == 0 and there() == {}, "store: a board without an update has nothing to say", b)
+        check(there() == {}, "store: a board that never reported is not there", b)
+        check(b.call("report") == 0 and there()["board"] == f"m-{b.n}" and there()["step"] == "done" and there()["result"] == "",
+              "store: a board without an update says that it is there, and what it runs", b)
         b.package("demo-1.0")
         b.do("ArtifactInstall")
         check(there() == {**b.record, "board": f"m-{b.n}"} and there()["step"] == "checked", "store: checked, under update/<machine>-<number>", b)
@@ -221,6 +223,14 @@ def store(b):
         check(b.rc == 1 and "REFUSED" in b.out.strip().splitlines()[-1], "store: the reason stays the last line", b)
         b.do("ArtifactRollback")
         check(there()["result"] == "refused" and "invalid release name" in there()["reason"], "store: refused, with the reason", b)
+        check(b.call("board") == 0 and b.out == f"m-{b.n}\n", "store: the board says its name", b)
+        renamed = app()
+        renamed["./manifest/m/executor.json"]["machine"] = "n"
+        b.package("demo-2.0", renamed)
+        b.do("ArtifactInstall")
+        check(b.call("board") == 0 and b.out == f"m-{b.n}\n" and there(f"m-{b.n}")["step"] == "checked",
+              "store: one update, one name, though the new tree calls the machine otherwise", b)
+        b.do("ArtifactRollback")
         rev = (b.d / "per.log").read_text().count("PutConfig")
         check(b.call("report") == 0 and (b.d / "per.log").read_text().count("PutConfig") == rev, "store: nothing new, nothing sent", b)
         p.kill()
@@ -398,6 +408,11 @@ def ucm(b):
         check(ask("show")["valid"] is False, "ucm: and it says that it does not know", b)
         p = per(b, started)
         check(ask("show").get("state") == 0, "ucm: there never was one", b)
+        check(f"no board '{me}'" in start()["reason"], "ucm: a board that never reported is none", b)
+        b.call("report")
+        check("no board 'zonal-1'" in start()["reason"], "ucm: nor is the other", b)
+        zonal("done", release="demo-0.9")
+        begun[0] = 8
         a = start()
         check(a == {"accepted": True, "reason": "", "try": 1}, f"ucm: opened: {a}", b)
         check("is not over" in start("summer")["reason"], "ucm: one at a time", b)
@@ -423,19 +438,22 @@ def ucm(b):
         d.kill()
         d.wait()
         d = daemon(require_user_confirm=1, open_budget_s=25)
-        while start("x").get("silent"):
-            time.sleep(0.2)
-        zonal("checked", name="x", release="demo-1.0")
+        check(b.call("report") == 0 and ask("board", me)["release"] == "demo-1.0", "ucm: a store that lost everything is told again", b)
+        zonal("done", release="demo-0.9")
+        begun[0] = 9
+        a = start("x", "demo-1.5")
+        check(a["accepted"] and a["try"] == 1, f"ucm: and a campaign opens in it: {a}", b)
+        zonal("checked", name="x", release="demo-1.5")
         ask("back", "x", 1, "wrong day")
         c = state(5)
         check(c.get("reason") == "wrong day", f"ucm: a person says back, and why: {c}", b)
-        zonal("done", "good", name="x")
+        zonal("done", "good", name="x", release="demo-1.5")
         check("runs demo-1.0 already" in start()["reason"], "ucm: a board that runs it", b)
         zonal("laying", release="demo-1.1")
         check("in the middle of an update" in start(release="demo-1.1")["reason"], "ucm: a board in the middle of one", b)
         zonal("done", "back", reason="old", release="demo-1.1")
         a = start(release="demo-1.1")
-        nr, begun[0] = a["try"], 8
+        nr, begun[0] = a["try"], 10
         check(a["accepted"] and nr == 2, f"ucm: the number runs on, though the name was there before: {a}", b)
         time.sleep(3)
         check(ask("show").get("state") == 1, "ucm: what zonal-1 wrote before the opening is no word", b)

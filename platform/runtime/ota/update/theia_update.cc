@@ -180,6 +180,7 @@ public:
     bool report();
     int  hold();
     bool print_record(string of) const;
+    bool print_board();
     // The reason of a failed step, for whoever reads the record; the step stays what it was.
     void failed(const string& why) {
         if (rec_.is_null()) return;
@@ -216,7 +217,9 @@ private:
     // ---- the shared store: update/<board> --------------------------------------------------------
     // A vehicle has several boards of one machine (zonal): the number tells them apart. Not a number alone: per
     // would take it for the instance of the node to be told.
+    // One update, one name: the new release's tree may call the machine otherwise.
     string board() const {
+        if (field("step") != "done" && !field("board").empty()) return field("board");
         const string m = machine();
         return m.empty() ? "" : m + "-" + std::to_string(supervisor::this_machine(root_));
     }
@@ -660,22 +663,31 @@ void Board::migrate(const char* verb, const fs::path& release) {
 bool Board::report() {
     try {
         load();
-        if (rec_.is_null()) return true;
-        json r = rec_;
-        r["board"] = board();
+        // A board that never had an update says that it is there: UCM opens a campaign only for names that have reported.
+        json r = rec_.is_null() ? json{{"artifact", fs::path(link_of(current_)).filename().string()}, {"step", "done"}, {"result", ""}, {"reason", ""}, {"started", 0}} : rec_;
+        if (field("board").empty()) r["board"] = board();
         if (r["board"] == "") { warn("the record is not in the shared store: this board's tree does not say its machine"); return false; }
         if (const string why = r.value("reason", string()); why.size() > 1000) r["reason"] = why.substr(0, 1000);
         const string text = r.dump(-1, ' ', false, json::error_handler_t::replace);
-        const fs::path sent = state_ / "reported";
-        if (read_file(sent) == text) return true;
-        if (!theia::update::store_put(per_at(), "update/" + r["board"].get<string>(), text)) {
+        // Compared with the store, not with a note of what was sent: a store that lost its data is told again.
+        const string key = "update/" + r["board"].get<string>();
+        string has;
+        const bool there = theia::update::store_get(per_at(), key, has);
+        if (there && has == text) return true;
+        if (!there || !theia::update::store_put(per_at(), key, text)) {
             warn("the record is not in the shared store yet (step '" + field("step") + "'): per or etcd does not answer; it stays in " + record_.string());
             return false;
         }
-        write_file(sent, text);
         return true;
     } catch (const std::exception& e) { warn(string("the record is not in the shared store: ") + e.what()); }
     return false;
+}
+
+bool Board::print_board() {
+    load();
+    const string b = board();
+    if (!b.empty()) std::puts(b.c_str());
+    return !b.empty();
 }
 
 bool Board::print_record(string of) const {
@@ -749,7 +761,8 @@ void Board::install() {
         take_back();
     }
     rec_ = {{"artifact", good_name(name) ? name : "?"}, {"type", type_}, {"started", static_cast<int64_t>(std::time(nullptr))},
-            {"from", link_of(current_)}, {"former_previous", link_of(previous_)}, {"result", ""}, {"reason", ""}};
+            {"board", ""}, {"from", link_of(current_)}, {"former_previous", link_of(previous_)}, {"result", ""}, {"reason", ""}};
+    rec_["board"] = board();
     step("judging");
     if (!good_name(name)) throw Refused("REFUSED: invalid release name in version.txt (one of [A-Za-z0-9._+-], at most 64)");
     const fs::path to = releases_ / name, part = releases_ / (".laying-" + name);
@@ -939,10 +952,11 @@ int main(int argc, char** argv) {
         try { return Board("", "").hold(); }
         catch (const std::exception& e) { warn(e.what()); return 1; }
     }
+    if (type == "board") return Board("", "").print_board() ? 0 : 1;
     if (type == "record") return Board("", "").print_record(state) ? 0 : 1;
     if ((type != "theia-swp" && type != "theia-release") || state.empty()) {
         std::fprintf(stderr, "theia-update theia-swp|theia-release STATE TREE\ntheia-update first runtime-VERSION\n"
-                             "theia-update hold\ntheia-update report\ntheia-update record [BOARD]\n");
+                             "theia-update hold\ntheia-update report\ntheia-update record [BOARD]\ntheia-update board\n");
         return 2;
     }
     if (state == "SupportsRollback") { std::puts("Yes"); return 0; }

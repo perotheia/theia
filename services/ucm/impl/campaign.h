@@ -31,7 +31,8 @@ inline int64_t number(const json& r, const char* k) {
 inline bool speaks_of(const json& c, const std::string& board, const json& r) {
     if (text(r, "artifact") != text(c["boards"], board.c_str()) || text(r, "artifact").empty()) return false;
     if (number(r, "started") == number(c.value("seen", json::object()), board.c_str())) return false;
-    return text(r, "campaign").empty() || (text(r, "campaign") == text(c, "name") && number(r, "try") == number(c, "try"));
+    // Without a name it can only have failed: a "good" that names no campaign was laid by another way.
+    return (text(r, "campaign").empty() && text(r, "result") != "good") || (text(r, "campaign") == text(c, "name") && number(r, "try") == number(c, "try"));
 }
 
 inline Heard heard(const json& c, const std::string& board, const json& r) {
@@ -54,10 +55,11 @@ inline std::string refuse(const json& old, const std::vector<std::pair<std::stri
         if (board.empty() || release.empty()) return "a board without its release";
         if (++once[board] > 1) return "'" + board + "' stands in it twice";
         const auto it = records.find(board);
-        if (it == records.end() || !it->second.is_object()) continue;
+        if (it == records.end() || !it->second.is_object()) return "no board '" + board + "' in this vehicle: none of that name has ever reported";
         const std::string step = text(it->second, "step");
         if (step != "done") return "'" + board + "' is in the middle of an update (" + text(it->second, "artifact") + ", '" + step + "')";
-        if (text(it->second, "artifact") == release && text(it->second, "result") == "good") return "'" + board + "' runs " + release + " already";
+        const std::string result = text(it->second, "result");       // "": it never had an update, and says what it runs
+        if (text(it->second, "artifact") == release && (result == "good" || result.empty())) return "'" + board + "' runs " + release + " already";
     }
     return "";
 }
@@ -75,8 +77,9 @@ inline json opened(const json& old, const std::string& name, const std::vector<s
     return c;
 }
 
-// The next state, if there is one. `word`: what a person said, "go", "back" or nothing. True: c was changed.
-inline bool advance(json& c, const Records& records, int64_t now, const Budget& b, const std::string& word = "",
+// The next state, if there is one. `waited`: seconds the campaign has stood in its state, on a clock that nobody sets.
+// `word`: what a person said, "go", "back" or nothing. True: c was changed.
+inline bool advance(json& c, const Records& records, int64_t waited, const Budget& b, const std::string& word = "",
                     const std::string& why = "") {
     const std::string state = open_word(c);
     if (state.empty() || !c.contains("boards")) return false;
@@ -106,8 +109,8 @@ inline bool advance(json& c, const Records& records, int64_t now, const Budget& 
     if (state == "open") {
         if (!bad.empty()) return to("back", reason);
         if (word == "back") return to("back", why.empty() ? "a person said so" : why);
-        if (held + good.size() == all && (!b.person || word == "go")) { c["go_at"] = now; return to("go", ""); }
-        if (now - number(c, "opened_at") >= b.open_s)
+        if (held + good.size() == all && (!b.person || word == "go")) return to("go", "");
+        if (waited >= b.open_s)
             return to("back", silent.empty() ? "the time is over: nobody said go"
                                              : "the time is over: " + names(silent) + " did not come to the end of the check");
         return false;
@@ -115,7 +118,7 @@ inline bool advance(json& c, const Records& records, int64_t now, const Budget& 
     // `go` stands until EVERY board has said how it ended: a board that asks late must still find it.
     if (good.size() == all) return to("done", "");
     if (good.size() + bad.size() == all) return to(good.empty() ? "back" : "broken", reason + (good.empty() ? "" : "; kept by " + names(good)));
-    if (now - number(c, "go_at") >= b.go_s) {
+    if (waited >= b.go_s) {
         std::vector<std::string> missing;
         for (const auto& [board, release] : c["boards"].items())
             if (std::find(good.begin(), good.end(), board) == good.end() && std::find(bad.begin(), bad.end(), board) == bad.end()) missing.push_back(board);

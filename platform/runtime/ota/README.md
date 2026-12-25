@@ -44,6 +44,11 @@ the own name and try is a `go` too: the others kept the release by the same word
 
 - **UCM's part.** `go` stands until every board has written `good` or `back` itself; only then `done`, or `broken` with the
   board's name. A campaign that gets no `go` within 20 minutes of its opening goes `back`: also when a board never reports.
+  The minutes are counted on a clock that nobody sets, and begin anew when UCM itself is started anew; each board's own 30
+  minutes end it in any case.
+- **Which boards there are** the boards say themselves: `theia-update report` writes a first record before any update, and a
+  campaign with a name nobody has written is refused. One update, one name: `theia-update board` says it, the same until the
+  end though the new release may call the machine otherwise.
 - **The one window left.** Power that goes between a board's `go` and its commit: Mender takes that board back, the others have
   kept the release. The campaign ends as `broken`, naming the board; nothing is undone, a person decides.
 - **Who may write the key.** Whatever reaches `per` inside the vehicle's TIPC cluster: the vehicle is one trust. From outside only

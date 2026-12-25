@@ -461,7 +461,7 @@ def cmd_start(args: list[str]) -> int:
     brings it down. Either way a pidfile is written; idempotent (refuses if one
     is already up).
 
-    Pass an INSTANCE via `--instance N` (THEIA_SUPERVISOR_INSTANCE, default 0)."""
+    Pass an INSTANCE via `--instance N` (default 0)."""
     if "-h" in args or "--help" in args:
         print(cmd_start.__doc__, file=sys.stderr)
         return 0
@@ -566,7 +566,6 @@ def cmd_start(args: list[str]) -> int:
         # _stage_local lays). No $ROOT anchoring — matches the two-plane OTA model
         # (init_config resolves relative config against CWD=current).
         "THEIA_ROOT_DIR": _dest_abs,
-        "THEIA_SUPERVISOR_INSTANCE": instance,
         # The cluster machine index — a supervisor BOOT knob (not a node address):
         # the supervisor reads it to shift each CHILD's --tipc instance by N when
         # it builds the child's argv. The supervisor's OWN ctl address is passed
@@ -4465,11 +4464,12 @@ def cmd_cert(args: list[str]) -> int:
             print(f"theia cert: no public key at {pub} — run "
                   "`theia cert generate` first.", file=sys.stderr)
             return 1
-        s3_url = _opt("--s3") or os.environ.get("THEIA_S3_URL")
+        s3_url = _opt("--s3") or (os.environ.get("THEIA_S3_URL")
+                                  or os.environ.get("THEIA_S3"))
         bucket = (_opt("--bucket") or os.environ.get("THEIA_RUNTIME_BUCKET")
                   or "theia-runtime")
         if not s3_url:
-            print("theia cert: no --s3 URL (or $THEIA_S3_URL) — where should the "
+            print("theia cert: no --s3 URL (or $THEIA_S3) — where should the "
                   "verify key go? (e.g. --s3 http://192.0.2.10:9000)",
                   file=sys.stderr)
             return 1

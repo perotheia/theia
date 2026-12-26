@@ -7171,7 +7171,8 @@ impl/@CLS@Ctrl_handlers.cc (your bodies).
 #   http://127.0.0.1:<port>  the host's door (gs-api), on the ground station's own
 #                            host. It asks for X-GS-Key: $THEIA_GS_KEY_FILE names the
 #                            file that holds it (so that it is on no command line),
-#                            or $THEIA_GS_KEY. The key never leaves that host.
+#                            or $THEIA_GS_KEY. The key never leaves that host: to any
+#                            other http address the CLI sends none.
 import json as _json_gs   # noqa: E402  (local alias; json is imported per-fn elsewhere)
 import urllib.request as _url_gs
 import urllib.error as _urlerr_gs
@@ -7186,6 +7187,9 @@ def _gs_door(url: str):
     http, the host's door: the key, and no TLS. Raises OSError with what is
     missing when the page's port is named and the certificate is not there."""
     if not url.lower().startswith("https://"):
+        from urllib.parse import urlsplit
+        if urlsplit(url).hostname not in ("127.0.0.1", "localhost", "::1"):
+            return None, ""             # the host's key goes over no network
         key = _GS_KEY
         f = os.environ.get("THEIA_GS_KEY_FILE", "")
         if f and not key:

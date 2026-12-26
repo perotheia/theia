@@ -185,3 +185,12 @@ def test_at_the_hosts_door_the_key_comes_from_its_file(gs, monkeypatch, tmp_path
     monkeypatch.setenv("THEIA_GS_KEY_FILE", str(f))
     theia._gs("POST", "/x", {})
     assert {k.lower(): v for k, v in gs["headers"].items()}.get("x-gs-key") == "from-the-file"
+
+
+@pytest.mark.parametrize("url, sent", [("http://127.0.0.1:8090", "k"), ("http://localhost:8090", "k"), ("http://[::1]:8090", "k"),
+                                       ("http://192.0.2.10:8090", ""), ("http://127.0.0.1.example.test:8090", ""),
+                                       ("http://127.0.0.1@example.test:8090", "")])
+def test_the_hosts_key_goes_over_no_network(url, sent, monkeypatch):
+    monkeypatch.delenv("THEIA_GS_KEY_FILE", raising=False)
+    monkeypatch.setattr(theia, "_GS_KEY", "k")
+    assert theia._gs_door(url) == (None, sent)

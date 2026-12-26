@@ -3,7 +3,7 @@
 Output <package>-<version>-<release>.<arch>.rpm, RPM arch names (x86_64,
 aarch64, noarch): the format of AGL and other Yocto images built with
 PACKAGE_CLASSES=package_rpm, installed with `rpm -i` (or dnf from a feed).
-Theia's other format is .deb (rules/deb.bzl); RPM replaced the opkg .ipk.
+Theia's other format is .deb (rules/deb.bzl).
 
 The payload is staged exactly as pkg_deb stages it (rules/pkg_stage.bzl:
 `files` + `data`/`prefix`/`strip_prefix`, 0755 under bin/ and sbin/, else

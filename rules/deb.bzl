@@ -4,8 +4,7 @@ Output <package>_<version>_<arch>.deb, Debian arch names (amd64/arm64/all),
 control with Installed-Size: an ar(1) archive of debian-binary +
 control.tar.gz + data.tar.gz that dpkg installs. Theia's other format is .rpm
 (rules/rpm.bzl, `pkg_rpm`) for AGL and other Yocto images; the two rules stage
-their payload with the same helper (rules/pkg_stage.bzl). Theia used to ship
-an opkg .ipk from this rule; RPM replaced it.
+their payload with the same helper (rules/pkg_stage.bzl).
 
 `files` is the single-file → explicit-dest map (binaries, scripts); `data` +
 `prefix` stages whole source/header trees preserving their workspace-relative

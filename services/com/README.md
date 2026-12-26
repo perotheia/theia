@@ -18,7 +18,7 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 `AuthMetadataProcessor` that `make_server_creds` attaches to the TLS credentials of all three servers).
 
 - **The caller's role** comes from the verified client certificate: the URI SAN `theia:<role>:<id>`
-  (preferred), else the subject OU. The fleet signer (gs-api `/api/pki/sign`) writes both. Roles are
+  (preferred), else the subject OU. The fleet's signer (the ground station's gs-vault) writes both. Roles are
   ordered `operator` < `gs`; a higher role may do everything a lower one may. A certificate
   with neither (or an unknown role) is denied every RPC.
 - **A board certificate is no caller.** The role `rig` proves a board to the ground station and opens

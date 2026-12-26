@@ -7272,7 +7272,7 @@ def cmd_provision(args: list[str]) -> int:
     are the day-2 app plane on top of it.
 
     Usage:
-      theia provision <rig> [--version V] [--host HOST] [--watch]
+      theia provision <rig> --run-file FILE [--version V] [--host HOST] [--watch]
       theia provision status [rig]     the colony (base-plane) rows only
       theia provision --list           the published runtime builds (S3)
 
@@ -7281,6 +7281,11 @@ def cmd_provision(args: list[str]) -> int:
     registry-free rig (a raw IP/hostname colony SSHes to directly).
 
     Options:
+      --run-file F  the station's signed run for this rig (a fleet's ground station
+                    provisions for nothing else): made at the station with
+                    ground-station's `tools/station.py run <rig> --worker WHO --out F`.
+                    It is a secret for its hour: read from the file, sent in the
+                    body, never printed.
       --version V   the runtime build key (default: the newest for the rig's
                     inferred abi — see `theia provision --list`).
       --host HOST   SSH host/IP for a rig not in colony's registry.
@@ -7352,6 +7357,17 @@ def cmd_provision(args: list[str]) -> int:
     host = _opt("--host")
 
     body: dict = {"rig": rig}
+    run_file = _opt("--run-file")
+    if run_file:
+        try:
+            run = Path(run_file).read_text().strip()
+        except OSError as e:
+            print(f"theia provision: cannot read the run file: {e.strerror}", file=sys.stderr)
+            return 2
+        if not run:
+            print("theia provision: the run file is empty", file=sys.stderr)
+            return 2
+        body["run"] = run
     if version:
         body["runtime_version"] = version
     if host:
@@ -7366,6 +7382,10 @@ def cmd_provision(args: list[str]) -> int:
     if code not in (200, 201, 202):
         print(f"theia provision: colony base deploy → {code}: {res}",
               file=sys.stderr)
+        if code == 403 and not run_file:
+            print("  (a fleet's ground station provisions only for a station's signed run: at the "
+                  "station `tools/station.py run " + rig + " --worker WHO --out FILE`, then "
+                  "--run-file FILE.)", file=sys.stderr)
         if code == 502:
             print("  (colony backend rejected it — a rig not in the registry "
                   "needs --host; a device not on the VPN needs a reachable IP.)",

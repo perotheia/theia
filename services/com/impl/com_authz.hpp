@@ -4,7 +4,7 @@
 // verified against the fleet CA (com_tls.hpp). This file decides WHAT that caller may do:
 //
 //   - the caller's ROLE comes from the verified certificate: the URI SAN `theia:<role>:<id>` (preferred),
-//     else the subject OU. The fleet signer (gs-api /api/pki/sign) sets both.
+//     else the subject OU. The fleet's signer (the ground station's gs-vault) sets both.
 //   - ONE table, kRpcTable, maps every RPC full name ("/services.com.<Service>/<Method>") to the minimal
 //     role it needs. Roles are ordered operator < gs. An RPC that is not in the table is DENIED.
 //   - a BOARD certificate (role rig) is no caller: it proves a board to the ground station and opens

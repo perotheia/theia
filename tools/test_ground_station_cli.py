@@ -19,7 +19,7 @@ import theia  # noqa: E402
 
 # The fields BaseDeployRequest declares; pydantic drops any other without a word.
 BASE_FIELDS = {"rig", "kind", "schedule", "mirror", "ip", "device_id", "user",
-               "role", "runtime_version", "scope"}
+               "role", "runtime_version", "scope", "run"}
 
 
 @pytest.fixture
@@ -61,6 +61,28 @@ def test_provision_sends_only_fields_the_ground_station_knows(gs):
     assert gs["body"]["ip"] == "192.0.2.7:2201"
 
 
+def test_the_run_goes_in_the_body_and_is_never_printed(gs, tmp_path, capsys):
+    f = tmp_path / "run"
+    f.write_text("eyJ0ZXh0Ijoi.c2lnbmF0dXJl.Y2VydA\n")
+    assert theia.cmd_provision(["rig-a", "--run-file", str(f)]) == 0
+    assert gs["body"]["run"] == "eyJ0ZXh0Ijoi.c2lnbmF0dXJl.Y2VydA"
+    out = capsys.readouterr()
+    assert "c2lnbmF0dXJl" not in out.out + out.err
+
+
+def test_a_run_file_that_cannot_be_read_sends_nothing(gs, tmp_path, capsys):
+    assert theia.cmd_provision(["rig-a", "--run-file", str(tmp_path / "none")]) == 2
+    (tmp_path / "empty").write_text("\n")
+    assert theia.cmd_provision(["rig-a", "--run-file", str(tmp_path / "empty")]) == 2
+    assert "path" not in gs
+
+
+def test_without_a_run_the_refusal_says_how_to_get_one(monkeypatch, capsys):
+    monkeypatch.setattr(theia, "_gs", lambda *a, **k: (403, {"detail": "provisioning is a station's deed"}))
+    assert theia.cmd_provision(["rig-a"]) == 1
+    assert "tools/station.py run rig-a" in capsys.readouterr().err
+
+
 def test_a_failed_install_is_a_failure(gs, capsys):
     gs["answer"] = {"deployment": {"id": "d1", "status": "finished",
                                    "progress": {"failed_msg": "no such build"}}, "ok": False}
@@ -99,10 +121,12 @@ def _openssl(*args, cwd):
 def _test_fleet(d: Path) -> None:
     """ca.crt, a server certificate for localhost, and an operator's certificate with its key."""
     _openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2",
-             "-keyout", "ca.key", "-out", "ca.crt", "-subj", "/CN=test fleet CA", cwd=d)
+             "-keyout", "ca.key", "-out", "ca.crt", "-subj", "/CN=test fleet CA",
+             "-addext", "keyUsage=critical,keyCertSign,cRLSign", cwd=d)
     for name, subj, ext in (("server", "/CN=gs-web/OU=gs", "subjectAltName=DNS:localhost,IP:127.0.0.1"),
                             ("operator", "/CN=alice/OU=operator", "subjectAltName=URI:theia:operator:alice")):
-        (d / f"{name}.ext").write_text(ext + "\n")
+        # Python 3.13 verifies strictly (VERIFY_X509_STRICT): a CA with its key usage, a leaf with its issuer's key id.
+        (d / f"{name}.ext").write_text(ext + "\nauthorityKeyIdentifier=keyid,issuer\n")
         _openssl("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
                  "-keyout", f"{name}.key", "-out", f"{name}.csr", "-subj", subj, cwd=d)
         _openssl("x509", "-req", "-in", f"{name}.csr", "-CA", "ca.crt", "-CAkey", "ca.key", "-CAcreateserial",

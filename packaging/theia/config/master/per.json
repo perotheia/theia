@@ -1,0 +1,17 @@
+{
+  "const": {
+    "per_client": [
+      "etcd_endpoint"
+    ]
+  },
+  "nodes": {
+    "per_client": {
+      "etcd_endpoint": "127.0.0.1:2379",
+      "push_connect_ms": 250
+    },
+    "per_manager": {
+      "snapshot_dir": "/opt/theia/dbbackup"
+    }
+  },
+  "package": "system.services.per"
+}

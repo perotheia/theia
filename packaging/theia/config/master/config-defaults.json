@@ -1,0 +1,154 @@
+{
+  "package": "system.services.com",
+  "configs": {
+    "crypto_provider": {
+      "art_package": "system.services.crypto",
+      "config_type": "CryptoConfig",
+      "digest": "cfg_fdf4e93c22c0a095",
+      "proto_type": "system_services_crypto_CryptoConfig",
+      "values": {
+        "ca_subject": "/O=Theia/CN=",
+        "cert_generation": 0,
+        "cert_ttl_days": 825,
+        "hsm_device": "",
+        "slot_dir": "/etc/theia/crypto",
+        "slot_providers": ""
+      }
+    },
+    "uds_router": {
+      "art_package": "system.services.diag",
+      "config_type": "DiagConfig",
+      "digest": "cfg_8dd80dae14db2c0a",
+      "proto_type": "system_services_diag_DiagConfig",
+      "values": {
+        "doip_port": 13400,
+        "ecu_address": 1,
+        "session_timeout_ms": 5000
+      }
+    },
+    "fw_daemon": {
+      "art_package": "system.services.fw",
+      "config_type": "FwConfig",
+      "digest": "cfg_f95749cbff58c98c",
+      "proto_type": "system_services_fw_FwConfig",
+      "values": {
+        "default_policy": "drop",
+        "dmz_tcp_ports": "7700,7710,7711",
+        "egress_policy": "",
+        "egress_slice": "theia.slice",
+        "enabled": true,
+        "forward_policy": "",
+        "fw_d_dir": "config/fw.d",
+        "grpc_client_cidrs": "",
+        "log_drops": false,
+        "log_drops_rate": 5,
+        "mgmt_iface": "eth0",
+        "output_policy": "",
+        "reassert_ms": 0,
+        "vpn_iface": ""
+      }
+    },
+    "idsm_daemon": {
+      "art_package": "system.services.idsm",
+      "config_type": "IdsmConfig",
+      "digest": "cfg_23e20cb8d7b7c3ee",
+      "proto_type": "system_services_idsm_IdsmConfig",
+      "values": {
+        "bpf_object_path": "",
+        "elf_digests": "",
+        "escalate_severity": 4,
+        "expected_listeners": "com:7700,com:7710,com:7711",
+        "grpc_servers": "com",
+        "known_fcs": "com,crypto,log,nm,osi,per,sm,tsync,ucm,shwa,fw,idsm,p1,p2,p3,p4",
+        "mock_event_path": "",
+        "poll_ms": 500,
+        "proc_scan": true,
+        "ringbuf_map": "ids_events"
+      }
+    },
+    "nm_daemon": {
+      "art_package": "system.services.nm",
+      "config_type": "NmConfig",
+      "digest": "cfg_c68b003f43304690",
+      "proto_type": "system_services_nm_NmConfig",
+      "values": {
+        "auto_connect": false,
+        "auto_vpn": false,
+        "interfaces": "",
+        "poll_ms": 1000,
+        "require_address": true,
+        "require_vpn": false,
+        "vpn_authkey": "",
+        "vpn_interface": ""
+      }
+    },
+    "nm_poller": {
+      "art_package": "system.services.nm",
+      "config_type": "NmConfig",
+      "digest": "cfg_c68b003f43304690",
+      "proto_type": "system_services_nm_NmConfig",
+      "values": {
+        "auto_connect": false,
+        "auto_vpn": false,
+        "interfaces": "",
+        "poll_ms": 1000,
+        "require_address": true,
+        "require_vpn": false,
+        "vpn_authkey": "",
+        "vpn_interface": ""
+      }
+    },
+    "osi_ctl": {
+      "art_package": "system.services.osi",
+      "config_type": "OsiConfig",
+      "digest": "cfg_b3c3dec2b99b6e95",
+      "proto_type": "system_services_osi_OsiConfig",
+      "values": {
+        "cgroup_root": "/sys/fs/cgroup",
+        "poll_ms": 2000,
+        "slice_name": "theia.slice"
+      }
+    },
+    "phm_gate": {
+      "art_package": "system.services.phm",
+      "config_type": "PhmConfig",
+      "digest": "cfg_64b91bf7e9607fed",
+      "proto_type": "system_services_phm_PhmConfig",
+      "values": {
+        "checkpoint_level": 2,
+        "deadline_degrade": 5,
+        "restart_degrade": 3,
+        "restart_fail": 5,
+        "restart_warn": 1,
+        "restart_window_ms": 30000
+      }
+    },
+    "shwa_daemon": {
+      "art_package": "system.services.shwa",
+      "config_type": "ShwaConfig",
+      "digest": "cfg_4f48ec6b2efe1d09",
+      "proto_type": "system_services_shwa_ShwaConfig",
+      "values": {
+        "jetson_clocks": false,
+        "persist": false,
+        "poll_ms": 2000,
+        "power_mode": 0
+      }
+    },
+    "tsync_ctl": {
+      "art_package": "system.services.tsync",
+      "config_type": "TsyncConfig",
+      "digest": "cfg_e995675bed054c58",
+      "proto_type": "system_services_tsync_TsyncConfig",
+      "values": {
+        "discipline_clock": false,
+        "lock_offset_ns": 100000,
+        "poll_ms": 1000,
+        "ptp_domain": 0,
+        "ptp_interface": "",
+        "source": "ptp",
+        "source_timeout_ms": 3000
+      }
+    }
+  }
+}

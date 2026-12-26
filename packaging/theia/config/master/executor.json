@@ -1,0 +1,485 @@
+{
+  "name": "root",
+  "strategy": "one_for_all",
+  "max_restarts": 3,
+  "max_seconds": 5,
+  "children": [
+    {
+      "name": "services_sup",
+      "strategy": "one_for_one",
+      "max_restarts": 3,
+      "max_seconds": 5,
+      "children": [
+        {
+          "name": "com",
+          "start_cmd": [
+            "bin/com"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/com"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/com.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "com_daemon",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010008"
+            },
+            {
+              "name": "com_grpc_proxy",
+              "reporting": false,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010009"
+            }
+          ]
+        },
+        {
+          "name": "crypto",
+          "start_cmd": [
+            "bin/crypto"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/crypto"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/crypto.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "crypto_provider",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010006"
+            }
+          ]
+        },
+        {
+          "name": "diag",
+          "start_cmd": [
+            "bin/diag"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/diag"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/diag.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "doip_server",
+              "reporting": false,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010017"
+            },
+            {
+              "name": "uds_router",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010018"
+            }
+          ]
+        },
+        {
+          "name": "fw",
+          "start_cmd": [
+            "bin/fw"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/fw"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/fw.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "fw_daemon",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010011"
+            }
+          ],
+          "run_on_start": false
+        },
+        {
+          "name": "idsm",
+          "start_cmd": [
+            "bin/idsm"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/idsm"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/idsm.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "idsm_daemon",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x8001000F"
+            }
+          ]
+        },
+        {
+          "name": "log",
+          "start_cmd": [
+            "bin/log"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/log"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/log.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "log_daemon",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010003"
+            },
+            {
+              "name": "log_pump",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010023"
+            },
+            {
+              "name": "trace_pump",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010013"
+            }
+          ]
+        },
+        {
+          "name": "nm",
+          "start_cmd": [
+            "bin/nm"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/nm"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/nm.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "nm_daemon",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x8001002E"
+            },
+            {
+              "name": "nm_poller",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010004"
+            },
+            {
+              "name": "nm_cfg_gate",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x8001002F"
+            },
+            {
+              "name": "nm_cfg_txn",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010030"
+            }
+          ],
+          "run_on_start": false
+        },
+        {
+          "name": "osi",
+          "start_cmd": [
+            "bin/osi"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/osi"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/osi.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "osi_ctl",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x8001000C"
+            }
+          ]
+        },
+        {
+          "name": "per",
+          "start_cmd": [
+            "bin/per"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/per"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/per.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "per_client",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010007"
+            },
+            {
+              "name": "per_manager",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010016"
+            }
+          ]
+        },
+        {
+          "name": "phm",
+          "start_cmd": [
+            "bin/phm"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/phm"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/phm.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "phm_fsm",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010065"
+            },
+            {
+              "name": "phm_gate",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010075"
+            }
+          ]
+        },
+        {
+          "name": "rds",
+          "start_cmd": [
+            "bin/rds"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/rds"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/rds.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "roudi",
+              "reporting": false,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010099"
+            },
+            {
+              "name": "ctl",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010098"
+            }
+          ]
+        },
+        {
+          "name": "shwa",
+          "start_cmd": [
+            "bin/shwa"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/shwa"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/shwa.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "shwa_daemon",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010012"
+            }
+          ]
+        },
+        {
+          "name": "sm",
+          "start_cmd": [
+            "bin/sm"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/sm"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/sm.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "sm_daemon",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x8001000D"
+            },
+            {
+              "name": "sm_gate",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x8001001D"
+            },
+            {
+              "name": "fg_sm",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x8001003D"
+            },
+            {
+              "name": "fg_gate",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x8001004D"
+            }
+          ]
+        },
+        {
+          "name": "tsync",
+          "start_cmd": [
+            "bin/tsync"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/tsync"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/tsync.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "ptp4l",
+              "reporting": false,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010035"
+            },
+            {
+              "name": "phc2sys",
+              "reporting": false,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010045"
+            },
+            {
+              "name": "tsync_ctl",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010005"
+            }
+          ],
+          "run_on_start": false
+        },
+        {
+          "name": "ucm",
+          "start_cmd": [
+            "bin/ucm"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/ucm"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/ucm.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "ucm_daemon",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x8001000E"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "machine": "master"
+}

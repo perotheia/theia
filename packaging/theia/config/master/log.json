@@ -1,0 +1,8 @@
+{
+  "aliases": {
+    "log_pump": "log_stream_pump",
+    "trace_pump": "trace_stream_pump"
+  },
+  "nodes": {},
+  "package": "system.services.log"
+}

@@ -1,0 +1,8 @@
+{
+  "nodes": {
+    "com_grpc_proxy": {
+      "grpc_listen": "0.0.0.0:7700"
+    }
+  },
+  "package": "system.services.com"
+}

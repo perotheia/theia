@@ -1,0 +1,28 @@
+{
+  "aliases": {
+    "phc2sys": "phc2sys_provider",
+    "ptp4l": "ptp4l_provider"
+  },
+  "nodes": {
+    "phc2sys": {
+      "args": "-a -r -m -q",
+      "enabled": true
+    },
+    "phc2sys_provider": {
+      "args": "-a -r -m -q",
+      "enabled": true
+    },
+    "ptp4l": {
+      "args": "-i ptpIf0 -s -m -q",
+      "enabled": true
+    },
+    "ptp4l_provider": {
+      "args": "-i ptpIf0 -s -m -q",
+      "enabled": true
+    },
+    "tsync_ctl": {
+      "poll_ms": 100
+    }
+  },
+  "package": "system.services.tsync"
+}

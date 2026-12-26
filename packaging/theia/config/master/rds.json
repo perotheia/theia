@@ -1,0 +1,15 @@
+{
+  "aliases": {
+    "ctl": "rds_ctl",
+    "roudi": "roudi_broker"
+  },
+  "nodes": {
+    "roudi": {
+      "args": "-c /etc/iceoryx/roudi_config.toml"
+    },
+    "roudi_broker": {
+      "args": "-c /etc/iceoryx/roudi_config.toml"
+    }
+  },
+  "package": "system.services.rds"
+}

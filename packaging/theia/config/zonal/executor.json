@@ -1,0 +1,42 @@
+{
+  "name": "root",
+  "strategy": "one_for_all",
+  "max_restarts": 3,
+  "max_seconds": 5,
+  "children": [
+    {
+      "name": "services_sup",
+      "strategy": "one_for_one",
+      "max_restarts": 3,
+      "max_seconds": 5,
+      "children": [
+        {
+          "name": "shwa",
+          "start_cmd": [
+            "bin/shwa"
+          ],
+          "restart": "permanent",
+          "shutdown": 5000,
+          "type": "worker",
+          "modules": [
+            "services/shwa"
+          ],
+          "env": {
+            "THEIA_LOG_LEVEL": "info",
+            "THEIA_LOGGER": "file:/tmp/theia/shwa.log",
+            "THEIA_CONFIG_DIR": "config"
+          },
+          "nodes": [
+            {
+              "name": "shwa_daemon",
+              "reporting": true,
+              "tipc_instance": "0",
+              "tipc_type": "0x80010012"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "machine": "zonal"
+}

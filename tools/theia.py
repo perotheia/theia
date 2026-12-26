@@ -1313,7 +1313,7 @@ def _installed_role_config(manifest_root: Path, machine: str) -> "Path | None":
     theia-services deb provided one — else None.
 
     The services deb stages /opt/theia/config/<role>/{<fc>.json,executor.json,
-    config-defaults.json} (see `_inject_services_config`). This is the deb-mode
+    config-defaults.json} (packaging/theia/config, in every format). This is the deb-mode
     fallback for `theia install` when the workspace didn't regenerate config
     (no dist/manifest/<machine>/config/). Resolve the machine → role via
     machines.json's role_map (a machine named after its role maps to itself),
@@ -2129,7 +2129,7 @@ def _dist_app(mdir: Path, machines: list, arch_override,
         # Bake this host's per-FC DATA resources (LUTs, tables declared in the
         # manifest's ProcessLayer.resources) into the deb at
         # /opt/theia/share/<fc>/data/. The bazel pkg can't run serialize-manifest,
-        # so — like _inject_services_config — we repack the built deb here.
+        # so we repack the built deb here.
         if (rc := _inject_resources(staged, mdir / host)) != 0:
             rc_final = rc
             continue
@@ -2221,7 +2221,7 @@ def _inject_resources(deb: Path, machine_dir: Path) -> int:
     FC's share/data dir. A code-only FC (no resources) is a no-op. LAZY resources
     (`src` = `model:...`) are SKIPPED — they are pulled on-device by `theia models
     pull`, not baked here. Root-owns the added files, mirroring
-    _inject_services_config."""
+    the services' role config."""
     import shutil
     import tempfile
     staged_files = _baked_resources(machine_dir, "theia dist")
@@ -2303,41 +2303,6 @@ def _generate_role_configs(dest_root: Path) -> int:
                 shutil.copy2(f, dst / f.name)
             print(f"theia release: role config {role} → {dst} "
                   f"({len(files)} files)")
-    return 0
-
-
-def _inject_services_config(services_deb: Path) -> int:
-    """Repack a built theia-services .deb with per-role config under
-    /opt/theia/config/<role>/. The bazel pkg_deb stays config-free (it can't run
-    serialize-manifest); `theia release` injects the generated role slices here
-    so the on-device services deb carries its own defaults — symmetric with the
-    local `theia install` and S3-manifest paths. Root-owns the added files."""
-    import shutil
-    import tempfile
-    if not services_deb.is_file():
-        return 0
-    with tempfile.TemporaryDirectory() as td:
-        tdp = Path(td)
-        root = tdp / "root"
-        ctrl = tdp / "ctrl"
-        root.mkdir(); ctrl.mkdir()
-        # Unpack data + control.
-        if (rc := _run(["dpkg-deb", "-R", str(services_deb), str(root)])) != 0:
-            return rc
-        cfg_root = root / "opt" / "theia" / "config"
-        if (rc := _generate_role_configs(cfg_root)) != 0:
-            return rc
-        # Repack root-owned (dpkg-deb -b honors --root-owner-group).
-        rebuilt = tdp / services_deb.name
-        if (rc := _run(["dpkg-deb", "--build", "--root-owner-group",
-                        str(root), str(rebuilt)])) != 0:
-            return rc
-        # The staged deb was copied from a read-only bazel output (copy2 preserves
-        # mode), so make it writable before overwriting in place.
-        services_deb.chmod(0o644)
-        shutil.copyfile(rebuilt, services_deb)
-        print(f"theia release: injected /opt/theia/config/{{{','.join(_SERVICES_ROLES)}}} "
-              f"into {services_deb.name}")
     return 0
 
 
@@ -2483,14 +2448,7 @@ def _dist_runtime(mdir: Path, machines: list, arch_override,
                 dst_f.unlink()
             shutil.copy2(f, dst_f)
             print(f"theia dist: {arch}: staged {dst_f.name} → {dst}/")
-            # The on-device services deb carries its own per-role config defaults
-            # at /opt/theia/config/<role>/ — inject them here (the bazel pkg_deb
-            # is config-free; serialize-manifest runs at release time). Arch-
-            # independent (config JSON is params, not binaries), so injecting per
-            # built services deb is fine.
-            if pkg == "theia-services":
-                if (rc := _inject_services_config(dst_f)) != 0:
-                    rc_final = rc
+            # The per-role config is in the package already (packaging/theia/config, both formats).
             # Recompute the system-lib Depends from the ELFs on THIS build host so
             # a native x86 plane (noble vs jammy) gets the right grpc/protobuf
             # sonames regardless of the bazel --define. No-op for the arm64 cross
@@ -3192,14 +3150,8 @@ def cmd_build_debs(args: list[str]) -> int:
         if dst_f.exists():
             dst_f.unlink()
         shutil.copy2(f, dst_f)
-        # The on-device services deb carries its own per-role config defaults at
-        # /opt/theia/config/<role>/ — inject them here too (the bazel pkg_deb is
-        # config-free; serialize-manifest runs at release time). Same as the
-        # `theia dist` path (_dist_runtime); done here so the full `theia release`
-        # deb set is self-sufficient.
-        if pkg == "theia-services":
-            if (rc := _inject_services_config(dst_f)) != 0:
-                return rc
+        # The per-role config (/opt/theia/config/<role>/) is in the package already: both package rules carry
+        # packaging/theia/config (tools/gen_role_config.py), deb and rpm alike.
         n_deb += 1
     if want_rpm:
         rpm_dir.mkdir(parents=True, exist_ok=True)

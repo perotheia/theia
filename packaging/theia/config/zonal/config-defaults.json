@@ -1,0 +1,17 @@
+{
+  "package": "system.services.shwa",
+  "configs": {
+    "shwa_daemon": {
+      "art_package": "system.services.shwa",
+      "config_type": "ShwaConfig",
+      "digest": "cfg_4f48ec6b2efe1d09",
+      "proto_type": "system_services_shwa_ShwaConfig",
+      "values": {
+        "jetson_clocks": false,
+        "persist": false,
+        "poll_ms": 2000,
+        "power_mode": 0
+      }
+    }
+  }
+}

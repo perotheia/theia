@@ -1,0 +1,16 @@
+{
+  "nodes": {
+    "ucm_daemon": {
+      "enforce_nm": 0,
+      "enforce_phm": 0,
+      "enforce_sm": 0,
+      "go_budget_s": 2100,
+      "min_net_state": 6,
+      "open_budget_s": 1200,
+      "require_user_confirm": 0,
+      "window_end_min": 0,
+      "window_start_min": 0
+    }
+  },
+  "package": "system.services.ucm"
+}

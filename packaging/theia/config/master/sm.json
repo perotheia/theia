@@ -1,0 +1,7 @@
+{
+  "aliases": {
+    "fg_sm": "function_group_sm"
+  },
+  "nodes": {},
+  "package": "system.services.sm"
+}

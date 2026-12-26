@@ -242,6 +242,13 @@ config_setting(
 # The arm64 distro static-links the whole grpc/protobuf closure (sysroot .a's) so
 # it carries NO such dep — it ignores this selector. Pick the one matching the
 # build box; the runtime-plane key is qualified the same way (see seed-official.sh).
+# The package format of the build: `--define package_format=deb`; rpm when not given (packaging/theia
+# :machine_packages). It is the only place the format is chosen.
+config_setting(
+    name = "package_format_deb",
+    values = {"define": "package_format=deb"},
+)
+
 config_setting(
     name = "distro_ubuntu24",
     values = {"define": "distro=ubuntu24"},

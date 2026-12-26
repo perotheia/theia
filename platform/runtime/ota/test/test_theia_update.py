@@ -708,6 +708,16 @@ def refused(b):
     no("a package for other machines", "for other machines than 'm'")
     b.package("demo-2", app(**{"./requires_runtime.txt": "9.9.0\n"}))
     no("a runtime that is not here", "requires '9.9.0'")
+    (b.root / "VERSION").write_text("9.8.3\n")                     # what the runtime's package lays, deb or rpm alike
+    b.package("demo-2", app(**{"./requires_runtime.txt": "9.9.0\n"}))
+    no("a runtime of another minor, read from ROOT/VERSION", "installed '9.8.3'")
+    (b.root / "VERSION").write_text("9.9.4\n")
+    b.package("demo-2", app(**{"./requires_runtime.txt": "9.9.0\n"}))
+    b.do("ArtifactInstall")
+    fits = b.rc == 0 and "installed '9.9.4'" in b.out
+    b.do("ArtifactRollback")
+    check(fits and b.rc == 0, "a runtime of the same minor, read from ROOT/VERSION and no package manager, fits", b)
+    (b.root / "VERSION").unlink()
 
 
 @case

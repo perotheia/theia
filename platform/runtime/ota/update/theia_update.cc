@@ -337,17 +337,12 @@ string Board::machine_folder(const fs::path& from) const {
     throw Refused("REFUSED: the package is for other machines than '" + mine + "'");
 }
 
-string output_of(const std::vector<string>& argv) {
-    string out;
-    return run(argv, &out, [] { const int n = ::open("/dev/null", O_WRONLY); ::dup2(n, 2); }) == 0 ? stripped(out) : "";
-}
-string installed_runtime() {
-    string v = output_of({"dpkg-query", "-W", "-f=${Version}", "theia-runtime"});
-    if (v.empty()) v = output_of({"rpm", "-q", "--qf", "%{VERSION}", "theia-runtime"});
-    if (v.empty()) {
-        std::istringstream s(output_of({"sh", "-c", "opkg status theia-runtime | sed -n 's/^Version: *//p'"}));
-        s >> v;
-    }
+// The runtime's version, from the file its package lays (ROOT/VERSION, the same in a deb and an rpm): no package manager is
+// asked, so this program does not care in which format the runtime came.
+string installed_runtime(const fs::path& root) {
+    std::ifstream f(root / "VERSION");
+    string v;
+    f >> v;
     return v;
 }
 // "0.3" of "1:0.3.2-trixie-arm64": a patch level more or less is no other runtime.
@@ -362,7 +357,7 @@ void Board::need_runtime(const string& pin) const {
     if (pin.empty()) return;
     const int most = std::atoi(env("THEIA_SWP_RUNTIME_WAIT_S", "0").c_str());
     for (int waited = 0;; waited += 10) {
-        const string got = installed_runtime();
+        const string got = installed_runtime(root_);
         if (!got.empty() && major_minor(got) == major_minor(pin)) {
             say("runtime dependency satisfied (requires '" + pin + "', installed '" + got + "')");
             return;

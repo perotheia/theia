@@ -1852,7 +1852,7 @@ def _emit_manifest_build_files(mdir: Path, machines: list[str]) -> None:
 def cmd_manifest(args: list[str]) -> int:
     """Serialize a TEST TARGET's rig to the per-machine JSON manifest set.
 
-        theia manifest <target> [--attr ATTR] [--out DIR]
+        theia manifest <target> [--attr ATTR] [--out DIR] [--dev-certs]
 
     <target> names a rig under manifest/<target>/rig.py (e.g. ``bootstrap``, or
     your workspace's own single / split / local targets). No default: a
@@ -1866,7 +1866,12 @@ def cmd_manifest(args: list[str]) -> int:
     (default dist/manifest/, i.e. install/manifest/ via theia install).
 
     --attr selects the rig's DeploymentLayer export (default ``RIG``; e.g.
-    `theia manifest split --attr HW`)."""
+    `theia manifest split --attr HW`).
+
+    The development mTLS set (a CA, server and client certificates WITH their
+    private keys) is staged into each machine's certs/ only for the local
+    loop, i.e. the default dist/manifest/, or when --dev-certs asks for it.
+    With --out elsewhere (a package, an image, another tree) none is written."""
     import json
     # Address-collision gate FIRST: a duplicate TIPC (type, instance) across FCs
     # silently mis-wires the runtime, so fail before emitting any manifest.
@@ -1927,8 +1932,12 @@ def cmd_manifest(args: list[str]) -> int:
     # the read side — `theia start` THEIA_COM_TLS_*, `theia observer`/rtdb — has
     # always expected). Generated locally once (deploy/certs/, cached) then copied
     # per-machine; a release-swp then carries them to the rig. Non-fatal.
-    if (rc := _stage_certs(machines, out)) != 0:
-        return rc
+    if out_arg is None or "--dev-certs" in args:
+        if (rc := _stage_certs(machines, out)) != 0:
+            return rc
+    else:
+        print(f"theia manifest: no development certificates in {out} (they carry private keys; "
+              "--dev-certs to stage them there)", file=sys.stderr)
 
     # config/<fc>.json and config/config-defaults.json are emitted by
     # serialize-manifest directly (from PROCESS_PARAMS / PROCESS_CONFIG_DEFAULTS

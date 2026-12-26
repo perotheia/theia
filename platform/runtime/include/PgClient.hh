@@ -34,6 +34,8 @@
 #include "PgDrops.hh"            // never-silent drops
 
 #include <atomic>
+#include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <cstdint>
 #include <cstdio>
@@ -95,7 +97,10 @@ public:
         hash_msg_type_("system_supervisor_PgMembership");
 
     // Result of a join/resolve: the group's allocated TIPC type + (for join) this
-    // member's instance. ok=false if the supervisor was unreachable.
+    // member's instance. ok=false if the supervisor was unreachable. A join or a watch
+    // is kept all the same: the recv thread makes it when a supervisor comes, and anew
+    // when another one does (its registry begins empty, and it gives other addresses).
+    // Who starts first does not matter. To ask again by oneself is harmless.
     struct Group { bool ok{false}; uint32_t type{0}; uint32_t instance{0}; };
 
     // One group member's delivery address (where a producer casts records).
@@ -120,16 +125,17 @@ public:
     // start (or extend) the recv thread that dispatches group frames through the
     // node's demux. group name = msg_type_name<T>() (the .art-derived wire name).
     template <typename T> Group join() {
-        Group g = call_join_(msg_type_name<T>(), /*join=*/true);
-        if (g.ok) bind_recv_(g.type, g.instance, msg_type_name<T>());
-        return g;
+        return join_kept_(msg_type_name<T>());
     }
     // BROADCASTER: resolve the group's TIPC type (allocate it if new) WITHOUT
     // taking an instance — so a pure sender learns where to multicast.
     template <typename T> Group resolve() {
+        std::lock_guard<std::mutex> op(ops_);
         return call_join_(msg_type_name<T>(), /*join=*/false);
     }
     template <typename T> void leave() {
+        std::lock_guard<std::mutex> op(ops_);
+        joins_.erase(msg_type_name<T>());
         unbind_recv_(msg_type_name<T>());
     }
 
@@ -168,9 +174,7 @@ public:
             pg_watch_addr_inst_ = winst;
             pg_watch_bound_ = true;
         }
-        Group g = call_watch_(gname, pg_watch_addr_type_, pg_watch_addr_inst_,
-                              /*watch=*/true);
-        return g;   // members already cached by call_watch_'s reply parse
+        return watch_now_(sid);
     }
     // The producer's current view of group T's members (the watch cache).
     template <typename T> std::vector<Member> members() {
@@ -179,9 +183,13 @@ public:
         return it == watched_.end() ? std::vector<Member>{} : it->second.members;
     }
     template <typename T> void unwatch(uint32_t wt, uint32_t wi) {
-        call_watch_(msg_type_name<T>(), wt, wi, /*watch=*/false);
-        std::lock_guard<std::mutex> lk(wmu_);
-        watched_.erase(RemoteCodec<T>::service_id);
+        std::lock_guard<std::mutex> op(ops_);
+        {
+            std::lock_guard<std::mutex> lk(wmu_);
+            watched_.erase(RemoteCodec<T>::service_id);
+        }
+        std::string reply;
+        call_watch_(msg_type_name<T>(), wt, wi, /*watch=*/false, reply);
     }
 
     // PRODUCER broadcast — OTP `[Pid ! Msg || Pid <- pg:get_members(group)]`.
@@ -217,9 +225,7 @@ public:
     Group join_raw_named(const char* group_name,
                          std::function<void(const uint8_t*, uint16_t)> sink) {
         raw_sink_ = std::move(sink);
-        Group g = call_join_(group_name, /*join=*/true);
-        if (g.ok) bind_recv_(g.type, g.instance, group_name);
-        return g;
+        return join_kept_(group_name);
     }
 
     // Broadcast `payload` (already proto-encoded T) to the WHOLE group: one
@@ -275,15 +281,19 @@ public:
             for (auto& [sid, x] : watched_) { (void)sid; w.push_back(x.group_name); }
         }
         shutdown();
+        std::lock_guard<std::mutex> op(ops_);
+        joins_.clear();
+        std::string reply;
         for (auto& x : b) if (!call_leave_(x.group_name.c_str(), x.type, x.instance)) return;
         for (auto& g : w)
-            if (!call_watch_(g.c_str(), pg_watch_addr_type_, pg_watch_addr_inst_, false).ok) return;
+            if (!call_watch_(g.c_str(), pg_watch_addr_type_, pg_watch_addr_inst_, false, reply).ok) return;
     }
 
     void shutdown() {
         running_ = false;
         if (wake_fd_ >= 0) ::eventfd_write(wake_fd_, 1);   // end the poll now
         if (recv_thread_.joinable()) recv_thread_.join();
+        if (top_fd_ >= 0) { ::close(top_fd_); top_fd_ = -1; }
         if (wake_fd_ >= 0) { ::close(wake_fd_); wake_fd_ = -1; }
         std::lock_guard<std::mutex> lk(mu_);
         for (auto& b : bound_) if (b.fd >= 0) ::close(b.fd);
@@ -317,10 +327,10 @@ private:
         int n = std::snprintf(buf, sizeof(buf),
             "[PgClient] %s(%s) FAILED for node '%s': no supervisor answered at "
             "TIPC 0x%X:%u.\n"
-            "  pg groups are allocated by the supervisor — a supervisor-less "
-            "process cannot join/watch pg feeds.\n"
-            "  Fix: `theia start` one rig on this host (its supervisor serves "
-            "all local testers), then run this binary alongside.\n",
+            "  pg groups are allocated by the supervisor: a join or a watch is made "
+            "as soon as one is there, nothing arrives before.\n"
+            "  None at all? `theia start` one rig on this host (its supervisor "
+            "serves all local testers).\n",
             what, group_name, node_name_.c_str(), kSupTipcType,
             sup_instance());
         if (n > 0)
@@ -359,16 +369,128 @@ private:
         return call_(kLeaveSid, req, reply);
     }
 
-    // PgWatch CALL → PgMembership reply. Parses the member list into the cache.
+    // Which supervisor is there: the socket that publishes its address. 0: none, or two at this moment.
+    static uint64_t supervisor_now_() {
+        const int fd = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+        if (fd < 0) return 0;
+        uint64_t who = 0;
+        int n = 0;
+        struct tipc_event e{};
+        if (ask_topology_(fd, /*timeout=*/0))
+            while (::recv(fd, &e, sizeof(e), 0) == static_cast<ssize_t>(sizeof(e)) && e.event == TIPC_PUBLISHED) {
+                who = (static_cast<uint64_t>(e.port.node) << 32) | e.port.ref;
+                ++n;
+            }
+        ::close(fd);
+        return n == 1 ? who : 0;
+    }
+    static bool ask_topology_(int fd, uint32_t timeout) {
+        struct sockaddr_tipc top{};
+        top.family                  = AF_TIPC;
+        top.addrtype                = TIPC_ADDR_NAME;
+        top.addr.name.name.type     = TIPC_TOP_SRV;
+        top.addr.name.name.instance = TIPC_TOP_SRV;
+        struct tipc_subscr q{};
+        q.seq     = {kSupTipcType, sup_instance(), sup_instance()};
+        q.timeout = timeout;
+        q.filter  = TIPC_SUB_PORTS;
+        return ::connect(fd, reinterpret_cast<struct sockaddr*>(&top), sizeof(top)) == 0 &&
+               ::send(fd, &q, sizeof(q), MSG_NOSIGNAL) == static_cast<ssize_t>(sizeof(q));
+    }
+
+    Group join_kept_(const std::string& group) {
+        Group g;
+        {
+            std::lock_guard<std::mutex> op(ops_);
+            joins_.emplace(group, 0);
+            g = join_now_(group, supervisor_now_());
+        }
+        if (!g.ok) look_again_ = true;
+        start_recv_();
+        return g;
+    }
+    // With ops_ held. One that this supervisor has given already is not asked for twice: it would count as two members.
+    Group join_now_(const std::string& group, uint64_t sup) {
+        uint64_t& by = joins_[group];
+        if (sup && by == sup) {
+            std::lock_guard<std::mutex> lk(mu_);
+            for (auto& b : bound_) if (b.group_name == group) return {true, b.type, b.instance};
+        }
+        by = 0;
+        close_bound_(group);
+        Group g = call_join_(group.c_str(), /*join=*/true);
+        if (!g.ok) return g;
+        if (!bind_recv_(g.type, g.instance, group.c_str())) { call_leave_(group.c_str(), g.type, g.instance); return {}; }
+        by = supervisor_now_() == sup ? sup : 0;                  // another one came meanwhile: once more
+        return g;
+    }
+    // on_change runs without ops_: it may join, or wait for one who does.
+    Group watch_now_(uint16_t sid) {
+        Group g;
+        std::string reply, group;
+        {
+            std::lock_guard<std::mutex> op(ops_);
+            const uint64_t sup = supervisor_now_();
+            {
+                std::lock_guard<std::mutex> lk(wmu_);
+                auto it = watched_.find(sid);
+                if (it == watched_.end()) return g;
+                group = it->second.group_name;
+            }
+            g = call_watch_(group.c_str(), pg_watch_addr_type_, pg_watch_addr_inst_, /*watch=*/true, reply);
+            std::lock_guard<std::mutex> lk(wmu_);
+            auto it = watched_.find(sid);
+            if (it != watched_.end()) it->second.by = g.ok && supervisor_now_() == sup ? sup : 0;
+        }
+        if (g.ok) apply_membership_(reply);
+        else look_again_ = true;
+        return g;
+    }
+    // On the recv thread: every join and watch that the present supervisor does not know. False: something is open still.
+    bool catch_up_() {
+        const uint64_t sup = supervisor_now_();
+        if (!sup) return true;                                    // its coming wakes this thread
+        std::vector<std::string> late;
+        std::vector<uint16_t> late_watches;
+        {
+            std::lock_guard<std::mutex> op(ops_);
+            for (auto& [group, by] : joins_) if (by != sup) late.push_back(group);
+            // Their addresses are of the one before: the new one gives them to others.
+            for (auto& group : late) close_bound_(group);
+            if (!late.empty() && call_fd_ >= 0) { ::close(call_fd_); call_fd_ = -1; }
+        }
+        {
+            std::lock_guard<std::mutex> lk(wmu_);
+            for (auto& [sid, w] : watched_) if (w.by != sup) late_watches.push_back(sid);
+        }
+        bool all = true;
+        for (auto& group : late) {
+            std::lock_guard<std::mutex> op(ops_);
+            if (!running_) return true;
+            if (joins_.count(group)) all = join_now_(group, sup).ok && joins_[group] && all;
+        }
+        for (const uint16_t sid : late_watches) {
+            if (!running_) return true;
+            all = watch_now_(sid).ok && all;
+        }
+        return all;
+    }
+    void close_bound_(const std::string& group) {
+        std::lock_guard<std::mutex> lk(mu_);
+        for (auto it = bound_.begin(); it != bound_.end();)
+            if (it->group_name == group) { ::close(it->fd); it = bound_.erase(it); }
+            else ++it;
+    }
+
+    // PgWatch CALL → PgMembership reply, the member list, in `reply`.
     Group call_watch_(const char* group_name, uint32_t watcher_type,
-                      uint32_t watcher_instance, bool watch) {
+                      uint32_t watcher_instance, bool watch, std::string& reply) {
         std::string req;
         pb_string(req, 1, node_name_.c_str(), node_name_.size());  // node_name
         pb_string(req, 2, group_name, std::strlen(group_name));    // group_name
         pb_varint_field(req, 3, watcher_type);                     // watcher_type
         pb_varint_field(req, 4, watcher_instance);                 // watcher_instance
         if (watch) pb_varint_field(req, 5, 1);                     // watch=true
-        std::string reply;
         Group g;
         if (!call_(kWatchSid, req, reply)) {
             warn_no_supervisor_("pg_watch", group_name);
@@ -378,7 +500,6 @@ private:
         uint64_t gtype = 0;
         pb_read_uint(reply, 3, gtype);                            // group_type=3
         g.type = static_cast<uint32_t>(gtype);
-        apply_membership_(reply);                                 // fills the cache
         return g;
     }
 
@@ -389,7 +510,9 @@ private:
             ::close(call_fd_); call_fd_ = -1;
             if (!connect_() || !send_call_(service_id, req)) return false;
         }
-        return recv_reply_(reply);
+        if (recv_reply_(reply)) return true;
+        ::close(call_fd_); call_fd_ = -1;                         // a late answer is not the next call's
+        return false;
     }
     bool connect_() {
         call_fd_ = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
@@ -438,9 +561,9 @@ private:
     }
 
     // ---- the receive side: bind {group_type, instance}, dispatch via demux --
-    void bind_recv_(uint32_t type, uint32_t instance, const char* group_name) {
+    bool bind_recv_(uint32_t type, uint32_t instance, const char* group_name) {
         int fd = ::socket(AF_TIPC, SOCK_RDM | SOCK_CLOEXEC, 0);
-        if (fd < 0) return;
+        if (fd < 0) return false;
         struct sockaddr_tipc a{};
         a.family                  = AF_TIPC;
         a.addrtype                = TIPC_ADDR_NAME;
@@ -449,13 +572,14 @@ private:
         a.scope                   = TIPC_CLUSTER_SCOPE;
         if (::bind(fd, reinterpret_cast<struct sockaddr*>(&a), sizeof(a)) < 0) {
             ::close(fd);
-            return;
+            return false;
         }
         {
             std::lock_guard<std::mutex> lk(mu_);
             bound_.push_back({group_name, type, instance, fd});
         }
         start_recv_();
+        return true;
     }
     void unbind_recv_(const char* group_name) {
         Bound dead;
@@ -478,10 +602,19 @@ private:
         bool expected = false;
         if (!running_.compare_exchange_strong(expected, true)) return;  // already up
         wake_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+        top_fd_ = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+        if (top_fd_ >= 0 && !ask_topology_(top_fd_, TIPC_WAIT_FOREVER)) { ::close(top_fd_); top_fd_ = -1; }
+        look_again_ = true;                                       // one may have come before this subscription
         recv_thread_ = std::thread([this] { recv_loop_(); });
     }
     void recv_loop_() {
+        auto next = std::chrono::steady_clock::now();
         while (running_) {
+            if (look_again_ && std::chrono::steady_clock::now() >= next) {
+                look_again_ = false;
+                if (!catch_up_()) look_again_ = true;
+                next = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+            }
             std::vector<int> fds;
             {
                 std::lock_guard<std::mutex> lk(mu_);
@@ -490,8 +623,19 @@ private:
             std::vector<struct pollfd> pfds;
             pfds.reserve(fds.size() + 1);
             for (int fd : fds) pfds.push_back({fd, POLLIN, 0});
-            pfds.push_back({wake_fd_, POLLIN, 0});   // shutdown(); poll ignores a -1
+            pfds.push_back({top_fd_, POLLIN, 0});    // the supervisor comes or goes; poll ignores a -1
+            pfds.push_back({wake_fd_, POLLIN, 0});   // shutdown()
             int r = ::poll(pfds.data(), pfds.size(), 200);
+            pfds.pop_back();
+            if (r > 0 && pfds.back().revents) {
+                struct tipc_event e{};
+                if (::recv(top_fd_, &e, sizeof(e), MSG_DONTWAIT) == static_cast<ssize_t>(sizeof(e))) {
+                    look_again_ = true;
+                    next = std::chrono::steady_clock::now();
+                } else if (errno != EAGAIN && errno != EINTR) {
+                    ::close(top_fd_); top_fd_ = -1;
+                }
+            }
             pfds.pop_back();
             if (r <= 0) continue;
             // A group datagram can be as large as TIPC allows (66000 B: SprLaneSet's
@@ -710,6 +854,7 @@ private:
         std::string           group_name;
         std::vector<Member>   members;
         std::function<void()> on_change;
+        uint64_t              by{0};         // the supervisor that knows of it; 0: none yet
     };
 
     pid_t              self_pid_;
@@ -718,6 +863,11 @@ private:
     std::function<void(const uint8_t*, uint16_t)> raw_sink_;  // non-node consumer
     int                call_fd_ = -1;
     uint32_t           corr_ = 0;
+
+    std::mutex         ops_;                 // one talk with the supervisor at a time; before mu_ and wmu_
+    std::map<std::string, uint64_t> joins_;  // the groups this node wants → the supervisor that gave each; 0: none yet
+    std::atomic<bool>  look_again_{false};
+    int                top_fd_{-1};          // the kernel tells of a supervisor that comes or goes
 
     std::mutex         mu_;
     std::vector<Bound> bound_;               // joined groups (recv sockets)

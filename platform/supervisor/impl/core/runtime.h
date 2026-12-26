@@ -655,10 +655,12 @@ private:
         // TIPC sockets owned by this pid this tick (queue depths + addrs).
         std::vector<TreeSocketRow> sockets;
     };
-    void sample_procs();               // refresh sample_ for all live pids
+    void sample_procs(bool detail);    // refresh sample_ for all live pids
+    bool asked() const;                // the tree was asked for a moment ago
+    bool watched() const;              // or somebody listens to it
 
     std::map<pid_t, ProcSample>      sample_;
-    std::chrono::steady_clock::time_point last_proc_sample_{};
+    std::chrono::steady_clock::time_point last_proc_sample_{}, last_detail_{}, asked_{};
     // THEIA_TRACE_CPU=1 → log the raw /proc cpu inputs per tick so a 0%% cpu_pct
     // reading is explainable (idle / fresh pid / no interval / read fail).
     const bool cpu_trace_ = (std::getenv("THEIA_TRACE_CPU") != nullptr);

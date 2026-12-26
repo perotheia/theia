@@ -9,9 +9,11 @@
 //
 // SCOPE NOTE: the inter-FC transport is AF_TIPC, which nft's ip/inet tables
 // CANNOT filter — so the firewall governs the IP DMZ only: com's gRPC servers
-// (:7700 SupervisorView / :7710 TraceForwarder / :7711 LogForwarder) + etcd
-// (:2379) + loopback + established/related. The TIPC mesh is isolated by the
-// transport itself, not by nft. See docs/tasks/PROGRESS/AUTOSAR-LINUX-mapping.md.
+// (:7700 SupervisorView / :7710 TraceForwarder / :7711 LogForwarder) + loopback
+// + established/related. The configuration store (etcd, :2379) is NOT in the
+// list: it has no login and is reached on the board only (security model, rule
+// N5), over loopback, which the baseline always accepts. The TIPC mesh is
+// isolated by the transport itself, not by nft. See docs/tasks/PROGRESS/AUTOSAR-LINUX-mapping.md.
 //
 // Supersedes the old config-only `services/nop/fw` stub (which had no daemon).
 
@@ -42,9 +44,11 @@ message FwConfig {
     // The directory of hand-authored override fragments (*.nft), merged into the
     // generated baseline. Absent dir = baseline only.
     string fw_d_dir       = "config/fw.d" [max_size:128]
-    // The DMZ allow-list (TCP dports). Defaults to com's gRPC servers + etcd; a
-    // deployment narrows/widens it here. Comma-separated.
-    string dmz_tcp_ports  = "7700,7710,7711,2379" [max_size:128]
+    // The DMZ allow-list (TCP dports). Defaults to com's gRPC servers; a
+    // deployment narrows/widens it here. Comma-separated. The configuration
+    // store's port (2379) is not a default: opening it to another machine is a
+    // named exception of one rig, never the platform's choice (rule N5).
+    string dmz_tcp_ports  = "7700,7710,7711" [max_size:128]
     // The default inbound policy for the generated chain. "drop" (deny-by-default,
     // the secure default) or "accept" (audit/permissive mode).
     string default_policy = "drop" [max_size:16]

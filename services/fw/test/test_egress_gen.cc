@@ -31,7 +31,7 @@ int main() {
     // output / drop-logging) — those default to off in a default FwPolicy.
     ara::fw::FwPolicy custom{};
     std::string rs = ara::fw::build_ruleset(
-        "7700,7710,7711,2379", "drop", "/nonexistent-fwd",
+        "7700,7710,7711", "drop", "/nonexistent-fwd",
         "per=10.0.0.0/8,192.168.0.0/16;rogue=10.0.0.0/8",
         slice, root, custom, rules, ov, eg);
 
@@ -49,7 +49,7 @@ int main() {
     assert(rs.find("theia.slice/rogue") == std::string::npos &&
            "an unplaced FC must not appear in the ruleset");
     // input chain still intact.
-    assert(rs.find("tcp dport { 7700, 7710, 7711, 2379 } accept") != std::string::npos);
+    assert(rs.find("tcp dport { 7700, 7710, 7711 } accept") != std::string::npos);
 
     std::printf("fw-egress-gen: OK — output chain enforces per-FC egress via "
                 "socket cgroupv2; placed FC enforced, unplaced FC skipped; "

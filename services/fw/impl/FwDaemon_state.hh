@@ -17,7 +17,7 @@ struct FwDaemonState {
     // Applied config (from FwConfig / on_config_update).
     bool        enabled        = true;
     std::string fw_d_dir       = "config/fw.d";
-    std::string dmz_tcp_ports  = "7700,7710,7711,2379";
+    std::string dmz_tcp_ports  = "7700,7710,7711";
     std::string default_policy = "drop";
     uint32_t    reassert_ms    = 0;
     // Per-FC egress enforcement (cgroup v2 over osi's slice). Empty = off.

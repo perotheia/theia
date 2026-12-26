@@ -476,6 +476,18 @@ struct ConnectResult {
 // --accept-routes=false / --accept-dns=false keep the tunnel from hijacking the
 // rig's LAN routes; it only adds the 100.64/10 overlay. The authkey is OPTIONAL:
 // an already-enrolled node re-ups from its stored node key without one.
+//
+// The command that joins the VPN, in one place so that a test can read it
+// (//services/nm/test:test_vpn_up_command). It never switches the VPN's own shell
+// feature on: there is no remote hand on a board but the ones the security model
+// names (rule H7), so no `--ssh` here, ever.
+inline std::string vpn_up_command(const std::string& authkey) {
+    std::string cmd = "tailscale up --accept-routes=false --accept-dns=false";
+    if (!authkey.empty())
+        cmd += " --authkey '" + authkey + "'";
+    return cmd;
+}
+
 inline ConnectResult vpn_connect(const std::string& wifi_iface,
                                  const std::string& authkey) {
     using namespace nm_detail;
@@ -501,12 +513,8 @@ inline ConnectResult vpn_connect(const std::string& wifi_iface,
                         " metric 50", ign);
     }
 
-    std::string cmd = "tailscale up --accept-routes=false --accept-dns=false";
-    if (!authkey.empty())
-        cmd += " --authkey '" + authkey + "'";
-
     std::string out;
-    const bool ok = run_capture(cmd, out);
+    const bool ok = run_capture(vpn_up_command(authkey), out);
     r.ok = ok;
     r.note = ok ? ("tailscale up (underlay via " +
                    (wifi_iface.empty() ? std::string("default") : wifi_iface) + ")")

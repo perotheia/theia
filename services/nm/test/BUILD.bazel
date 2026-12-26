@@ -1,0 +1,14 @@
+# HAND-OWNED. nm tests that Bazel runs. (nm_backend_live.cc, nm_fsm.robot and nm_probe_smoke.py are run
+# by hand against a live rig; they are not targets.)
+
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# The command that joins the VPN never switches the VPN's own shell feature on (security model, rule H7).
+cc_test(
+    name = "test_vpn_up_command",
+    srcs = ["test_vpn_up_command.cc"],
+    copts = ["-std=c++17", "-fPIC"],
+    deps = ["//services/nm/impl:nm_impl"],
+)

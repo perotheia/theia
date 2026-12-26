@@ -8,7 +8,8 @@
 //
 // SCOPE: the IP boundary only. The inter-FC transport is AF_TIPC, which nft's
 // ip/inet tables can't filter — so this governs com's gRPC DMZ (:7700/:7710/
-// :7711) + etcd (:2379), not the TIPC mesh.
+// :7711), not the TIPC mesh. The configuration store (:2379) is reached over
+// loopback only and is in no default list (security model, rule N5).
 //
 // Graceful-degrade: no `nft` binary / no privilege → apply returns false + the
 // diagnostic, and the FC reports FW_DEGRADED rather than crashing.

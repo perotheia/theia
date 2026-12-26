@@ -13,3 +13,16 @@ cc_test(
     copts = ["-std=c++17", "-fPIC"],
     deps = ["//services/fw/impl:fw_state"],
 )
+
+# The default allow-list does not open the configuration store (security model, rule N5): the three
+# places that hold the default agree on com's three ports, and the ruleset built from it names no 2379.
+cc_test(
+    name = "test_default_ports",
+    srcs = ["test_default_ports.cc"],
+    copts = ["-std=c++17", "-fPIC"],
+    data = [
+        "//manifest/services:manifest.py",
+        "//system/services:services_manifest",
+    ],
+    deps = ["//services/fw/impl:fw_state"],
+)

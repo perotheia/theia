@@ -331,7 +331,7 @@ PROCESS_CONFIG_DEFAULTS = {   'com': {'configs': {}, 'package': 'system.services
                                               'digest': 'cfg_f95749cbff58c98c',
                                               'proto_type': 'system_services_fw_FwConfig',
                                               'values': {   'default_policy': 'drop',
-                                                            'dmz_tcp_ports': '7700,7710,7711,2379',
+                                                            'dmz_tcp_ports': '7700,7710,7711',
                                                             'egress_policy': '',
                                                             'egress_slice': 'theia.slice',
                                                             'enabled': True,

@@ -109,20 +109,20 @@ RUN mkdir -p /run/sshd && \
     sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config && \
     sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
 
-# The provisioning user. colony connects as `axadmin` (COLONY_SSH_USER default,
+# The provisioning user. colony connects as `rigadmin` (COLONY_SSH_USER default,
 # matching the real rigs) with passwordless sudo — so the container provisions
 # through the SAME path as a physical board. colony-api's pubkey (== GET /pubkey,
-# the key it writes onto real preauthorized rigs) goes into BOTH axadmin's and
+# the key it writes onto real preauthorized rigs) goes into BOTH rigadmin's and
 # root's authorized_keys, making the container colony-reachable from first boot.
-RUN useradd -m -s /bin/bash axadmin && \
-    echo "axadmin ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/axadmin && \
-    chmod 440 /etc/sudoers.d/axadmin && \
-    mkdir -p /home/axadmin/.ssh /root/.ssh
-COPY rig/colony_authorized_keys /home/axadmin/.ssh/authorized_keys
+RUN useradd -m -s /bin/bash rigadmin && \
+    echo "rigadmin ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/rigadmin && \
+    chmod 440 /etc/sudoers.d/rigadmin && \
+    mkdir -p /home/rigadmin/.ssh /root/.ssh
+COPY rig/colony_authorized_keys /home/rigadmin/.ssh/authorized_keys
 COPY rig/colony_authorized_keys /root/.ssh/authorized_keys
-RUN chown -R axadmin:axadmin /home/axadmin/.ssh && \
-    chmod 700 /home/axadmin/.ssh /root/.ssh && \
-    chmod 600 /home/axadmin/.ssh/authorized_keys /root/.ssh/authorized_keys
+RUN chown -R rigadmin:rigadmin /home/rigadmin/.ssh && \
+    chmod 700 /home/rigadmin/.ssh /root/.ssh && \
+    chmod 600 /home/rigadmin/.ssh/authorized_keys /root/.ssh/authorized_keys
 
 # Theia layout the provisioning fills (colony stages release + config here).
 RUN mkdir -p /opt/theia/bin /opt/theia/config /var/log/theia/tombstones

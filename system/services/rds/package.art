@@ -54,7 +54,7 @@ node prebuilt RoudiBroker {
         // roudi_config.toml (a chair-sized 64-chunk / 375MB segment) ships with
         // the app packs to /etc/iceoryx/. Baked as the .art DEFAULT, not a
         // config-override, because rds's per-node config-dir resolution is
-        // unreliable (cwd /home/axadmin, THEIA_CONFIG_DIR unapplied — see
+        // unreliable (cwd the service user's home, THEIA_CONFIG_DIR unapplied — see
         // docs/tasks base-runtime-roudi-mempool.md); a per-machine
         // config/rds.json roudi.args STILL overrides this default when it loads.
         args : string = "-c /etc/iceoryx/roudi_config.toml"

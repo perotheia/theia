@@ -19,34 +19,38 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 
 - **The caller's role** comes from the verified client certificate: the URI SAN `theia:<role>:<id>`
   (preferred), else the subject OU. The fleet signer (gs-api `/api/pki/sign`) writes both. Roles are
-  ordered `rig` < `operator` < `gs`; a higher role may do everything a lower one may. A certificate
+  ordered `operator` < `gs`; a higher role may do everything a lower one may. A certificate
   with neither (or an unknown role) is denied every RPC.
+- **A board certificate is no caller.** The role `rig` proves a board to the ground station and opens
+  nothing on another board (security model, rules I2 and N3): com denies it every RPC, the reading ones
+  and the log and trace streams (:7710, :7711) included, also with `THEIA_COM_DEBUG_RPCS=1`. The lowest
+  role com hears is `operator`.
 - **debug** RPCs (raw injection) are denied for every role unless com runs with
-  `THEIA_COM_DEBUG_RPCS=1`; then any role may call them.
+  `THEIA_COM_DEBUG_RPCS=1`; then `operator` and `gs` may call them.
 - **Provision** needs role `gs` AND the certificate CN in `THEIA_COM_PROVISION_CN` (comma list,
   default `fleet-gs`). The handler checks the CN again.
 - An RPC that is not in the table is **denied** (also RPCs of services com does not serve).
 - A refused call ends `PERMISSION_DENIED` with the reason, e.g.
-  `com: /services.com.SupervisorView/RestartChild needs role operator; caller 'rig-b' (role rig from uri)`,
+  `com: /services.com.UcmView/Start needs role gs; caller 'alice' (role operator from uri)`,
   and com logs one `authz:` line.
 - Without `THEIA_COM_TLS_REQUIRED` nothing is checked (developer run, as before).
 
 | RPC | minimal role |
 |---|---|
-| SupervisorView/Subscribe | rig |
-| SupervisorView/ListMachines | rig |
-| SupervisorView/GetSystemInfo | rig |
-| SupervisorView/GetTraceConfig | rig |
-| SupervisorView/GetLogLevelConfig | rig |
-| TraceStream/Subscribe | rig |
-| LogStream/Subscribe | rig |
-| PerView/ListSchemas | rig |
-| NmView/GetStatus | rig |
-| NmView/WifiScan | rig |
+| SupervisorView/Subscribe | operator |
+| SupervisorView/ListMachines | operator |
+| SupervisorView/GetSystemInfo | operator |
+| SupervisorView/GetTraceConfig | operator |
+| SupervisorView/GetLogLevelConfig | operator |
+| TraceStream/Subscribe | operator |
+| LogStream/Subscribe | operator |
+| PerView/ListSchemas | operator |
+| NmView/GetStatus | operator |
+| NmView/WifiScan | operator |
 | SupervisorView/RestartChild | operator |
 | SupervisorView/TerminateChild | operator |
 | SupervisorView/Reload | operator |
-| SupervisorView/ListFragments | rig |
+| SupervisorView/ListFragments | operator |
 | SupervisorView/ConfigureLogLevel | operator |
 | SupervisorView/ConfigureTrace | operator |
 | SupervisorView/GetTombstone | operator (crash memory, not for peers) |
@@ -77,7 +81,7 @@ on any RPC of the proto that the table does not name (and on table rows the prot
 
 - `//services/com/test:com_roles_test` — the role table against the proto, and an in-process server
   built with com's real credentials (`THEIA_COM_TLS_REQUIRED=1`) answering rig / operator / gs
-  certificates generated in the test (debug RPCs, the Provision CN gate, unknown RPCs, OU fallback,
-  URI-over-OU, a developer run staying open).
+  certificates generated in the test (a board certificate denied every RPC, debug RPCs, the Provision
+  CN gate, unknown RPCs, OU fallback, URI-over-OU, a developer run staying open).
 - `//services/com/test:test_systeminfo_roundtrip` — nanopb ↔ libprotobuf SystemInfo.
 - `//services/com/test:test_cert_agreement` — com/crypto certificate agreement (skips without crypto).

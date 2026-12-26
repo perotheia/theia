@@ -244,7 +244,7 @@ inline std::shared_ptr<grpc::ServerCredentials> ssl_creds_(
     auto creds = grpc::SslServerCredentials(opts);
     if (tls_required_()) {
         creds->SetAuthMetadataProcessor(std::make_shared<ComAuthzProcessor>(who));
-        std::fprintf(stderr, "[%s] gRPC: per-RPC roles on (rig < operator < gs; debug RPCs %s)\n",
+        std::fprintf(stderr, "[%s] gRPC: per-RPC roles on (operator < gs; a board certificate is no caller; debug RPCs %s)\n",
                      who, debug_rpcs_enabled() ? "ENABLED by THEIA_COM_DEBUG_RPCS=1" : "off");
     }
     return creds;

@@ -6,7 +6,9 @@
 //    are generated here with OpenSSL; an in-process server is built with com's REAL credentials
 //    (services_com::make_server_creds, THEIA_COM_TLS_REQUIRED=1, file mode) and every service of the
 //    proto registered UNIMPLEMENTED. A call the role check lets through therefore ends UNIMPLEMENTED;
-//    a refused one ends PERMISSION_DENIED before any handler.
+//    a refused one ends PERMISSION_DENIED before any handler. A BOARD certificate (role rig) is no
+//    caller (security model I2, N3): it is denied every RPC of the proto, the log and trace streams
+//    included, with and without THEIA_COM_DEBUG_RPCS.
 // 3. DEVELOPER RUN: without THEIA_COM_TLS_REQUIRED the same server stays open (no role check).
 //
 // No stack, loopback only. Exit 0 = pass.
@@ -298,21 +300,41 @@ int main() {
             "/services.com.SupervisorView/CallService", "/services.com.DiagView/SendUds"};
         const char* kProvision = "/services.com.Provisioning/Provision";
 
+        // a board certificate gets nothing: every RPC of the proto, and one the proto does not have
+        const char* kNoCaller = "a board certificate is no caller";
+        for (const auto& m : methods) {
+            const Result r = call(ch_rig, m);
+            CHECK(denied(r) && r.msg.find(kNoCaller) != std::string::npos,
+                  "rig: %s must be PERMISSION_DENIED as no caller (got %d %s)", m.c_str(), (int)r.code, r.msg.c_str());
+        }
+        CHECK(denied(call(ch_rig, "/services.com.SupervisorView/NoSuchRpc")), "rig: unknown method denied");
+        for (const auto& r : sc::kRpcTable)
+            CHECK(!sc::authorize(r.method, sc::caller_from_pem(rig.cert_pem), true).ok(),
+                  "authorize(%s) must refuse a board certificate also with debug RPCs on", r.method);
+
         for (const char* m : observe) {
-            CHECK(allowed(call(ch_rig, m)), "rig: %s must be allowed", m);
+            CHECK(denied(call(ch_rig, m)), "rig: %s must be denied", m);
+            {
+                const Result r = call(channel_as(port, ca.cert_pem, no_role), m);
+                CHECK(denied(r), "no role: %s must be denied (got %d %s)", m, (int)r.code, r.msg.c_str());
+            }
             CHECK(allowed(call(ch_op, m)), "operator: %s must be allowed", m);
             CHECK(allowed(call(ch_gs, m)), "gs: %s must be allowed", m);
         }
         for (const char* m : control) {
             const Result r = call(ch_rig, m);
             CHECK(denied(r), "rig: %s must be PERMISSION_DENIED (got %d %s)", m, (int)r.code, r.msg.c_str());
-            CHECK(r.msg.find("needs role operator") != std::string::npos, "rig denial message: %s", r.msg.c_str());
+            CHECK(r.msg.find(kNoCaller) != std::string::npos, "rig denial message: %s", r.msg.c_str());
             CHECK(allowed(call(ch_op, m)), "operator: %s must be allowed", m);
             CHECK(allowed(call(ch_gs, m)), "gs: %s must be allowed", m);
         }
         for (const char* m : fleet) {
             CHECK(denied(call(ch_rig, m)), "rig: %s must be denied", m);
-            CHECK(denied(call(ch_op, m)), "operator: %s must be denied", m);
+            {
+                const Result r = call(ch_op, m);
+                CHECK(denied(r) && r.msg.find("needs role gs") != std::string::npos,
+                      "operator: %s must be denied for its role (got %d %s)", m, (int)r.code, r.msg.c_str());
+            }
             CHECK(allowed(call(ch_gs, m)), "gs: %s must be allowed", m);
         }
         // Provision: gs AND a provisioner CN
@@ -333,18 +355,23 @@ int main() {
               "THEIA_COM_PROVISION_CN=gs-2,fleet-gs: gs-2 may Provision");
         ::unsetenv("THEIA_COM_PROVISION_CN");
 
-        // debug RPCs: off for every role, on for every role with THEIA_COM_DEBUG_RPCS=1
+        // debug RPCs: off for every role, on for operator and gs with THEIA_COM_DEBUG_RPCS=1; never for a board
         for (const char* m : debug) {
-            for (auto* ch : {&ch_rig, &ch_op, &ch_gs}) {
+            CHECK(denied(call(ch_rig, m)), "rig: %s must be denied", m);
+            for (auto* ch : {&ch_op, &ch_gs}) {
                 const Result r = call(*ch, m);
                 CHECK(denied(r) && r.msg.find("THEIA_COM_DEBUG_RPCS") != std::string::npos,
                       "%s must be denied without THEIA_COM_DEBUG_RPCS (got %d %s)", m, (int)r.code, r.msg.c_str());
             }
         }
         ::setenv("THEIA_COM_DEBUG_RPCS", "1", 1);
-        for (const char* m : debug)
-            for (auto* ch : {&ch_rig, &ch_op, &ch_gs})
+        for (const char* m : debug) {
+            for (auto* ch : {&ch_op, &ch_gs})
                 CHECK(allowed(call(*ch, m)), "%s must be allowed with THEIA_COM_DEBUG_RPCS=1", m);
+            const Result r = call(ch_rig, m);
+            CHECK(denied(r) && r.msg.find(kNoCaller) != std::string::npos,
+                  "rig: %s must be denied also with THEIA_COM_DEBUG_RPCS=1 (got %d %s)", m, (int)r.code, r.msg.c_str());
+        }
         ::unsetenv("THEIA_COM_DEBUG_RPCS");
 
         // unknown RPCs: denied, even for gs
@@ -355,7 +382,7 @@ int main() {
         CHECK(allowed(call(channel_as(port, ca.cert_pem, ou_only), "/services.com.SupervisorView/RestartChild")),
               "OU-only operator cert may RestartChild");
         CHECK(denied(call(channel_as(port, ca.cert_pem, uri_wins), "/services.com.SupervisorView/RestartChild")),
-              "URI SAN rig beats OU gs");
+              "URI SAN rig beats OU gs: a board, so no caller");
         {
             const Result r = call(channel_as(port, ca.cert_pem, no_role), "/services.com.SupervisorView/ListMachines");
             CHECK(denied(r) && r.msg.find("no fleet role") != std::string::npos,

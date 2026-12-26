@@ -6,7 +6,10 @@
 //   - the caller's ROLE comes from the verified certificate: the URI SAN `theia:<role>:<id>` (preferred),
 //     else the subject OU. The fleet signer (gs-api /api/pki/sign) sets both.
 //   - ONE table, kRpcTable, maps every RPC full name ("/services.com.<Service>/<Method>") to the minimal
-//     role it needs. Roles are ordered rig < operator < gs. An RPC that is not in the table is DENIED.
+//     role it needs. Roles are ordered operator < gs. An RPC that is not in the table is DENIED.
+//   - a BOARD certificate (role rig) is no caller: it proves a board to the ground station and opens
+//     nothing on another board (security model, rules I2 and N3). com denies it every RPC, the reading
+//     ones and the log and trace streams included, also with THEIA_COM_DEBUG_RPCS=1.
 //   - debug RPCs (raw injection: StartChild, InjectSignal, CallService, SendUds) are refused for every
 //     role unless the rig runs with THEIA_COM_DEBUG_RPCS=1.
 //   - Provision additionally needs the caller's CN in THEIA_COM_PROVISION_CN (default "fleet-gs").
@@ -38,13 +41,13 @@
 
 namespace services_com {
 
-// The caller's role, ordered: a higher role may do everything a lower one may.
+// The caller's role, ordered: a higher role may do everything a lower one may. `rig` is read from a
+// certificate so that the refusal can say what was presented; it is below every need (authorize()).
 enum class Role : int { none = 0, rig = 1, operator_ = 2, gs = 3 };
 
 // What an RPC needs.
 enum class Need : int {
-    rig = 1,          // observe: any fleet certificate (another rig, an operator, the GS)
-    operator_ = 2,    // control: lifecycle, trace/log config, status reads of UCM/campaign/provisioning
+    operator_ = 2,    // observe and control: the tree, logs and traces, lifecycle, trace/log config, status reads
     gs = 3,           // fleet management: updates, campaigns, network config
     provisioner = 4,  // gs AND the CN in THEIA_COM_PROVISION_CN
     debug = 5,        // raw injection: only with THEIA_COM_DEBUG_RPCS=1, any role
@@ -58,31 +61,31 @@ struct RpcRule {
 // THE TABLE. Every RPC of services/com/proto/supervisor_bridge.proto, nothing else (com_roles_test).
 inline constexpr RpcRule kRpcTable[] = {
     // SupervisorView — the supervisor tree, lifecycle, trace/log config
-    {"/services.com.SupervisorView/Subscribe",         Need::rig},
+    {"/services.com.SupervisorView/Subscribe",         Need::operator_},
     {"/services.com.SupervisorView/StartChild",        Need::debug},       // starts a child of the board's own files
     {"/services.com.SupervisorView/Reload",            Need::operator_},   // starts what the board's own files say
-    {"/services.com.SupervisorView/ListFragments",     Need::rig},
+    {"/services.com.SupervisorView/ListFragments",     Need::operator_},
     {"/services.com.SupervisorView/RestartChild",      Need::operator_},
     {"/services.com.SupervisorView/TerminateChild",    Need::operator_},
     {"/services.com.SupervisorView/ConfigureLogLevel", Need::operator_},
     {"/services.com.SupervisorView/ConfigureTrace",    Need::operator_},
-    {"/services.com.SupervisorView/GetTraceConfig",    Need::rig},
-    {"/services.com.SupervisorView/GetSystemInfo",     Need::rig},
-    {"/services.com.SupervisorView/GetLogLevelConfig", Need::rig},
-    {"/services.com.SupervisorView/ListMachines",      Need::rig},
+    {"/services.com.SupervisorView/GetTraceConfig",    Need::operator_},
+    {"/services.com.SupervisorView/GetSystemInfo",     Need::operator_},
+    {"/services.com.SupervisorView/GetLogLevelConfig", Need::operator_},
+    {"/services.com.SupervisorView/ListMachines",      Need::operator_},
     {"/services.com.SupervisorView/GetTombstone",      Need::operator_},   // crash memory: not for peers
     {"/services.com.SupervisorView/InjectSignal",      Need::debug},
     {"/services.com.SupervisorView/CallService",       Need::debug},
     // TraceStream / LogStream — the egress streams (TraceForwarder :7710, LogForwarder :7711)
-    {"/services.com.TraceStream/Subscribe",            Need::rig},
-    {"/services.com.LogStream/Subscribe",              Need::rig},
+    {"/services.com.TraceStream/Subscribe",            Need::operator_},
+    {"/services.com.LogStream/Subscribe",              Need::operator_},
     // PerView — persistency
-    {"/services.com.PerView/ListSchemas",              Need::rig},
+    {"/services.com.PerView/ListSchemas",              Need::operator_},
     {"/services.com.PerView/Snapshot",                 Need::operator_},   // writes a backup file
     {"/services.com.PerView/GetSnapshot",              Need::operator_},   // the whole config store
     // NmView — network management
-    {"/services.com.NmView/GetStatus",                 Need::rig},
-    {"/services.com.NmView/WifiScan",                  Need::rig},
+    {"/services.com.NmView/GetStatus",                 Need::operator_},
+    {"/services.com.NmView/WifiScan",                  Need::operator_},
     {"/services.com.NmView/AddWifi",                   Need::gs},
     {"/services.com.NmView/RemoveWifi",                Need::gs},
     {"/services.com.NmView/SetVpn",                    Need::gs},
@@ -118,7 +121,6 @@ inline const char* role_name(Role r) {
 }
 inline const char* need_name(Need n) {
     switch (n) {
-        case Need::rig: return "rig";
         case Need::operator_: return "operator";
         case Need::gs: return "gs";
         case Need::provisioner: return "gs + provisioner CN";
@@ -231,7 +233,11 @@ inline grpc::Status authorize(const std::string& method, const Caller& caller, b
     if (caller.role == Role::none)
         return Status(StatusCode::PERMISSION_DENIED,
                       "com: " + method + " denied: the client certificate carries no fleet role "
-                      "(URI SAN theia:<role>:<id> or OU rig|operator|gs); " + who);
+                      "(URI SAN theia:<role>:<id> or OU operator|gs); " + who);
+    if (caller.role == Role::rig)
+        return Status(StatusCode::PERMISSION_DENIED,
+                      "com: " + method + " denied: a board certificate is no caller of com "
+                      "(the lowest role com hears is operator); " + who);
     if (rule->need == Need::debug) {
         if (debug_rpcs) return Status::OK;
         return Status(StatusCode::PERMISSION_DENIED,

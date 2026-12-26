@@ -133,8 +133,27 @@ try:
     (folder / "restless.json").unlink()
     tree("reload")
 
+    # A board under load: the supervisor gives no answer for longer than one question waits.
+    lay("late", group("late", "1", "/bin/sleep", "1000"))
+    late = subprocess.Popen([TREE, "reload", "--check", "late"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    while (pid("w_late") or 0) <= 0:
+        time.sleep(0.1)
+    time.sleep(1)
+    sup.send_signal(signal.SIGSTOP)
+    time.sleep(13)
+    sup.send_signal(signal.SIGCONT)
+    out = late.communicate(timeout=40)[0].strip()
+    check(late.returncode == 0 and "late 1 runs" in out, f"a supervisor that is silent for 13 s: {out!r}")
+
+    lay("late", group("late", "2", "/bin/sleep", "1000"))
+    late = subprocess.Popen([TREE, "reload", "--check", "late"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(2)
+    t = time.monotonic()
     sup.send_signal(signal.SIGKILL)
     sup.wait()
+    out = late.communicate(timeout=40)[0].strip()
+    check(late.returncode == 3 and time.monotonic() - t < 15, f"one that is killed meanwhile, told after {time.monotonic() - t:.0f} s: {out!r}")
+    (folder / "late.json").unlink()
     time.sleep(1)
     sup = supervisor()
     client.stop()

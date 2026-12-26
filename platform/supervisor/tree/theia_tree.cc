@@ -56,6 +56,7 @@ int no_answer() {
 
 // NAME's children that start with the group run, each with one and the same process for 10 s. A slow board may take its time
 // for that; one that is started again for the third time is broken, and that is said at once.
+// A supervisor that is late with an answer on such a board says nothing of the group: it is asked again.
 constexpr int Within = 180;
 constexpr int Again = 3;
 int healthy(Link& link, const std::string& name) {
@@ -78,9 +79,15 @@ int healthy(Link& link, const std::string& name) {
     std::map<std::string, int> pids, last, again;
     auto since = Clock::now();
     std::string missing;
+    bool silent = false;
     while (Clock::now() < end) {
         std::map<std::string, Child> rows;
-        if (!link.tree(rows)) return no_answer();
+        if (!link.tree(rows)) {
+            if (link.gone()) return no_answer();
+            silent = true;
+            continue;
+        }
+        silent = false;
         std::map<std::string, int> now;
         missing.clear();
         for (const auto& c : group->sup.children) {
@@ -109,6 +116,7 @@ int healthy(Link& link, const std::string& name) {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
     }
+    if (silent) return no_answer();
     std::fprintf(stderr, "theia-tree: %s: %s within %d s\n", name.c_str(),
                  missing.empty() ? "no 10 s without a restart" : ("'" + missing + "' does not run").c_str(), Within);
     return 1;
@@ -189,7 +197,7 @@ int main(int argc, char** argv) {
     const bool with_check = rest == 2 && std::strcmp(argv[at + 1], "--check") == 0;
     if (!list && !(verb == "reload" && (rest == 0 || with_check))) return usage();
     Link link;
-    if (!link.up(instance)) return no_answer();
+    if (!link.up(instance, with_check ? 60000 : 5000)) return no_answer();
     if (!list) return reload(link, with_check ? argv[at + 2] : "");
     const auto l = link.ask<system_supervisor_FragmentList>(system_supervisor_ListFragmentsRequest{}, 10000);
     if (!l) return no_answer();

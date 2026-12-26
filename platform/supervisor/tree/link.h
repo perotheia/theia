@@ -49,9 +49,12 @@ public:
     template <typename Reply, typename Request>
     std::unique_ptr<Reply> ask(const Request& q, int timeout_ms) {
         auto r = theia::runtime::call<Reply>(ref_, q, /*act=*/0, timeout_ms);
+        gone_ = r.tag != theia::runtime::CallTag::Reply && r.tag != theia::runtime::CallTag::Timeout;
         if (r.tag != theia::runtime::CallTag::Reply) return nullptr;
         return std::make_unique<Reply>(r.reply);
     }
+    // The last question has no answer because the supervisor went away, not because it is slow.
+    bool gone() const { return gone_; }
     // Every row of the tree by its name; false: no answer.
     bool tree(std::map<std::string, Child>& out) {
         out.clear();
@@ -70,7 +73,7 @@ public:
 private:
     theia::runtime::TipcMux mux_;
     theia::runtime::RemoteRef<SupervisorCtlTag, 0x80020001u, 0u> ref_;
-    bool up_{false};
+    bool up_{false}, gone_{false};
 };
 
 }  // namespace supervisor

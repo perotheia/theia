@@ -1,6 +1,6 @@
 // A supervised child for test_watchdog: a real node with a real heartbeat, and a
 // main like the generated one (SIGTERM ends it by node.stop(), which waits for the
-// handler). `hang_node MODE LIMIT_MS`; 1 s after its start it goes
+// handler). `hang_node MODE LIMIT_MS [BEAT_MS]`; 1 s after its start it goes
 //   hang   into a handler that never returns
 //   slow   into a handler of 5 s
 //   stop   to SIGSTOP: the whole process stands still
@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
     hb.watch_handler([&node] { return node.handler_busy_ms(); },
                      static_cast<uint32_t>(std::atoi(argv[2])));
     if (!hb.open()) return 3;
-    hb.start(200);
+    hb.start(argc > 3 ? std::atoi(argv[3]) : 200);
     std::this_thread::sleep_for(std::chrono::seconds(1));
     if (std::strcmp(argv[1], "stop") == 0) ::raise(SIGSTOP);
     else if (std::strncmp(argv[1], "calm", 4) != 0) rt::post_info(node, argv[1]);

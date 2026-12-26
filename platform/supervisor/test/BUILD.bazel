@@ -122,6 +122,14 @@ cc_test(
 )
 
 cc_test(
+    name = "test_quiet",
+    size = "small",
+    srcs = ["test_quiet.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//platform/supervisor/impl:supervisor_engine"],
+)
+
+cc_test(
     name = "test_fragments",
     size = "small",
     srcs = ["stack.h", "test_fragments.cc"],

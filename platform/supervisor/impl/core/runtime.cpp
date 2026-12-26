@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -524,6 +525,10 @@ void Supervisor::ctl_get_tombstone(const std::string& child_name,
 }
 
 std::vector<TreeRow> Supervisor::ctl_get_tree() {
+    // Nobody may have watched for a while: the first answer is of now, too. A
+    // tree of several pages, or several askers, are one sample.
+    asked_ = std::chrono::steady_clock::now();
+    if (asked_ - last_detail_ >= std::chrono::seconds(1)) sample_procs(true);
     // Same topological walk as emit_tree_stream, collected into a flat list.
     // Synthesize the <worker>_sup bracket row for reporting workers (#364) so
     // the rebuilt tree matches the firehose hierarchy.
@@ -1812,10 +1817,13 @@ int Supervisor::run() {
             last_heartbeat_ = now;
             announce_boot_to_sm();
         }
-        // 1 Hz snapshot — gives htop-like refresh rate on the GUI side.
-        // sample_procs() inside emit_snapshot normalises cpu% by actual
-        // elapsed wall time so the rate can change without distortion.
-        if (now - last_snapshot_ >= milliseconds(1000)) {
+        // 1 Hz snapshot while somebody watches — htop-like refresh rate on the
+        // GUI side — else one every ten seconds: to read /proc for every process
+        // and thread costs the board more than most of its programs do. The
+        // children's ends (reap) and beats (above) do not wait for it.
+        // sample_procs() normalises cpu% by actual elapsed wall time so the
+        // rate can change without distortion.
+        if (now - last_snapshot_ >= (watched() ? milliseconds(1000) : milliseconds(10000))) {
             emit_snapshot();
             last_snapshot_ = now;
         }
@@ -2195,7 +2203,7 @@ namespace {
 // its data in TIPC-specific netlink attributes (NOT the inet_diag_msg layout),
 // and ss already parses them correctly — including the fs `ino:` that matches
 // /proc/<pid>/fd. Re-implementing that attribute parse in-process buys little;
-// ss is a ~5ms popen once per 1s tick. Best-effort: empty map (no sockets in
+// ss is a ~5ms popen, once a second while the tree is asked for. Best-effort: empty map (no sockets in
 // the snapshot, never an error) if ss is absent or TIPC isn't up.
 //
 // Line shape (header skipped):
@@ -2266,7 +2274,24 @@ std::vector<uint64_t> list_pid_socket_inodes(pid_t pid) {
 
 }  // namespace
 
-void Supervisor::sample_procs() {
+// The tree is asked for (`tdb ps`, com's stream), or a member listens to it.
+bool Supervisor::asked() const {
+    return asked_.time_since_epoch().count() != 0 &&
+           std::chrono::steady_clock::now() - asked_ < std::chrono::seconds(5);
+}
+
+bool Supervisor::watched() const {
+    if (asked()) return true;
+    for (const char* name : {"system_supervisor_SnapshotBegin", "system_supervisor_NodeEdge",
+                             "system_supervisor_NodeState", "system_supervisor_SnapshotEnd"}) {
+        auto g = pg_groups_.find(name);
+        if (g != pg_groups_.end() && !g->second.members.empty()) return true;
+    }
+    return false;
+}
+
+// `detail`: the threads and the sockets too. Only GetTree tells of them.
+void Supervisor::sample_procs(bool detail) {
     // Compute the wall-clock interval since the previous sample to
     // normalise cpu% (jiffies → percentage of one CPU).
     auto now = std::chrono::steady_clock::now();
@@ -2282,7 +2307,14 @@ void Supervisor::sample_procs() {
 
     // TIPC socket table once per tick (inode → queue depths), joined per-pid
     // below. Empty when TIPC sock_diag is unavailable — sockets then stay empty.
-    const std::map<uint64_t, TreeSocketRow> tipc_by_inode = read_tipc_sockets();
+    double detail_s = 0.0;           // the threads' own interval
+    std::map<uint64_t, TreeSocketRow> tipc_by_inode;
+    if (detail) {
+        if (last_detail_.time_since_epoch().count() != 0)
+            detail_s = std::chrono::duration<double>(now - last_detail_).count();
+        last_detail_ = now;
+        tipc_by_inode = read_tipc_sockets();
+    }
 
     // Build the set of live pids; drop the rest from the map.
     auto workers = all_workers(*root_);
@@ -2312,7 +2344,8 @@ void Supervisor::sample_procs() {
                 // the GUI shows a steady low value instead of a sawtooth. alpha
                 // 0.2 ≈ a ~5-tick time constant (window ≈ 1/alpha) — twice the
                 // 0.4 default, which still let near-idle procs jump 0↔1%.
-                constexpr double kAlpha = 0.2;
+                // 0.2 for a second; over a longer time the past weighs less.
+                const double kAlpha = 1.0 - std::pow(0.8, interval_s);
                 if (!s.cpu_ewma_init) { s.cpu_ewma = raw_pct; s.cpu_ewma_init = true; }
                 else s.cpu_ewma = kAlpha * raw_pct + (1.0 - kAlpha) * s.cpu_ewma;
                 s.cpu_pct = static_cast<uint32_t>(s.cpu_ewma * 100.0 + 0.5);
@@ -2353,6 +2386,11 @@ void Supervisor::sample_procs() {
             s.shared_kb = shared;
         }
 
+        if (!detail) {
+            next[w->pid] = s;
+            continue;
+        }
+
         // Per-thread sample. Carry forward previous tick's per-tid
         // jiffies counter so cpu% has a proper delta basis. TIDs that
         // disappear (thread exited) get pruned by rebuilding the map.
@@ -2372,9 +2410,9 @@ void Supervisor::sample_procs() {
             uint64_t cur = ut + st;
             uint64_t delta = (te.prev_jiffies <= cur) ? (cur - te.prev_jiffies) : 0;
             te.prev_jiffies = cur;
-            if (interval_s > 0.0) {
+            if (detail_s > 0.0) {
                 double pct = static_cast<double>(delta) /
-                             (static_cast<double>(clk_tck) * interval_s) * 100.0;
+                             (static_cast<double>(clk_tck) * detail_s) * 100.0;
                 if (pct < 0.0)   pct = 0.0;
                 if (pct > 6553.0) pct = 6553.0;
                 te.cpu_pct = static_cast<uint32_t>(pct * 100.0 + 0.5);
@@ -2414,7 +2452,8 @@ void Supervisor::emit_snapshot() {
     // publish were removed with the com/gui/etcd retirement — the firehose
     // (SnapshotBegin → {NodeEdge+NodeState} → SnapshotEnd, over the EmitSink)
     // is the sole snapshot path now.
-    sample_procs();
+    // Whoever asks has had the threads and sockets just now, if nobody asked before.
+    sample_procs(asked() && std::chrono::steady_clock::now() - last_detail_ >= std::chrono::milliseconds(900));
     ++generation_;
     emit_tree_stream();
 }

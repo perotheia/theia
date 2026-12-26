@@ -99,6 +99,8 @@ cc_library(
     # version_h in `data` so $(execpath) above can resolve its label (copts
     # location-expansion only sees `data`, not `hdrs`).
     data = [":version_h"],
+    # runtime.cpp's std::pow (the smoothed load): the host's g++ links libm itself, the AGL SDK's gcc does not.
+    linkopts = ["-lm"],
     deps = [
         "//third_party:nlohmann_json",
         # platform/runtime Logger — the engine routes log_info/warn/err through

@@ -230,6 +230,29 @@ int main() {
         CHECK(dup == 1, "kRpcTable lists %s %d times", r.method, dup);
     }
 
+    // The call that carried a private key over the wire is in no proto service (security model Z2):
+    // Provisioning offers its status read and nothing else, and no message is left to carry a key.
+    {
+        const auto* file = services::com::ListMachinesCall::descriptor()->file();
+        const auto* prov = file->FindServiceByName("Provisioning");
+        CHECK(prov != nullptr, "the proto has no Provisioning service");
+        if (prov) {
+            CHECK(prov->method_count() == 1 && prov->method(0)->name() == "GetProvisionStatus",
+                  "Provisioning must offer GetProvisionStatus only (%d methods)", prov->method_count());
+            CHECK(prov->FindMethodByName("Provision") == nullptr, "the proto still has Provisioning/Provision");
+        }
+        CHECK(file->FindMessageTypeByName("ProvisionRequest") == nullptr, "the proto still has ProvisionRequest");
+        CHECK(file->FindMessageTypeByName("ProvisionReply") == nullptr, "the proto still has ProvisionReply");
+        for (int i = 0; i < file->message_type_count(); ++i) {
+            const auto* m = file->message_type(i);
+            for (int j = 0; j < m->field_count(); ++j) {
+                const std::string f(m->field(j)->name());
+                CHECK(f != "client_key" && f != "vpn_authkey" && f.find("private_key") == std::string::npos,
+                      "%s.%s: a message field that carries a key", std::string(m->name()).c_str(), f.c_str());
+            }
+        }
+    }
+
     // ── 2. certificates ───────────────────────────────────────────────────
     const Cert ca = make_cert("perotheia fleet CA", "", "", nullptr);
     const Cert server = make_cert("rig-a", "rig", "URI:theia:rig:rig-a,DNS:rig-a,DNS:rig.fleet.theia", &ca);
@@ -237,8 +260,6 @@ int main() {
     const Cert op = make_cert("alice", "operator", "URI:theia:operator:alice,DNS:alice,DNS:operator.fleet.theia", &ca);
     const Cert gs = make_cert("fleet-gs", "gs", "URI:theia:gs:fleet-gs,DNS:fleet-gs,DNS:gs.fleet.theia", &ca);
     // odd ones
-    const Cert gs_other = make_cert("gs-2", "gs", "URI:theia:gs:gs-2,DNS:gs-2", &ca);              // gs, not a provisioner CN
-    const Cert op_as_gs = make_cert("fleet-gs", "operator", "URI:theia:operator:fleet-gs", &ca);   // provisioner CN, operator role
     const Cert ou_only = make_cert("bob", "operator", "DNS:bob", &ca);                              // role from OU
     const Cert uri_wins = make_cert("mallory", "gs", "URI:theia:rig:mallory", &ca);                 // URI says rig, OU says gs
     const Cert no_role = make_cert("nobody", "", "DNS:nobody", &ca);                                 // fleet-signed, no role
@@ -260,7 +281,6 @@ int main() {
     ::unsetenv("THEIA_COM_TLS_SLOT");
     ::unsetenv("THEIA_COM_INSECURE");
     ::unsetenv("THEIA_COM_DEBUG_RPCS");
-    ::unsetenv("THEIA_COM_PROVISION_CN");
     ::setenv("THEIA_COM_TLS_CA", ca_path.c_str(), 1);
     ::setenv("THEIA_COM_TLS_CERT", crt_path.c_str(), 1);
     ::setenv("THEIA_COM_TLS_KEY", key_path.c_str(), 1);
@@ -337,23 +357,15 @@ int main() {
             }
             CHECK(allowed(call(ch_gs, m)), "gs: %s must be allowed", m);
         }
-        // Provision: gs AND a provisioner CN
-        CHECK(denied(call(ch_rig, kProvision)), "rig: Provision denied");
-        CHECK(denied(call(ch_op, kProvision)), "operator: Provision denied");
-        CHECK(allowed(call(ch_gs, kProvision)), "gs fleet-gs: Provision allowed");
-        {
-            const Result r = call(channel_as(port, ca.cert_pem, gs_other), kProvision);
-            CHECK(denied(r) && r.msg.find("provisioner") != std::string::npos,
-                  "gs with CN gs-2: Provision denied by the CN gate (%s)", r.msg.c_str());
-            CHECK(allowed(call(channel_as(port, ca.cert_pem, gs_other), "/services.com.UcmView/Start")),
-                  "gs with CN gs-2: RequestUpdate allowed");
+        // Provision is gone: no line in the table, no method in the proto, no message that carries a key.
+        // On a deployed rig the call is an unknown RPC: denied for every role, the ground station's included.
+        CHECK(sc::find_rule(kProvision) == nullptr, "kRpcTable still names Provision");
+        for (auto* ch : {&ch_op, &ch_gs}) {
+            const Result r = call(*ch, kProvision);
+            CHECK(denied(r) && r.msg.find("not in com's role table") != std::string::npos,
+                  "Provision must be denied as an unknown RPC (got %d %s)", (int)r.code, r.msg.c_str());
         }
-        CHECK(denied(call(channel_as(port, ca.cert_pem, op_as_gs), kProvision)),
-              "operator role with CN fleet-gs: Provision denied (role, not CN alone)");
-        ::setenv("THEIA_COM_PROVISION_CN", "gs-2,fleet-gs", 1);
-        CHECK(allowed(call(channel_as(port, ca.cert_pem, gs_other), kProvision)),
-              "THEIA_COM_PROVISION_CN=gs-2,fleet-gs: gs-2 may Provision");
-        ::unsetenv("THEIA_COM_PROVISION_CN");
+        CHECK(denied(call(ch_rig, kProvision)), "rig: Provision denied");
 
         // debug RPCs: off for every role, on for operator and gs with THEIA_COM_DEBUG_RPCS=1; never for a board
         for (const char* m : debug) {
@@ -411,7 +423,6 @@ int main() {
         if (srv) {
             auto ch_rig = channel_as(port, ca.cert_pem, rig);
             CHECK(allowed(call(ch_rig, "/services.com.SupervisorView/StartChild")), "dev run: StartChild open");
-            CHECK(allowed(call(ch_rig, "/services.com.Provisioning/Provision")), "dev run: Provision open");
             CHECK(allowed(call(ch_rig, "/services.com.UcmView/Start")), "dev run: Start open");
             srv->Shutdown();
         }

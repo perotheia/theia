@@ -35,7 +35,7 @@ cc_test(
 
 # Per-RPC roles (hardening F, impl/com_authz.hpp): the role table covers every RPC of the bridge proto,
 # and an in-process server built with com's real credentials (THEIA_COM_TLS_REQUIRED=1) answers rig /
-# operator / gs certificates generated in the test as the table says (debug RPCs, Provision CN gate,
+# operator / gs certificates generated in the test as the table says (debug RPCs, no Provision call,
 # unknown RPCs denied; a developer run stays open). Loopback only, always-on.
 cc_test(
     name = "com_roles_test",

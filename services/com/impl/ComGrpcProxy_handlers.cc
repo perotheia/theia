@@ -1128,82 +1128,15 @@ public:
     }
 };
 
-// ---- gRPC service: Provisioning — rig enrollment over com -----------------
-// The centralized enrollment utility (colocated with Headscale) calls this to
-// write the rig's identity (uuid/vin) + PKI creds under
-// /etc/theia/manifest/<machine>/ — the theia-native analog of mosaic's
-// cloud_provision (SSH → com here). Pure file I/O on the rig; no TIPC link.
+// ---- gRPC service: Provisioning — what a rig holds of its enrolment --------
+// A READ only: the rig's identity (uuid/vin) and which files of the former
+// enrolment are present under /etc/theia/manifest/<machine>/, never their
+// content. The call that WROTE them over the wire (Provision: a private key, a
+// certificate and a VPN auth key in one request) is gone (security model, rule
+// Z2: a private key is made on the board and no interface carries one; rule
+// P4). A rig is enrolled by colony's provisioning; nothing in com writes a key.
 class ProvisioningImpl final : public services::com::Provisioning::Service {
 public:
-    grpc::Status Provision(
-            grpc::ServerContext* ctx,
-            const services::com::ProvisionRequest* req,
-            services::com::ProvisionReply* out) override {
-        if (!req) return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "no request");
-        // AUTHENTICATED PROVISIONING (hardening C2). Provision rewrites the rig's identity and
-        // key material, so on a deployed rig (mutual TLS mandatory) only the ground station may call
-        // it: the verified client certificate's CN must be in THEIA_COM_PROVISION_CN (default
-        // "fleet-gs"). The per-RPC role check (com_authz.hpp, role gs + this CN) already refused any
-        // other caller before this handler runs; this is the same gate again, kept in the handler so
-        // it holds even if the server were built without the role processor. A developer run (no
-        // THEIA_COM_TLS_REQUIRED) is unchanged.
-        if (services_com::tls_required_()) {
-            const auto caller = services_com::caller_from_auth_context(
-                ctx ? ctx->auth_context().get() : nullptr);
-            if (!services_com::provision_cn_allowed(caller.cn)) {
-                std::fprintf(stderr, "[com] Provision REFUSED: peer CN '%s' is not a provisioner\n",
-                             caller.cn.c_str());
-                return grpc::Status(grpc::StatusCode::PERMISSION_DENIED,
-                                    "Provision: the caller's certificate is not a provisioner");
-            }
-        }
-        const std::string machine = req->machine().empty()
-            ? this_machine() : req->machine();
-        // the name becomes a directory: identifiers only (no '/', no '..')
-        if (machine.empty() || machine.size() > 63 ||
-            machine.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != std::string::npos ||
-            machine.find("..") != std::string::npos || machine[0] == '.' || machine[0] == '-')
-            return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "Provision: machine is not a valid name");
-        const std::string base = manifest_dir(machine);
-        const std::string certs = base + "/certs";
-
-        if (!ensure_dir(base) || !ensure_dir(certs)) {
-            out->set_ok(false);
-            out->set_message("cannot create manifest dir " + base +
-                             " (run com with write access / as the deploy user)");
-            return grpc::Status::OK;
-        }
-
-        std::vector<std::string> written;
-        auto put = [&](const std::string& path, const std::string& body,
-                       bool secret) -> bool {
-            if (body.empty()) return true;   // optional field omitted
-            if (!write_file(path, body, secret)) {
-                out->set_ok(false);
-                out->set_message("write failed: " + path);
-                return false;
-            }
-            written.push_back(path);
-            return true;
-        };
-
-        if (!put(base + "/uuid", req->uuid(), false)) return grpc::Status::OK;
-        if (!put(base + "/vin",  req->vin(),  false)) return grpc::Status::OK;
-        if (!put(certs + "/client.key",    req->client_key(),  true))  return grpc::Status::OK;
-        if (!put(certs + "/client.crt",    req->client_cert(), false)) return grpc::Status::OK;
-        if (!put(certs + "/server_ca.crt", req->ca_chain(),    false)) return grpc::Status::OK;
-        if (!put(certs + "/vpn.authkey",   req->vpn_authkey(), true))  return grpc::Status::OK;
-
-        out->set_ok(true);
-        out->set_message("provisioned " + machine + " (" +
-                         std::to_string(written.size()) + " files)");
-        for (const auto& w : written) out->add_written(w);
-        std::fprintf(stderr, "[%s] provisioned machine=%s uuid=%s (%zu files)\n",
-                     ComGrpcProxy::kNodeName, machine.c_str(),
-                     req->uuid().c_str(), written.size());
-        return grpc::Status::OK;
-    }
-
     grpc::Status GetProvisionStatus(
             grpc::ServerContext*,
             const services::com::ProvisionStatusRequest*,
@@ -1230,20 +1163,6 @@ private:
         const char* root = std::getenv("THEIA_MACHINE_MANIFEST");
         std::string base = (root && *root) ? root : "/etc/theia/manifest";
         return base + "/" + machine;
-    }
-    static bool ensure_dir(const std::string& d) {
-        if (::mkdir(d.c_str(), 0755) == 0) return true;
-        return errno == EEXIST;
-    }
-    static bool write_file(const std::string& path, const std::string& body,
-                           bool secret) {
-        std::ofstream f(path, std::ios::binary | std::ios::trunc);
-        if (!f) return false;
-        f.write(body.data(), static_cast<std::streamsize>(body.size()));
-        f.close();
-        if (!f) return false;
-        ::chmod(path.c_str(), secret ? 0600 : 0644);
-        return true;
     }
     static std::string read_file(const std::string& path) {
         std::ifstream f(path, std::ios::binary);

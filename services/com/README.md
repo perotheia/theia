@@ -27,8 +27,9 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
   role com hears is `operator`.
 - **debug** RPCs (raw injection) are denied for every role unless com runs with
   `THEIA_COM_DEBUG_RPCS=1`; then `operator` and `gs` may call them.
-- **Provision** needs role `gs` AND the certificate CN in `THEIA_COM_PROVISION_CN` (comma list,
-  default `fleet-gs`). The handler checks the CN again.
+- **No RPC writes a rig's identity.** The former `Provisioning/Provision` carried a private key, its
+  certificate and a VPN auth key over the wire; it is gone from the proto, the table and the handlers
+  (security model, rule Z2: a private key is made on the board). `GetProvisionStatus`, a read, stays.
 - An RPC that is not in the table is **denied** (also RPCs of services com does not serve).
 - A refused call ends `PERMISSION_DENIED` with the reason, e.g.
   `com: /services.com.UcmView/Start needs role gs; caller 'alice' (role operator from uri)`,
@@ -63,7 +64,6 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 | UcmView/Go | gs |
 | UcmView/Back | gs |
 | NmView/AddWifi, RemoveWifi, SetVpn, SetAutoConnect, ConfirmConfig, AbortConfig | gs |
-| Provisioning/Provision | gs + CN in `THEIA_COM_PROVISION_CN` |
 | SupervisorView/StartChild | debug |
 | SupervisorView/InjectSignal | debug |
 | SupervisorView/CallService | debug |
@@ -71,7 +71,7 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 
 All names are `/services.com.<Service>/<Method>` on the wire. Who uses what: the ground station
 (gs-api, role `gs`, CN `fleet-gs`) calls ListMachines, PerView/GetSnapshot, the UcmView
-RPCs, and is the only caller Provision admits; operators (supervisor-gui, rtdb, with a certificate from `tools/operator-cert.sh` of the `ground-station` repo, role `operator`) observe,
+RPCs; operators (supervisor-gui, rtdb, with a certificate from `tools/operator-cert.sh` of the `ground-station` repo, role `operator`) observe,
 manage the tree and configure trace and log levels.
 
 Adding an RPC to the proto means adding it to `kRpcTable`: `//services/com/test:com_roles_test` fails
@@ -81,7 +81,7 @@ on any RPC of the proto that the table does not name (and on table rows the prot
 
 - `//services/com/test:com_roles_test` — the role table against the proto, and an in-process server
   built with com's real credentials (`THEIA_COM_TLS_REQUIRED=1`) answering rig / operator / gs
-  certificates generated in the test (a board certificate denied every RPC, debug RPCs, the Provision
-  CN gate, unknown RPCs, OU fallback, URI-over-OU, a developer run staying open).
+  certificates generated in the test (a board certificate denied every RPC, debug RPCs, no call and no
+  message that carries a key, unknown RPCs, OU fallback, URI-over-OU, a developer run staying open).
 - `//services/com/test:test_systeminfo_roundtrip` — nanopb ↔ libprotobuf SystemInfo.
 - `//services/com/test:test_cert_agreement` — com/crypto certificate agreement (skips without crypto).

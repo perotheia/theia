@@ -12,7 +12,8 @@
 //     ones and the log and trace streams included, also with THEIA_COM_DEBUG_RPCS=1.
 //   - debug RPCs (raw injection: StartChild, InjectSignal, CallService, SendUds) are refused for every
 //     role unless the rig runs with THEIA_COM_DEBUG_RPCS=1.
-//   - Provision additionally needs the caller's CN in THEIA_COM_PROVISION_CN (default "fleet-gs").
+//   - no RPC writes a rig's identity: the former Provision (a private key over the wire) is gone
+//     (security model, rule Z2); GetProvisionStatus, a read, stays.
 //
 // ONE authorization function, authorize(), applied by ComAuthzProcessor: a grpc AuthMetadataProcessor
 // that make_server_creds() attaches to the TLS credentials of all three com servers (ComGrpcProxy :7700,
@@ -49,7 +50,6 @@ enum class Role : int { none = 0, rig = 1, operator_ = 2, gs = 3 };
 enum class Need : int {
     operator_ = 2,    // observe and control: the tree, logs and traces, lifecycle, trace/log config, status reads
     gs = 3,           // fleet management: updates, campaigns, network config
-    provisioner = 4,  // gs AND the CN in THEIA_COM_PROVISION_CN
     debug = 5,        // raw injection: only with THEIA_COM_DEBUG_RPCS=1, any role
 };
 
@@ -92,8 +92,7 @@ inline constexpr RpcRule kRpcTable[] = {
     {"/services.com.NmView/SetAutoConnect",            Need::gs},
     {"/services.com.NmView/ConfirmConfig",             Need::gs},
     {"/services.com.NmView/AbortConfig",               Need::gs},
-    // Provisioning — rig identity + key material
-    {"/services.com.Provisioning/Provision",           Need::provisioner},
+    // Provisioning — what the rig holds of its enrolment (a read; nothing writes it over com)
     {"/services.com.Provisioning/GetProvisionStatus",  Need::operator_},
     // DiagView — raw UDS (can write DIDs, reset ECUs)
     {"/services.com.DiagView/SendUds",                 Need::debug},
@@ -123,7 +122,6 @@ inline const char* need_name(Need n) {
     switch (n) {
         case Need::operator_: return "operator";
         case Need::gs: return "gs";
-        case Need::provisioner: return "gs + provisioner CN";
         case Need::debug: return "debug";
     }
     return "?";
@@ -202,19 +200,6 @@ inline Caller caller_from_auth_context(const grpc::AuthContext* ctx) {
     return c;
 }
 
-// THEIA_COM_PROVISION_CN: comma list of CNs allowed to Provision (default "fleet-gs").
-inline bool provision_cn_allowed(const std::string& peer_cn) {
-    const char* allow_env = std::getenv("THEIA_COM_PROVISION_CN");
-    const std::string allow = (allow_env && *allow_env) ? allow_env : "fleet-gs";
-    for (size_t i = 0; !peer_cn.empty() && i <= allow.size();) {
-        size_t j = allow.find(',', i);
-        if (j == std::string::npos) j = allow.size();
-        if (allow.compare(i, j - i, peer_cn) == 0) return true;
-        i = j + 1;
-    }
-    return false;
-}
-
 inline bool debug_rpcs_enabled() {
     const char* e = std::getenv("THEIA_COM_DEBUG_RPCS");
     return e && std::string(e) == "1";
@@ -244,14 +229,10 @@ inline grpc::Status authorize(const std::string& method, const Caller& caller, b
                       "com: " + method + " is a debug RPC, disabled on this rig "
                       "(THEIA_COM_DEBUG_RPCS=1 enables it); " + who);
     }
-    const Role need_role = rule->need == Need::provisioner ? Role::gs : static_cast<Role>(rule->need);
+    const Role need_role = static_cast<Role>(rule->need);
     if (static_cast<int>(caller.role) < static_cast<int>(need_role))
         return Status(StatusCode::PERMISSION_DENIED,
                       "com: " + method + " needs role " + role_name(need_role) + "; " + who);
-    if (rule->need == Need::provisioner && !provision_cn_allowed(caller.cn))
-        return Status(StatusCode::PERMISSION_DENIED,
-                      "com: " + method + " needs a provisioner certificate (CN in "
-                      "THEIA_COM_PROVISION_CN, default fleet-gs); " + who);
     return Status::OK;
 }
 

@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake pkg-config dpkg-dev \
+            build-essential cmake pkg-config dpkg-dev rpm \
             python3 python3-venv python3-pip \
             libnanopb-dev \
             libboost-system-dev libboost-thread-dev libboost-random-dev \
@@ -99,6 +99,22 @@ jobs:
           # build-debs = the local dev .deb build (was no-target `theia release`).
           ./theia build-debs --arch host
 
+      # The machine .rpm's (theia-runtime, theia-services; AGL / Yocto images).
+      # A build-check only: these are host (Ubuntu-linked) binaries, so nothing is
+      # uploaded until an AGL target (rules/config/targets.bzl) builds them
+      # against the AGL sysroot. Checks the format, the arch and the gate.
+      - name: Build-check the machine .rpm's
+        run: |
+          set -euo pipefail
+          export PATH="$PWD/.venv/bin:$PATH"
+          ./theia build-debs --arch host --runtime --rpm
+          for f in dist/rpm/*/*.rpm; do
+            rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' "$f"
+            test "$(rpm -qp --qf '%{ARCH}' "$f")" = x86_64
+          done
+          test "$(ls dist/rpm/*/*.rpm | wc -l)" = 2
+          python3 tools/no_keys_gate.py dist/rpm/*/*.rpm
+
       - name: Fix per-release runtime Depends (dpkg-shlibdeps)
         run: |
           ./.github/scripts/fix-deb-depends.sh "${{ matrix.ubuntu }}"
@@ -125,7 +141,7 @@ jobs:
           . /opt/theia/setup.sh
           theia init --with-services --name debtest
           # DEB MODE: manifest emits deb_mode=True + drops framework labels; dist
-          # packs via pack_ipk --allow-prefix-binaries. Both must succeed.
+          # packs via pack_pkg --allow-prefix-binaries. Both must succeed.
           theia manifest bootstrap
           grep -q "deb_mode = True" dist/manifest/BUILD.bazel \
             || { echo "FAIL: dist_pkg missing deb_mode in deb mode"; exit 1; }
@@ -177,7 +193,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake pkg-config dpkg-dev \
+            build-essential cmake pkg-config dpkg-dev rpm \
             libprotobuf-dev protobuf-compiler \
             libgrpc++-dev protobuf-compiler-grpc \
             libwxgtk3.2-dev \

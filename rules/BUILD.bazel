@@ -4,11 +4,14 @@ load("@rules_python//python:defs.bzl", "py_binary")
 
 package(default_visibility = ["//visibility:public"])
 
-# The .ipk packer invoked by the dist_ipk rule (rules/dist_ipk.bzl). Parses a
-# host's application.json + machine.json and packs the wanted binaries into an
-# opkg/dpkg-compatible .ipk. Stdlib only.
+# The per-host packer invoked by dist_pkg (rules/dist_pkg.bzl). Parses a
+# host's execution.json + machine.json and packs the wanted binaries into a
+# .deb or (format="rpm") an .rpm via rpmpack.py. Stdlib only.
 py_binary(
-    name = "pack_ipk",
-    srcs = ["pack_ipk.py"],
-    main = "pack_ipk.py",
+    name = "pack_pkg",
+    srcs = ["pack_pkg.py", "rpmpack.py"],
+    main = "pack_pkg.py",
 )
+
+# rpmpack.py: the one place an .rpm is made (pkg_rpm runs it as a file).
+exports_files(["rpmpack.py"])

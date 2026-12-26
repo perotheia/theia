@@ -17,14 +17,14 @@
 # --platforms=//rules/config:{host,rpi4} for amd64/arm64. The Python packages
 # (framework, rf) wrap a `pip wheel` artifact and the GUI a CMake binary — those
 # are assembled by `theia build-debs` (theia.py), which also emits the matching
-# .ipk under dist/ipkg/ for embedded targets.
+# .rpm under dist/rpm/ (with --rpm) for AGL / Yocto targets.
 #
 # Layout convention: everything lands under /opt/theia (THEIA_ROOT_DIR), bin/
 # entries become 0755. Mirrors the install stage (_stage_local in theia.py /
 # deploy/ansible tasks install-bundle.yml + setcap.yml).
 
 load("//rules:deb.bzl", "pkg_deb")
-load("//rules:opkg.bzl", "pkg_opkg")
+load("//rules:rpm.bzl", "pkg_rpm")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -48,10 +48,10 @@ _RUNTIME_POSTINST = """#!/bin/sh
 set -e
 
 # 1. The unprivileged service account (system user, no login, no home).
-if ! getent group theia >/dev/null 2>&1; then
+if ! grep -q "^theia:" /etc/group; then
     groupadd --system theia
 fi
-if ! getent passwd theia >/dev/null 2>&1; then
+if ! id -u theia >/dev/null 2>&1; then
     useradd --system --gid theia --no-create-home \\
             --home-dir /opt/theia --shell /usr/sbin/nologin theia
     echo "theia-runtime: created system user theia:theia"
@@ -85,8 +85,8 @@ exit 0
 # anyway so a manual services-only install still works. Idempotent.
 _SERVICES_POSTINST = """#!/bin/sh
 set -e
-if ! getent passwd theia >/dev/null 2>&1; then
-    getent group theia >/dev/null 2>&1 || groupadd --system theia
+if ! id -u theia >/dev/null 2>&1; then
+    grep -q "^theia:" /etc/group || groupadd --system theia
     useradd --system --gid theia --no-create-home \\
             --home-dir /opt/theia --shell /usr/sbin/nologin theia
 fi
@@ -372,25 +372,37 @@ pkg_deb(
     strip_prefix = "",
 )
 
-# Matching .ipk for the embedded/opkg path (dist/ipkg/). Same binary set; the
-# runtime sources aren't shipped to embedded targets (they run prebuilt binaries),
-# so the runtime ipk is binary-only (supervisor).
-pkg_opkg(
-    name = "theia-runtime_ipk",
+# ── RPM: the machine packages for AGL / Yocto images (dist/rpm/) ─────────────
+# Same payload and scripts as theia-runtime_deb / theia-services_deb; the -dev
+# packages are build-time and have no .rpm. Requires names the TARGET image's
+# packages, so it is only theia-runtime here: the arm64 build static-links the
+# grpc/protobuf closure, and an x86_64 AGL target links against the AGL sysroot
+# (a target in rules/config/targets.bzl), not the build host's Ubuntu sonames.
+_RPM_ARCH = select({
+    "@pero_theia//rules/config:is_arm64": "aarch64",
+    "//conditions:default": "x86_64",
+})
+
+pkg_rpm(
+    name = "theia-runtime_rpm",
     package = "theia-runtime",
     version = _VERSION,
-    arch = "x86_64",
-    description = "Theia runtime (supervisor binary) — embedded/opkg",
+    arch = _RPM_ARCH,
+    summary = "Theia runtime: the supervisor binary (run-time fabric)",
+    description = "Theia runtime: the supervisor binary (run-time fabric) and theia-migrate.",
+    postinst = _RUNTIME_POSTINST,
     files = _RUNTIME_PROGRAMS,
 )
 
-pkg_opkg(
-    name = "theia-services_ipk",
+pkg_rpm(
+    name = "theia-services_rpm",
     package = "theia-services",
     version = _VERSION,
-    arch = "x86_64",
-    description = "Theia ARA platform services (binaries) — embedded/opkg",
-    depends = "theia-runtime",
+    arch = _RPM_ARCH,
+    summary = "Theia ARA platform services (binaries)",
+    description = "Theia ARA platform services: com, per, sm, ucm, log, shwa and the rest (binaries).",
+    requires = "theia-runtime",
+    postinst = _SERVICES_POSTINST,
     files = _SERVICES_PROGRAMS,
 )
 
@@ -413,6 +425,6 @@ filegroup(
 )
 
 filegroup(
-    name = "ipks",
-    srcs = [":theia-runtime_ipk", ":theia-services_ipk"],
+    name = "rpms",
+    srcs = [":theia-runtime_rpm", ":theia-services_rpm"],
 )

@@ -6,6 +6,7 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//third_party:absl_static.bzl", "ABSL_STATIC_GROUP_TRIXIE")
+load("@agl_sdk//:path.bzl", "AGL_GRPC_LIBS")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -88,6 +89,8 @@ cc_library(
             "-Wl,--end-group", "-Wl,-Bdynamic",
             "-lssl", "-lcrypto", "-latomic", "-lrt", "-ldl", "-lpthread", "-lm",
         ],
+        "@pero_theia//rules/config:target_agl": AGL_GRPC_LIBS,  # the image's shared libs
+        "@pero_theia//rules/config:target_agl_arm64": AGL_GRPC_LIBS,
         "//conditions:default": ["-labsl_synchronization"],
     }) + select({
         # trixie's abseil 20240722 has more archives than the list above.

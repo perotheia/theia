@@ -102,6 +102,23 @@ TARGETS = {
         "sysroot": "third_party/sysroot/orin",
         "abi_key": "jammy-arm64", "libc_min": "2.35", "deb_arch": "arm64",
     },
+    # AGL Vimba (22.x) on x86_64 — the IVX emulator image (qemux86-64). Its own ABI
+    # (glibc 2.43, libstdc++ 15, /usr/lib loader, grpc 1.80 / protobuf 33 as base-OS
+    # shared libraries). Built with the image's Yocto SDK (toolchains/agl); packaged
+    # as RPM (AGL's package format).
+    "agl": {
+        "cfg": "agl_x86_64",
+        "cpu": "x86_64", "gcc_prefix": "x86_64-agl-linux-",
+        "sysroot": "third_party/sysroot/agl-x86_64",
+        "abi_key": "vimba-amd64", "libc_min": "2.43", "deb_arch": "amd64",
+    },
+    # The same AGL release on the Raspberry Pi 4 (raspberrypi4-64): the SDK of that image.
+    "agl-pi4": {
+        "cfg": "agl_aarch64",
+        "cpu": "aarch64", "gcc_prefix": "aarch64-agl-linux-",
+        "sysroot": "third_party/sysroot/agl-aarch64",
+        "abi_key": "vimba-arm64", "libc_min": "2.43", "deb_arch": "arm64",
+    },
     # BeagleBone AI-64 (TI TDA4VM) — aarch64, Debian 13 trixie (glibc 2.41).
     # FOURTH aarch64 ABI: built against the board's OWN suite (not the rpi4
     # bookworm sysroot), so trixie's abseil 20240722 / nanopb 0.4.9 / iceoryx

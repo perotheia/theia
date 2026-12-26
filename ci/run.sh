@@ -165,8 +165,8 @@ s2() {
     cp -r "$CI/demo/trace" "$ws/trace"
     cat "$CI/demo/proto-apps-cpp.BUILD.frag" >> "$ws/proto/system/apps/BUILD.bazel"
 
-    # Declare the rig repo (@rig_apps) so the .ipk deploy path — rules/rig.bzl
-    # + dist_ipk — is exercised from a consuming workspace (gen_chain stage 8).
+    # Declare the rig repo (@rig_apps) so the package deploy path — rules/rig.bzl
+    # (:image .deb, :image_rpm .rpm) — is exercised from a consuming workspace (gen_chain stage 8).
     cat >> "$ws/MODULE.bazel" <<'EOF'
 rig_ext = use_extension("@pero_theia//rules:rig.bzl", "rig_ext")
 rig_ext.declare(

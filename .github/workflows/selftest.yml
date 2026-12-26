@@ -154,7 +154,7 @@ jobs:
   # The gen-pipeline consuming-workspace coverage moved into the user-flow
   # harness: ci/run.sh s2 scaffolds a FRESH workspace per run and drives
   # ci/test/gen_chain.robot (parse → rig-deps → gen-netgraph/routing/app →
-  # serialize-manifest → @rig_apps .ipk) against it — the committed demo/
+  # serialize-manifest → @rig_apps .deb/.rpm) against it — the committed demo/
   # workspace this file used to test was retired (it drifted).
   user-flow:
     runs-on: ubuntu-latest

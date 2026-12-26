@@ -13,6 +13,7 @@ load("@rules_foreign_cc//foreign_cc:defs.bzl", "cmake")
 load("@rpi4_sysroot//:path.bzl", "RPI4_SYSROOT")
 load("@orin_sysroot//:path.bzl", "ORIN_SYSROOT")
 load("@ai64_sysroot//:path.bzl", "AI64_CODEGEN_DIR", "AI64_SYSROOT")
+load("@agl_sdk//:path.bzl", "AGL_GRPC_LIBS")
 load(":patch_tree.bzl", "patched_source_tree")
 
 package(default_visibility = ["//visibility:public"])
@@ -255,12 +256,7 @@ cmake(
 # the reflection-capable libprotobuf, OpenSSL, Boost system/thread/random, plus
 # pthread/dl. With static linking there is NO runtime libetcd .so to find, so the
 # old RPATH lines are gone.
-cc_library(
-    name = "etcd_cc",
-    deps = [
-        ":etcd_cpp",
-    ],
-    linkopts = [
+_ETCD_HOST_LINKOPTS = [
         "-lgrpc++",
         "-lgrpc",
         "-lgpr",
@@ -277,7 +273,22 @@ cc_library(
         "-lboost_random",
         "-lpthread",
         "-ldl",
-    ],
+    ]
+
+cc_library(
+    name = "etcd_cc",
+    # AGL: the image ships etcd-cpp-apiv3 (libetcd-cpp-api-core.so, built by Yocto
+    # against the same grpc/protobuf), so per links it instead of the vendored copy.
+    deps = select({
+        "//rules/config:target_agl": [],
+        "//conditions:default": [":etcd_cpp"],
+    }),
+    linkopts = select({
+        "//rules/config:target_agl": ["-letcd-cpp-api-core"] + AGL_GRPC_LIBS + [
+            "-lssl", "-lcrypto", "-lpthread", "-ldl",
+        ],
+        "//conditions:default": _ETCD_HOST_LINKOPTS,
+    }),
     visibility = ["//visibility:public"],
 )
 

@@ -8,8 +8,8 @@ every piece of key material it finds; the callers turn any finding into a FAILED
 build.
 
 Archives are recognised by their bytes, not their names, and opened recursively:
-tar (plain / gz / xz / bz2 / zstd), zip (and .whl), ar (.deb / .ipk: the
-data.tar.* + control.tar.* inside), .mender (a tar of tars: header.tar.gz +
+tar (plain / gz / xz / bz2 / zstd), zip (and .whl), ar (.deb: the
+data.tar.* + control.tar.* inside), .rpm (its compressed cpio payload), .mender (a tar of tars: header.tar.gz +
 data/0000.tar.gz), and a single compressed file. A member that cannot be opened
 (zstd with no decompressor) is a finding too: the gate fails closed.
 
@@ -42,6 +42,8 @@ import lzma
 import os
 import re
 import shutil
+import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -159,9 +161,17 @@ def _scan_stream(f: IO[bytes]) -> "dict[str, str]":
 
 # ── Archive sniffing ────────────────────────────────────────────────────────
 
+_RPM_LEAD = b"\xed\xab\xee\xdb"
+_RPM_HEADER = b"\x8e\xad\xe8\x01"
+
+
 def _sniff(head: bytes) -> "str | None":
     if head.startswith(b"!<arch>\n"):
         return "ar"
+    if head.startswith(_RPM_LEAD):
+        return "rpm"
+    if head.startswith((b"070701", b"070702")):
+        return "cpio"
     if head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06"):
         return "zip"
     if head.startswith(b"\x1f\x8b"):
@@ -336,6 +346,51 @@ class _Scanner:
             m = self._join(member, name)
             self.name_check(m, name)
             self.blob(m, io.BytesIO(data), depth)
+
+    # .rpm: a 96-byte lead, the signature header (padded to 8 bytes), the main
+    # header, then the payload: a compressed (gz / xz / zstd / bz2) cpio archive.
+    def _rpm(self, member, f, depth):
+        f.seek(96)
+        for pad in (True, False):
+            intro = f.read(16)
+            if len(intro) < 16 or intro[:4] != _RPM_HEADER:
+                self._add(member, "corrupt rpm header", "uninspectable")
+                return
+            nindex, hsize = struct.unpack(">II", intro[8:16])
+            size = nindex * 16 + hsize
+            if pad:
+                size += (8 - size % 8) % 8
+            f.seek(size, io.SEEK_CUR)
+        with self._spool_from(f) as sp:
+            self.blob(self._join(member, "payload"), sp, depth)
+
+    # SVR4 cpio ("newc" 070701 / "crc" 070702), the rpm payload format.
+    def _cpio(self, member, f, depth):
+        while True:
+            hdr = f.read(110)
+            if len(hdr) < 110 or hdr[:5] != b"07070":
+                self._add(member, "corrupt cpio header", "uninspectable")
+                return
+            try:
+                mode, size, namesize = (int(hdr[i:i + 8], 16) for i in (14, 54, 94))
+            except ValueError:
+                self._add(member, "corrupt cpio header", "uninspectable")
+                return
+            name = f.read(namesize).rstrip(b"\0").decode("utf-8", "replace")
+            f.read((4 - (110 + namesize) % 4) % 4)
+            if name == "TRAILER!!!":
+                return
+            data = f.read(size)
+            f.read((4 - size % 4) % 4)
+            if not stat.S_ISREG(mode):
+                continue
+            name = name[2:] if name.startswith("./") else name.lstrip("/")
+            m = self._join(member, name)
+            self.name_check(m, name)
+            sp = io.BytesIO(data)
+            self.pem_check(m, name, sp)
+            sp.seek(0)
+            self.blob(m, sp, depth)
 
     def path(self, p: Path, member: str = "") -> None:
         if p.is_symlink():

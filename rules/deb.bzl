@@ -1,19 +1,11 @@
-"""deb.bzl — the ONE Theia packaging rule (`pkg_deb`).
+"""deb.bzl — the Theia .deb packaging rule (`pkg_deb`).
 
-A .deb and an opkg .ipk are the SAME on-disk format: an ar(1) archive of
-debian-binary + control.tar.gz + data.tar.gz. dpkg installs both. So this single
-rule emits either, switched by `format`:
-
-  * format = "deb" (default) — output <package>_<version>_<arch>.deb, Debian arch
-    names (amd64/arm64/all), control carries Installed-Size.
-  * format = "ipk" — output <package>_<version>_<arch>.ipk, opkg arch names
-    (x86_64/aarch64/all), leaner control (no Installed-Size). The opt-in "hatch"
-    for an embedded/opkg target; everything else is the same archive.
-
-Theia is always deployed on Debian-derived platforms (host/rpi4/docker, all
-dpkg), so .deb is the default and primary; .ipk is one attr away if a non-Debian
-target ever appears. `pkg_opkg` (rules/opkg.bzl) is kept as a thin alias =
-pkg_deb(format="ipk") for back-compat.
+Output <package>_<version>_<arch>.deb, Debian arch names (amd64/arm64/all),
+control with Installed-Size: an ar(1) archive of debian-binary +
+control.tar.gz + data.tar.gz that dpkg installs. Theia's other format is .rpm
+(rules/rpm.bzl, `pkg_rpm`) for AGL and other Yocto images; the two rules stage
+their payload with the same helper (rules/pkg_stage.bzl). Theia used to ship
+an opkg .ipk from this rule; RPM replaced it.
 
 `files` is the single-file → explicit-dest map (binaries, scripts); `data` +
 `prefix` stages whole source/header trees preserving their workspace-relative
@@ -26,7 +18,9 @@ message names the file). There is no opt-out at this level: the packaged debs ar
 release artifacts.
 """
 
-# Bazel CPU constraint value → arch name, per format.
+load(":pkg_stage.bzl", "src_vars", "stage_inputs")
+
+# Bazel CPU constraint value → Debian arch name.
 _DEB_ARCH = {
     "x86_64": "amd64",
     "k8": "amd64",
@@ -34,20 +28,11 @@ _DEB_ARCH = {
     "arm64": "arm64",
     "all": "all",
 }
-_IPK_ARCH = {
-    "amd64": "x86_64",
-    "k8": "x86_64",
-    "x86_64": "x86_64",
-    "arm64": "aarch64",
-    "aarch64": "aarch64",
-    "all": "all",
-}
 
-def _arch_for(fmt, raw):
-    table = _IPK_ARCH if fmt == "ipk" else _DEB_ARCH
-    return table.get(raw, raw)
+def _arch_for(raw):
+    return _DEB_ARCH.get(raw, raw)
 
-def _render_control(attrs, arch, installed_kb, fmt):
+def _render_control(attrs, arch, installed_kb):
     lines = [
         "Package: " + attrs.package,
         "Version: " + attrs.version,
@@ -56,9 +41,7 @@ def _render_control(attrs, arch, installed_kb, fmt):
         "Priority: " + attrs.priority,
         "Maintainer: " + attrs.maintainer,
     ]
-    # Installed-Size is a dpkg/.deb nicety; opkg control is leaner.
-    if fmt == "deb":
-        lines.append("Installed-Size: " + str(installed_kb))
+    lines.append("Installed-Size: " + str(installed_kb))
     if attrs.depends:
         lines.append("Depends: " + attrs.depends)
     if attrs.provides:
@@ -66,51 +49,12 @@ def _render_control(attrs, arch, installed_kb, fmt):
     lines.append("Description: " + attrs.description)
     return "\n".join(lines) + "\n"
 
-def _exec_mode(dest):
-    # Files under any bin/ or sbin/ dir are executables (0755); else data (0644).
-    # Matches opkg.bzl: /opt/theia/bin/<name> is the FC binary layout.
-    return "755" if ("/bin/" in dest or "/sbin/" in dest) else "644"
-
 def _pkg_deb_impl(ctx):
-    fmt = ctx.attr.format
-    arch = _arch_for(fmt, ctx.attr.arch)
+    arch = _arch_for(ctx.attr.arch)
+    src_files, copy_cmds = stage_inputs(ctx)
 
-    # (1) explicit single-file → dest entries (binaries, configs).
-    src_files = []
-    copy_cmds = []
-    for src_label, dest_path in ctx.attr.files.items():
-        fl = src_label.files.to_list()
-        if len(fl) != 1:
-            fail("files entry must resolve to exactly 1 file, got %d for %s" %
-                 (len(fl), dest_path))
-        idx = len(src_files)
-        src_files.append(fl[0])
-        copy_cmds.append(
-            "install -D -m " + _exec_mode(dest_path) +
-            " \"$SRC" + str(idx) + "\" \"$STAGE" + dest_path + "\"",
-        )
-
-    # (2) data trees (filegroups/globs) → staged under prefix preserving the
-    #     file's workspace-relative short_path (minus any strip_prefix).
-    for f in ctx.files.data:
-        rel = f.short_path
-        if ctx.attr.strip_prefix and rel.startswith(ctx.attr.strip_prefix):
-            rel = rel[len(ctx.attr.strip_prefix):].lstrip("/")
-        dest = ctx.attr.prefix.rstrip("/") + "/" + rel
-        idx = len(src_files)
-        src_files.append(f)
-        copy_cmds.append(
-            "install -D -m " + _exec_mode(dest) +
-            " \"$SRC" + str(idx) + "\" \"$STAGE" + dest + "\"",
-        )
-
-    ext = ".ipk" if fmt == "ipk" else ".deb"
-    deb_name = ctx.attr.package + "_" + ctx.attr.version + "_" + arch + ext
+    deb_name = ctx.attr.package + "_" + ctx.attr.version + "_" + arch + ".deb"
     out_deb = ctx.actions.declare_file(deb_name)
-
-    src_vars = []
-    for i, f in enumerate(src_files):
-        src_vars.append("SRC" + str(i) + "='" + f.path + "'")
 
     def _script_block(name, body):
         if not body:
@@ -126,7 +70,7 @@ def _pkg_deb_impl(ctx):
     script = (
         "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
         "set -e\n" +
-        "\n".join(src_vars) + "\n" +
+        "\n".join(src_vars(src_files)) + "\n" +
         "TMP=$(mktemp -d)\n" +
         "trap 'rm -rf \"$TMP\"' EXIT\n" +
         "STAGE=\"$TMP/data\"\n" +
@@ -138,7 +82,7 @@ def _pkg_deb_impl(ctx):
         "INSTALLED_KB=$(du -sk \"$STAGE\" | cut -f1)\n" +
         # control rendered at action time so Installed-Size reflects the stage.
         "cat > \"$CTRL/control\" << __CONTROL_EOF__\n" +
-        _render_control(ctx.attr, arch, "$INSTALLED_KB", fmt) +
+        _render_control(ctx.attr, arch, "$INSTALLED_KB") +
         "__CONTROL_EOF__\n" +
         _script_block("postinst", ctx.attr.postinst) +
         _script_block("prerm", ctx.attr.prerm) +
@@ -188,9 +132,6 @@ pkg_deb = rule(
         "postinst": attr.string(default = ""),
         "prerm": attr.string(default = ""),
         "conffiles": attr.string(default = ""),
-        # "deb" (default, Debian arch names + Installed-Size) or "ipk" (opkg arch
-        # names, leaner control). Same archive either way.
-        "format": attr.string(default = "deb", values = ["deb", "ipk"]),
         # The no-keys scanner (stdlib python) run over the staged tree.
         "_keys_gate": attr.label(
             default = Label("//tools:no_keys_gate.py"),
@@ -198,11 +139,3 @@ pkg_deb = rule(
         ),
     },
 )
-
-def pkg_opkg(name, **kwargs):
-    """Back-compat alias — an .ipk is pkg_deb(format="ipk"). Theia is always on
-    Debian-derived platforms, so prefer plain pkg_deb (.deb); use this only for a
-    non-Debian/opkg target. Drops the legacy `arch` default of x86_64 onto the
-    rule's amd64 default, which _IPK_ARCH maps back to x86_64."""
-    kwargs.pop("format", None)
-    pkg_deb(name = name, format = "ipk", **kwargs)

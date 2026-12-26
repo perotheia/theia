@@ -81,7 +81,7 @@ Standalone `theia` git repo (+ `artheia`/`rf-theia`/`etcd` submodules). Major di
 - **`testing/`** — the `.robot` scenarios that test this repo
   (`testing/scenarios/`); self-tests under `testing/scenarios/_selftest/`.
 - **`rules/`** — Bazel rules (`rig.bzl` module extension, `config/`
-  platforms, `deb.bzl` (the `.deb`/`.ipk` packager), `psp.bzl`).
+  platforms, `deb.bzl` / `rpm.bzl` (the `.deb` and `.rpm` packagers), `psp.bzl`).
 - **`packaging/theia/`** — the ROS2-style `.deb` package set (framework/
   runtime/-dev/services/-dev); see deployment.md.
 - **`contrib/`** — the agent skills (`contrib/skills/`, incl. this one), the

@@ -1,0 +1,46 @@
+"""CPU-agl-linux cc_toolchains for //rules/config:agl_x86_64 and :agl_aarch64 (the AGL SDK of that image).
+
+    THEIA_AGL_SDK=<sdk install dir> bazel build --config=agl //packaging/theia:rpms        # the emulator's image
+    THEIA_AGL_SDK=<sdk install dir> bazel build --config=agl-pi4 //packaging/theia:rpms    # raspberrypi4-64
+
+With the SDK of the other cpu the compiler is not found.
+"""
+load("@rules_cc//cc:defs.bzl", "cc_toolchain")
+load("@agl_sdk//:path.bzl", "AGL_NATIVE", "AGL_SYSROOT")
+load(":cc_toolchain_config.bzl", "cc_toolchain_config")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(name = "empty", srcs = [])
+
+[(
+    cc_toolchain_config(
+        name = "agl_config" + suffix,
+        cpu = cpu,
+        native = AGL_NATIVE,
+        sysroot = AGL_SYSROOT,
+    ),
+    cc_toolchain(
+        name = "agl_toolchain" + suffix,
+        toolchain_identifier = cpu + "-agl-linux",
+        toolchain_config = ":agl_config" + suffix,
+        all_files = ":empty",
+        ar_files = ":empty",
+        compiler_files = ":empty",
+        dwp_files = ":empty",
+        linker_files = ":empty",
+        objcopy_files = ":empty",
+        strip_files = ":empty",
+    ),
+    toolchain(
+        name = "cc_suite" + suffix,
+        exec_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
+        target_compatible_with = [
+            "@platforms//os:linux",
+            "@platforms//cpu:" + cpu,
+            "//rules/config:distro_agl",
+        ],
+        toolchain = ":agl_toolchain" + suffix,
+        toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+    ),
+) for cpu, suffix in [("x86_64", ""), ("aarch64", "_aarch64")]]

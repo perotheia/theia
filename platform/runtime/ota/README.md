@@ -110,7 +110,7 @@ scanner, `tools/no_keys_gate.py`, gates every packaging path and FAILS the build
 on a `*.key` / `*.p12` / `*.pfx`, a `*.pem` with `PRIVATE KEY`, any PEM private
 key (RSA/EC/DSA/ENCRYPTED/OPENSSH/PGP) in any file, a certificate with
 `O=Theia Dev`, a `tskey-` Tailscale key, an AWS key id or an S3/MinIO secret
-assignment, in a directory or any archive (tar/tgz/zip/whl/.deb/.ipk/.mender,
+assignment, in a directory or any archive (tar/tgz/zip/whl/.deb/.rpm/.mender,
 nested, zstd included). The message names the file inside the artifact.
 
 | path | gated |
@@ -119,7 +119,7 @@ nested, zstd included). The message names the file inside the artifact.
 | `theia release-swp` | payload tarball, `.mender`, `--deb`; failing artifacts are removed |
 | `theia release-role` | release tarball + `.mender` |
 | `theia dist` | every staged `.deb` (app per-machine and runtime) |
-| `theia build-debs` | every `.deb` / `.ipk` / wheel written |
+| `theia build-debs` | every `.deb` / `.rpm` / wheel written |
 | `theia models push` | the `metadata/` files |
 | bazel `pkg_deb` (`rules/deb.bzl`) | the staged tree, inside the build action |
 | CI `release-deb.yml` | every `.deb` before upload |

@@ -67,3 +67,15 @@ build:orin --strategy=CppCompile=local --strategy=CppLink=local
 # sandbox exemption as rpi4/orin: the sysroot is host data.
 build:ai64 --platforms=//rules/config:ai64 --define=theia_target=ai64
 build:ai64 --strategy=CppCompile=local --strategy=CppLink=local
+
+# AGL (the IVX emulator image, x86_64): the image's Yocto SDK as toolchain + sysroot.
+# Point THEIA_AGL_SDK at the SDK install (or link third_party/sysroot/agl-x86_64).
+build:agl --platforms=//rules/config:agl_x86_64 --define=theia_target=agl
+build:agl --strategy=CppCompile=local --strategy=CppLink=local
+build:agl --compilation_mode=opt
+build:agl --repo_env=THEIA_AGL_SDK
+# The same for the Raspberry Pi 4's image: THEIA_AGL_SDK is that image's SDK.
+build:agl-pi4 --platforms=//rules/config:agl_aarch64 --define=theia_target=agl
+build:agl-pi4 --strategy=CppCompile=local --strategy=CppLink=local
+build:agl-pi4 --compilation_mode=opt
+build:agl-pi4 --repo_env=THEIA_AGL_SDK

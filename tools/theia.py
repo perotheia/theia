@@ -7159,8 +7159,19 @@ impl/@CLS@Ctrl_handlers.cc (your bodies).
 # the stateful rollout entity; theia just wraps the HTTP.
 #
 #   base URL : $THEIA_GS_URL         (default http://localhost:8088)
-#   api key  : $THEIA_GS_KEY         (gs-api's GS_API_KEY, sent as X-GS-Key; not
-#                                     needed through gs-web, the page's port)
+#
+# The ground station has two doors, and the URL says which one a call takes:
+#   https://<gs>:<port>      the page's port (gs-web). The caller shows an operator's
+#                            certificate of the fleet and checks the page against the
+#                            fleet CA: $THEIA_GS_CA, $THEIA_GS_CERT, $THEIA_GS_CERT_KEY
+#                            (default: ca.crt, operator.crt, operator.key in
+#                            ~/.config/theia-fleet or $THEIA_FLEET_DIR, where the
+#                            ground station's tools/operator-cert.sh writes them).
+#                            No key is sent there, and one would change nothing.
+#   http://127.0.0.1:<port>  the host's door (gs-api), on the ground station's own
+#                            host. It asks for X-GS-Key: $THEIA_GS_KEY_FILE names the
+#                            file that holds it (so that it is on no command line),
+#                            or $THEIA_GS_KEY. The key never leaves that host.
 import json as _json_gs   # noqa: E402  (local alias; json is imported per-fn elsewhere)
 import urllib.request as _url_gs
 import urllib.error as _urlerr_gs
@@ -7169,19 +7180,51 @@ _GS_URL = os.environ.get("THEIA_GS_URL", "http://localhost:8088").rstrip("/")
 _GS_KEY = os.environ.get("THEIA_GS_KEY", "")
 
 
+def _gs_door(url: str):
+    """What a call shows at the door `url` names: (tls_context, key).
+    https, the page's port: an operator's certificate of the fleet, and no key.
+    http, the host's door: the key, and no TLS. Raises OSError with what is
+    missing when the page's port is named and the certificate is not there."""
+    if not url.lower().startswith("https://"):
+        key = _GS_KEY
+        f = os.environ.get("THEIA_GS_KEY_FILE", "")
+        if f and not key:
+            with open(f) as fh:
+                key = fh.read().strip()
+        return None, key
+    import ssl
+    d = os.environ.get("THEIA_FLEET_DIR") or os.path.join(os.path.expanduser("~"), ".config", "theia-fleet")
+    ca = os.environ.get("THEIA_GS_CA") or os.path.join(d, "ca.crt")
+    crt = os.environ.get("THEIA_GS_CERT") or os.path.join(d, "operator.crt")
+    key = os.environ.get("THEIA_GS_CERT_KEY") or os.path.join(d, "operator.key")
+    missing = [p for p in (ca, crt, key) if not os.path.isfile(p)]
+    if missing:
+        raise OSError("the ground station's page asks for an operator's certificate of the fleet; missing: "
+                      + ", ".join(missing) + " (the ground station's tools/operator-cert.sh makes them; "
+                      "or set THEIA_GS_CA, THEIA_GS_CERT, THEIA_GS_CERT_KEY)")
+    ctx = ssl.create_default_context(cafile=ca)
+    ctx.load_cert_chain(crt, key)
+    return ctx, ""
+
+
 def _gs(method: str, path: str, body: dict | None = None, *, timeout: float = 120.0):
     """Call the Ground Station API. Returns (status_code, parsed_json_or_text).
-    Every call sends X-GS-Key from $THEIA_GS_KEY (gs-api asks for it on every
-    /api route except /api/health; gs-web, the page's port, adds its own)."""
+    At the page's port (https) the call shows an operator's certificate and no
+    key; at the host's door (http) it sends X-GS-Key (gs-api asks for it on every
+    /api route except /api/health). See _gs_door."""
     url = f"{_GS_URL}{path}"
     data = _json_gs.dumps(body).encode() if body is not None else None
     req = _url_gs.Request(url, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    if _GS_KEY:
-        req.add_header("X-GS-Key", _GS_KEY)
     try:
-        with _url_gs.urlopen(req, timeout=timeout) as r:
+        tls, key = _gs_door(_GS_URL)
+    except OSError as e:
+        return 0, str(e)
+    if key:
+        req.add_header("X-GS-Key", key)
+    try:
+        with _url_gs.urlopen(req, timeout=timeout, context=tls) as r:
             raw = r.read().decode(errors="replace")
             code = r.status
     except _urlerr_gs.HTTPError as e:

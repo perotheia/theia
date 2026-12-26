@@ -29,19 +29,30 @@ MCP server (which is dev-loop + inspect only, release/deploy human-gated).
 ## Environment
 
 ```
-$THEIA_GS_URL   GS base URL     (default http://localhost:8088, a ground station on this machine)
-$THEIA_GS_KEY   GS API key      (sent as X-GS-Key on every call)
+$THEIA_GS_URL        GS base URL (default http://localhost:8088); its scheme names the door
+$THEIA_GS_CA         the fleet CA             } at the page's port (https): an operator's certificate of
+$THEIA_GS_CERT       the operator certificate } the fleet. Default: ca.crt, operator.crt, operator.key in
+$THEIA_GS_CERT_KEY   its key                  } ~/.config/theia-fleet (or $THEIA_FLEET_DIR)
+$THEIA_GS_KEY_FILE   the file with the GS API key, at the host's door (http://127.0.0.1) only
+$THEIA_GS_KEY        the key itself, if no file is named
 ```
 
-`$THEIA_GS_KEY` must match the gs-api `GS_API_KEY` env (each ground station has its
-own; its value is never written in a document).
+The ground station has two doors, and `$THEIA_GS_URL` says which one the CLI takes.
 
-Who needs the key depends on which port `$THEIA_GS_URL` names. The ground station's API wants
-`X-GS-Key` on every `/api` route except `/api/health`, reads included (`api/gs_api/app.py` and
-`auth.py` in the `ground-station` repository): at the API's own port nothing works without
-`$THEIA_GS_KEY`. Its web server adds that header itself to each `/api` call it passes on
-(`web/nginx.conf.template`): at the web port the CLI is let in whatever its key, so whoever
-reaches that port can deploy.
+**The page's port** (`https://<gs>:8088`, the ground station's `gs-web`) is the door for people, from anywhere
+in the fleet zone. It passes nothing without a verified certificate of the fleet with the role `operator`
+(`web/nginx.conf.template` in the `ground-station` repository); a board's certificate is refused, and a key that
+a caller sends changes nothing. The ground station's `tools/operator-cert.sh <name>` makes the three files (the
+first time at the ground station's host, a renewal from anywhere with the certificate in hand) and prints the
+three variables. The CLI sends no key there.
+
+**The host's door** (`http://127.0.0.1:8090`, `gs-api`) is on the ground station's own host only. It wants
+`X-GS-Key` on every `/api` route except `/api/health`, reads included (`api/gs_api/app.py` and `auth.py`). The key
+must match the gs-api `GS_API_KEY` env; each ground station has its own, its value is never written in a
+document, and it never leaves that host: name its file in `$THEIA_GS_KEY_FILE`.
+
+A ground station from before this (a page on plain `http://<gs>:8088` that adds the key for whoever reaches it)
+still answers the CLI as it did; it is to be moved to the two doors.
 
 ## The two-plane model (why deploy touches two systems)
 

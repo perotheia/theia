@@ -5934,7 +5934,7 @@ to system/@NAME@/component.art and regenerate (`artheia gen-manifest
 system/@NAME@/component.art manifest/@NAME@/manifest.py`), the processes +
 applications flow in automatically.
 
-See $THEIA_ROOT/docs/skills/theia/references/deployment.md.
+See the rig guide: https://github.com/perotheia/perotheia-skills/blob/main/skills/theia/rig/GUIDE.md
 """
 from __future__ import annotations
 
@@ -6066,7 +6066,7 @@ As you add compositions to system/@NAME@/component.art and regenerate
 (`artheia gen-manifest system/@NAME@/component.art manifest/@NAME@/manifest.py`),
 the app processes + applications flow in automatically.
 
-See $THEIA_ROOT/docs/skills/theia/references/deployment.md.
+See the rig guide: https://github.com/perotheia/perotheia-skills/blob/main/skills/theia/rig/GUIDE.md
 """
 from __future__ import annotations
 

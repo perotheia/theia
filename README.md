@@ -90,8 +90,10 @@ artheia gen-manifest system/pilot/component.art manifest/pilot/manifest.py
 theia manifest pilot && theia install pilot && theia start     # start runs in the foreground; -d to detach
 ```
 
-See [`contrib/skills/theia/SKILL.md`](contrib/skills/theia/SKILL.md) for the
-full orientation, and the [wiki](https://github.com/perotheia/theia/wiki) for the manuals.
+See the Theia skill in [perotheia-skills](https://github.com/perotheia/perotheia-skills)
+(`skills/theia/`) for the full orientation, one guide per task. The
+[wiki](https://github.com/perotheia/theia/wiki) keeps the security pages; its former
+manuals point to those guides.
 
 ## Editor support
 

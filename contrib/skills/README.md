@@ -7,7 +7,7 @@ none and is an MCP plugin.
 
 | Skill | What it's for |
 | --- | --- |
-| [`theia/`](theia/SKILL.md) | Orientation refresher for the whole project — the `.art` DSL, FCs, the Theia runtime, the supervisor, and the .art→manifest→build→deploy pipeline. Start here. |
+| [`theia/`](theia/README.md) | Moved: the Theia skill is kept in [perotheia-skills](https://github.com/perotheia/perotheia-skills) (`skills/theia/`). Nothing here to link. |
 | [`work-with-me/`](work-with-me/README.md) | Not a skill: an MCP plugin that watches the human's edits so the agent can review them. `.mcp.json` wires it; it needs no link under `.claude/skills/`. |
 
 ## First-time setup: link them into `.claude/skills/`

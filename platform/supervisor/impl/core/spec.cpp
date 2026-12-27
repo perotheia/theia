@@ -107,6 +107,11 @@ std::unique_ptr<Node> load_supervisor(const json& j, SupervisorNode* parent) {
     }
     s.parent       = parent;
     s.tombstone_dir = get_str(j, "tombstone_dir");
+    if (auto cu = j.find("child_users"); cu != j.end()) {
+        if (parent) throw std::runtime_error("supervisor '" + s.name + "': child_users is the root's");
+        if (!cu->is_array()) throw std::runtime_error("child_users is a list of names");
+        for (const auto& u : *cu) s.child_users.push_back(u.get<std::string>());
+    }
 
     auto node = Node::make_supervisor(std::move(s));
     SupervisorNode* self = &node->sup;
@@ -158,6 +163,10 @@ std::unique_ptr<Node> load_worker(const json& j) {
     }
 
     w.working_dir = get_str(j, "working_dir");
+    w.user = get_str(j, "user");
+    w.rtprio_limit = get_int(j, "rtprio_limit", -1);
+    if (w.rtprio_limit < -1 || w.rtprio_limit > 99)
+        throw std::runtime_error("child '" + w.name + "': rtprio_limit is 0 to 99, not " + std::to_string(w.rtprio_limit));
 
     auto sro = j.find("shall_run_on");
     if (sro != j.end() && sro->is_array()) {

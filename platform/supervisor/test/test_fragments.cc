@@ -2,6 +2,8 @@
 // the start, and what a reload does to the groups and to their neighbours.
 #include "stack.h"
 
+#include <pwd.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -14,7 +16,7 @@ using supervisor::FragmentRow;
 
 namespace {
 
-std::string dir, tree, order;
+std::string dir, tree, order, me;
 
 void put(const std::string& path, const std::string& text, int mode = 0644) {
     ::unlink(path.c_str());
@@ -151,6 +153,95 @@ void refusals() {
     check(img.size() == 1 && img[0].taken(), "the program is looked for in the image: " + (img.empty() ? "" : img[0].why));
 }
 
+// A second folder, what is installed: read after the first, by the same rules.
+void installed() {
+    const std::string more = dir + "/installed.d";
+    ::mkdir(more.c_str(), 0755);
+    ::chmod(more.c_str(), 0755);
+    const auto base = supervisor::load_manifest(dir + "/executor.json");
+    const supervisor::TreeFolder f{tree, {0, ::geteuid()}, "", false, {more}};
+    lay("radio", file("radio", sleeper("w_radio")));
+    put(more + "/radio.json", file("radio", sleeper("w_other")));
+    put(more + "/phone.json", file("phone", sleeper("w_phone")));
+    auto all = supervisor::read_fragments(f, *base);
+    check(all.size() == 3 && all[0].file == "radio.json" && all[0].taken(), "the image's file first, by its name");
+    check(all.size() == 3 && all[1].file == more + "/phone.json" && all[1].taken(), "an installed file is taken, by its path");
+    check(all.size() == 3 && all[2].why.find("the name 'radio' is taken") != std::string::npos,
+          "an installed group of the image's name is refused: " + (all.size() == 3 ? all[2].why : ""));
+    ::chmod(more.c_str(), 0777);
+    all = supervisor::read_fragments(f, *base);
+    check(all.size() == 3 && all[0].taken() && all[1].why.find("the folder: ") == 0,
+          "an installed folder others may write refuses its files alone");
+    ::chmod(more.c_str(), 0755);
+    {
+        Stack st(dir + "/plain.json", f);
+        check(st.until([&] { return st.runs("w_phone") && st.runs("w_radio"); }), "an installed group starts");
+        ::unlink((more + "/phone.json").c_str());
+        auto t = ask(st, Op::Reload);
+        check(t.status == 0 && t.rows.count(more + "/phone.json") &&
+              t.rows[more + "/phone.json"].result == FragmentRow::kRemoved && st.row("w_phone").pid <= 0,
+              "an installed file taken away: its group is stopped");
+        check(st.runs("w_radio"), "the image's group stays");
+    }
+    lift("radio");
+    ::unlink((more + "/radio.json").c_str());
+    ::setenv("THEIA_TREE_DIR", tree.c_str(), 1);
+    const auto env = supervisor::tree_folder();
+    check(env.path == tree && env.more.empty(), "THEIA_TREE_DIR of one folder");
+    ::setenv("THEIA_TREE_DIR", ("/a:" + more + ":").c_str(), 1);
+    const auto two = supervisor::tree_folder();
+    check(two.path == "/a" && two.more == std::vector<std::string>{more}, "THEIA_TREE_DIR of two folders");
+    ::unsetenv("THEIA_TREE_DIR");
+    const auto def = supervisor::tree_folder();
+    check(def.is_default && def.path == "/usr/lib/theia/tree.d" &&
+          def.more == std::vector<std::string>{"/var/lib/theia/tree.d"}, "the board's folders: the image's, then the installed");
+}
+
+// A child's own user: only one the base tree allows, never root; and what the child gets.
+void users() {
+    const std::string p = "plug";
+    check(why(p, file(p, worker_of("w1", kSleep, R"("user":")" + me + R"(",)"))).empty(), "a user of child_users is taken");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"other9",)")), "is not among the base tree's child_users");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"nosuchuser9",)")), "there is no user 'nosuchuser9'");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"root",)")), "is not among the base tree's child_users");
+    refused(p, file(p, sleeper("w1"), R"("child_users":["x"],)"), "child_users is the root's");
+    refused(p, file(p, worker_of("w1", kSleep, R"("rtprio_limit":100,)")), "rtprio_limit is 0 to 99");
+
+    const std::string seen = dir + "/seen";
+    lay("own", file("own", worker_of("w_own",
+        R"("/bin/sh","-c","echo $HOME:$USER:$LOGNAME > )" + seen + R"(; exec sleep 1000")",
+        R"("user":")" + me + R"(","rtprio_limit":0,)")));
+    struct rlimit hard;
+    ::getrlimit(RLIMIT_RTPRIO, &hard);
+    const bool over = hard.rlim_max < 99;   // a limit over the supervisor's: the child does not start
+    if (over) lay("high", file("high", worker_of("w_high", kSleep, R"("rtprio_limit":99,)")));
+    {
+        Stack st(dir + "/plain.json", tree);
+        check(st.until([&] { return st.runs("w_own"); }), "a child of its own user runs");
+        const int pid = st.row("w_own").pid;
+        std::ifstream status("/proc/" + std::to_string(pid) + "/status");
+        const std::string text((std::istreambuf_iterator<char>(status)), std::istreambuf_iterator<char>());
+        check(text.find("NoNewPrivs:\t1") != std::string::npos, "it has no_new_privs");
+        std::ifstream limits("/proc/" + std::to_string(pid) + "/limits");
+        std::string line, rt;
+        while (std::getline(limits, line)) if (line.find("Max realtime priority") == 0) rt = line;
+        check(rt.find(" 0 ") != std::string::npos, "its rtprio_limit: " + rt);
+        st.until([&] { std::ifstream f(seen); std::string l; return std::getline(f, l) && !l.empty(); });
+        std::ifstream f(seen);
+        std::string l;
+        std::getline(f, l);
+        struct passwd* pw = ::getpwnam(me.c_str());
+        check(pw && l == std::string(pw->pw_dir) + ":" + me + ":" + me, "HOME, USER, LOGNAME are the user's: " + l);
+        if (over) {
+            check(st.until([&] { return st.given_up("w_high"); }),
+                  "an rtprio_limit over the supervisor's: the child does not start, and its group gives up");
+            check(st.runs("w_own"), "and nobody else goes with it");
+        }
+    }
+    lift("own");
+    lift("high");
+}
+
 void live() {
     const std::string path = dir + "/executor.json";
     const auto mark = [&](const std::string& n) {
@@ -261,9 +352,14 @@ int main() {
     order = dir + "/order";
     ::mkdir(tree.c_str(), 0755);
     ::chmod(tree.c_str(), 0755);
-    put(dir + "/executor.json", group("root", "", group("services_sup", "",
+    me = ::getpwuid(::geteuid())->pw_name;
+    put(dir + "/executor.json", group("root", R"("child_users":[")" + me + R"(","nosuchuser9","root"],)", group("services_sup", "",
         worker_of("steady", kSleep, node("base_node", "0x80011111", "0")))));
+    // A base tree whose child runs as it is: the live parts of installed() and users() run on it.
+    put(dir + "/plain.json", group("root", R"("child_users":[")" + me + R"("],)", group("services_sup", "", sleeper("steady"))));
     refusals();
+    installed();
+    users();
     live();
     return failures ? 1 : 0;
 }

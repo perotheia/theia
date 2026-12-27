@@ -1,8 +1,11 @@
-// theia-tree — the files of the supervisor's tree (/usr/lib/theia/tree.d, one group per file).
+// theia-tree — the files of the supervisor's tree (/usr/lib/theia/tree.d, the image's, then
+// /var/lib/theia/tree.d, what is installed; one group per file).
 //
 //   theia-tree list                       the files as the running supervisor has them
-//   theia-tree reload [--check NAME]      the supervisor reads the folder again. --check: exit 0
+//   theia-tree reload [--check NAME]      the supervisor reads the folders again. --check: exit 0
 //                                         only when NAME's children then run for 10 s without a restart
+//   theia-tree restart NAME               start the child or the group NAME again, one that ended
+//                                         too (a udev rule's call when a device comes)
 //   theia-tree check BASE FOLDER [ROOT]   judge the files of an image that is being built: its
 //                                         executor.json, the folder, and what lies under ROOT
 //   -i N (first)                          the supervisor of machine N; default: this one
@@ -24,6 +27,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -65,8 +69,11 @@ int healthy(Link& link, const std::string& name) {
     std::unique_ptr<supervisor::Node> group;
     try {
         std::string text;
-        std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(
-            std::fopen((folder.path + "/" + name + ".json").c_str(), "r"), std::fclose);
+        std::vector<std::string> folders{folder.path};
+        folders.insert(folders.end(), folder.more.begin(), folder.more.end());
+        std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(nullptr, std::fclose);
+        for (const auto& at : folders)   // the first folder that has it: a later one with the same name is refused
+            if (!f) f.reset(std::fopen((at + "/" + name + ".json").c_str(), "r"));
         if (!f) throw std::runtime_error(std::strerror(errno));
         char buf[4096];
         for (size_t n; (n = std::fread(buf, 1, sizeof buf, f.get())) > 0;) text.append(buf, n);
@@ -150,6 +157,18 @@ int reload(Link& link, const std::string& check) {
     return healthy(link, check);
 }
 
+int restart(Link& link, const std::string& name) {
+    system_supervisor_ChildSelector s{};
+    std::snprintf(s.name, sizeof(s.name), "%s", name.c_str());
+    const auto r = link.ask<system_supervisor_ControlReply>(s, 30000);
+    if (!r) return no_answer();
+    if (r->status != 0) {
+        std::fprintf(stderr, "theia-tree: %s: %s\n", name.c_str(), r->status == 1 ? "no such child or group" : "not started");
+        return 1;
+    }
+    return 0;
+}
+
 int check_image(const std::string& base, const std::string& folder, const std::string& root) {
     const std::string there = root.empty() ? folder : root + "/" + folder;
     if (!std::filesystem::is_directory(there)) {
@@ -174,7 +193,7 @@ int check_image(const std::string& base, const std::string& folder, const std::s
 }
 
 int usage() {
-    std::fprintf(stderr, "theia-tree [-i N] list | reload [--check NAME]\n"
+    std::fprintf(stderr, "theia-tree [-i N] list | reload [--check NAME] | restart NAME\n"
                          "theia-tree check BASE FOLDER [ROOT]\n");
     return 2;
 }
@@ -194,10 +213,12 @@ int main(int argc, char** argv) {
     if (verb == "check" && (rest == 2 || rest == 3))
         return check_image(argv[at + 1], argv[at + 2], rest == 3 ? argv[at + 3] : "");
     const bool list = verb == "list" && rest == 0;
+    const bool again = verb == "restart" && rest == 1;
     const bool with_check = rest == 2 && std::strcmp(argv[at + 1], "--check") == 0;
-    if (!list && !(verb == "reload" && (rest == 0 || with_check))) return usage();
+    if (!list && !again && !(verb == "reload" && (rest == 0 || with_check))) return usage();
     Link link;
     if (!link.up(instance, with_check ? 60000 : 5000)) return no_answer();
+    if (again) return restart(link, argv[at + 1]);
     if (!list) return reload(link, with_check ? argv[at + 2] : "");
     const auto l = link.ask<system_supervisor_FragmentList>(system_supervisor_ListFragmentsRequest{}, 10000);
     if (!l) return no_answer();

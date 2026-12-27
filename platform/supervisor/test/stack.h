@@ -41,9 +41,11 @@ struct Stack {
     std::thread loop;
     int rc = -1;
 
-    explicit Stack(const std::string& path, const std::string& tree_dir = "") {
+    explicit Stack(const std::string& path, const std::string& tree_dir = "")
+        : Stack(path, supervisor::TreeFolder{tree_dir, {0, ::geteuid()}, "", false, {}}) {}
+    Stack(const std::string& path, supervisor::TreeFolder folders) {
         sup = std::make_unique<supervisor::Supervisor>(supervisor::load_manifest(path), "/", "m");
-        if (!tree_dir.empty()) sup->set_tree({tree_dir, {0, ::geteuid()}, "", false}, path);
+        if (!folders.path.empty()) sup->set_tree(std::move(folders), path);
         loop = std::thread([this] { rc = sup->run(); });
     }
     ~Stack() {

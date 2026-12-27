@@ -124,6 +124,16 @@ struct WorkerNode {
     // (memory_group.h).
     uint64_t                             memory_max_bytes{0};
 
+    // The user the child runs as, with that user's groups (/etc/group), its HOME, USER and LOGNAME, CAP_SYS_NICE
+    // and no_new_privs. Empty: the supervisor's own user. Root is refused, and a file of the tree may name only a
+    // user of the base tree's `child_users`. Needs cap_setuid and cap_setgid on the supervisor.
+    std::string                          user;
+
+    // RLIMIT_RTPRIO of the child (0..99), so that its own threads may take that real-time priority, as a
+    // library such as PipeWire's module-rt asks it. -1: the supervisor's. Over the supervisor's hard limit the
+    // child does not start (exit 126, the reason on its stderr).
+    int                                  rtprio_limit{-1};
+
     // Runtime state.
     int                                  pid{-1};      // -1 when not running
     std::chrono::steady_clock::time_point last_start{};
@@ -179,6 +189,9 @@ struct SupervisorNode {
 
     // Back-pointer; not owning. nullptr at root.
     SupervisorNode* parent{nullptr};
+
+    // Root only: the users that a file of the tree may give a child (WorkerNode::user). The image decides it.
+    std::vector<std::string> child_users;
 
     // Project extension (root-only): where to look for tombstones when
     // a child dies from a fatal signal. Leaf supervisors inherit by

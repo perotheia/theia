@@ -8,6 +8,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <pwd.h>
 #include <stdexcept>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -137,7 +138,20 @@ void judge_program(const WorkerNode& w, const TreeFolder& f) {
     }
 }
 
-void judge_group(const Node& group, const std::string& name, const TreeFolder& f, Taken& all) {
+void judge_user(const WorkerNode& w, const TreeFolder& f, const Node& base) {
+    if (w.user.empty()) return;
+    const auto& allowed = base.sup.child_users;
+    if (w.user == "root" || std::find(allowed.begin(), allowed.end(), w.user) == allowed.end())
+        refuse("child '" + w.name + "': user '" + w.user + "' is not among the base tree's child_users");
+    if (!f.root.empty()) return;   // an image being checked: its users are not this machine's
+    struct passwd pw, *found = nullptr;
+    char buf[4096];
+    if (::getpwnam_r(w.user.c_str(), &pw, buf, sizeof buf, &found) != 0 || !found)
+        refuse("child '" + w.name + "': there is no user '" + w.user + "'");
+    if (found->pw_uid == 0 || found->pw_gid == 0) refuse("child '" + w.name + "': user '" + w.user + "' is root's");
+}
+
+void judge_group(const Node& group, const std::string& name, const TreeFolder& f, const Node& base, Taken& all) {
     const SupervisorNode& g = group.sup;
     if (g.name != name) refuse("the group is called '" + g.name + "', the file '" + name + "'");
     if (g.on_limit != OnLimit::StopGroup) refuse("on_limit can only be 'stop_group'");
@@ -164,6 +178,7 @@ void judge_group(const Node& group, const std::string& name, const TreeFolder& f
                 refuse("the address " + n.tipc_type + ":" + std::to_string(a.second) + " of node '" + n.name + "' is taken");
         }
         judge_program(w, f);
+        judge_user(w, f, base);
     }
     all = std::move(t);
 }
@@ -174,41 +189,62 @@ TreeFolder tree_folder() {
     TreeFolder f;
     const char* d = std::getenv("THEIA_TREE_DIR");
     f.is_default = !(d && *d);
-    f.path = f.is_default ? kTreeDir : d;
-    if (!f.is_default) f.owners.insert(::geteuid());
+    if (f.is_default) {
+        f.path = kTreeDir;
+        f.more = {kInstalledTreeDir};
+        return f;
+    }
+    f.owners.insert(::geteuid());
+    std::string all = d;
+    for (size_t at = 0; at <= all.size();) {
+        const size_t end = std::min(all.find(':', at), all.size());
+        if (end > at) (f.path.empty() ? f.path : f.more.emplace_back()) = all.substr(at, end - at);
+        at = end + 1;
+    }
     return f;
 }
 
 std::vector<Fragment> read_fragments(const TreeFolder& folder, const Node& base) {
     std::vector<Fragment> out;
-    const std::string dir = folder.root + folder.path;
-    DIR* d = ::opendir(dir.c_str());
-    if (!d) {
-        if (errno == ENOENT) return out;
-        throw std::runtime_error(dir + ": " + cause());
+    std::vector<std::string> folders{folder.path};
+    folders.insert(folders.end(), folder.more.begin(), folder.more.end());
+    std::vector<std::string> bad;   // per fragment: what is wrong with its folder
+    for (size_t k = 0; k < folders.size(); ++k) {
+        const std::string dir = folder.root + folders[k];
+        DIR* d = ::opendir(dir.c_str());
+        if (!d) {
+            if (errno == ENOENT) continue;
+            throw std::runtime_error(dir + ": " + cause());
+        }
+        std::vector<Fragment> here;
+        while (const dirent* e = ::readdir(d)) {
+            const std::string n = e->d_name;
+            if (n.size() <= 5 || n[0] == '.' || n.compare(n.size() - 5, 5, ".json") != 0) continue;
+            Fragment f;
+            f.file  = k == 0 ? n : folders[k] + "/" + n;
+            f.path  = dir + "/" + n;
+            f.group = n.substr(0, n.size() - 5);
+            here.push_back(std::move(f));
+        }
+        ::closedir(d);
+        std::sort(here.begin(), here.end(), [](const Fragment& a, const Fragment& b) { return a.file < b.file; });
+        std::string folder_bad;
+        try { judge_path(dir, folder.owners, folder.root); } catch (const std::exception& e) { folder_bad = e.what(); }
+        for (auto& f : here) {
+            out.push_back(std::move(f));
+            bad.push_back(folder_bad);
+        }
     }
-    while (const dirent* e = ::readdir(d)) {
-        const std::string n = e->d_name;
-        if (n.size() <= 5 || n[0] == '.' || n.compare(n.size() - 5, 5, ".json") != 0) continue;
-        Fragment f;
-        f.file  = n;
-        f.group = n.substr(0, n.size() - 5);
-        out.push_back(std::move(f));
-    }
-    ::closedir(d);
-    std::sort(out.begin(), out.end(), [](const Fragment& a, const Fragment& b) { return a.file < b.file; });
-
-    std::string folder_bad;
-    try { judge_path(dir, folder.owners, folder.root); } catch (const std::exception& e) { folder_bad = e.what(); }
 
     Taken all;
     collect(base, all);
-    for (Fragment& f : out) {
+    for (size_t i = 0; i < out.size(); ++i) {
+        Fragment& f = out[i];
         try {
-            if (!folder_bad.empty()) refuse("the folder: " + folder_bad);
-            f.text = read_file(dir + "/" + f.file, folder.owners);
+            if (!bad[i].empty()) refuse("the folder: " + bad[i]);
+            f.text = read_file(f.path, folder.owners);
             auto g = load_group(f.text, &f.version);
-            judge_group(*g, f.group, folder, all);
+            judge_group(*g, f.group, folder, base, all);
             f.tree = std::move(g);
         } catch (const std::exception& e) {
             f.why = e.what();

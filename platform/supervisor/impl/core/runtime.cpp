@@ -30,10 +30,14 @@
 #include <dirent.h>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
 #include <sched.h>
+#include <grp.h>            // setgroups, getgrouplist: a child's own user
+#include <pwd.h>
+#include <sys/resource.h>
 #include <sys/prctl.h>      // PR_CAP_AMBIENT_RAISE — pass CAP_SYS_NICE to children
 #include <sys/syscall.h>    // SYS_capget / SYS_capset (raw, no libcap dep)
 #include <linux/capability.h>  // CAP_SYS_NICE + cap header/data structs
@@ -991,6 +995,38 @@ void Supervisor::start_worker(WorkerNode& w) {
             log_err("child " + w.name + " runs WITHOUT its memory_max_bytes: " + why);
     }
 
+    // A child's own user, read before the fork: the lookups allocate and take locks.
+    struct Who { uid_t uid; gid_t gid; std::vector<gid_t> groups; std::string home; };
+    std::optional<Who> who;
+    if (!w.user.empty()) {
+        struct passwd pw, *found = nullptr;
+        std::vector<char> buf(16384);
+        Who u{};
+        std::string why;
+        if (::getpwnam_r(w.user.c_str(), &pw, buf.data(), buf.size(), &found) != 0 || !found)
+            why = "there is no user '" + w.user + "'";
+        else if (found->pw_uid == 0 || found->pw_gid == 0)
+            why = "user '" + w.user + "' is root's";
+        else {
+            u.uid = found->pw_uid;
+            u.gid = found->pw_gid;
+            u.home = found->pw_dir ? found->pw_dir : "/";
+            int n = 64;
+            u.groups.resize(static_cast<size_t>(n));
+            if (::getgrouplist(w.user.c_str(), u.gid, u.groups.data(), &n) < 0) {
+                u.groups.resize(static_cast<size_t>(n));
+                ::getgrouplist(w.user.c_str(), u.gid, u.groups.data(), &n);
+            }
+            u.groups.resize(static_cast<size_t>(n));
+        }
+        if (!why.empty()) {
+            log_err("child " + w.name + " is not started: " + why);
+            if (group >= 0) ::close(group);
+            return;
+        }
+        who = std::move(u);
+    }
+
     pid_t pid = fork();
     if (pid < 0) {
         log_err("fork failed: " + std::string(std::strerror(errno)));
@@ -1126,6 +1162,46 @@ void Supervisor::start_worker(WorkerNode& w) {
             }
         }
 
+        // The limit of real-time priority the child's own threads may take (RLIMIT_RTPRIO).
+        if (w.rtprio_limit >= 0) {
+            struct rlimit rl;
+            rl.rlim_cur = rl.rlim_max = static_cast<rlim_t>(w.rtprio_limit);
+            if (setrlimit(RLIMIT_RTPRIO, &rl) < 0) {
+                std::fprintf(stderr, "rtprio_limit %d: %s (the supervisor's own limit is lower)\n",
+                             w.rtprio_limit, std::strerror(errno));
+                _exit(126);
+            }
+        }
+
+        // Its own user and groups. Capabilities stay over the change (KEEPCAPS when the supervisor is root),
+        // so that CAP_SYS_NICE is raised below as for every child; the others are not inherited by the exec.
+        // A child that has them already (a test as its own user) changes nothing.
+        bool same = false;
+        if (who && ::geteuid() == who->uid && ::getegid() == who->gid) {
+            gid_t now[256];
+            const int n = ::getgroups(256, now);
+            same = n >= 0 && static_cast<size_t>(n) == who->groups.size() &&
+                   std::is_permutation(now, now + n, who->groups.begin());
+        }
+        if (who && !same) {
+            prctl(PR_SET_KEEPCAPS, 1, 0, 0, 0);
+            if (::setgroups(who->groups.size(), who->groups.data()) < 0 ||
+                ::setresgid(who->gid, who->gid, who->gid) < 0 || ::setresuid(who->uid, who->uid, who->uid) < 0) {
+                std::fprintf(stderr, "user %s: %s (the supervisor needs cap_setuid,cap_setgid)\n",
+                             w.user.c_str(), std::strerror(errno));
+                _exit(126);
+            }
+            // A change of user clears the parent-death signal.
+            prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+            if (::getppid() != parent_pid) _exit(128);
+        }
+        if (who) {
+            for (const char* k : {"HOME", "USER", "LOGNAME"}) {
+                if (w.env.count(k)) continue;
+                setenv(k, std::strcmp(k, "HOME") == 0 ? who->home.c_str() : w.user.c_str(), 1);
+            }
+        }
+
         // Propagate CAP_SYS_NICE to the child so its main.cc can set realtime
         // scheduling (SCHED_FIFO/RR) on the node threads. A capability is NOT
         // inherited across execvp by default. Two steps:
@@ -1155,6 +1231,8 @@ void Supervisor::start_worker(WorkerNode& w) {
             prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_RAISE, CAP_SYS_NICE, 0, 0);
 #endif
         }
+        // A child of its own user gains nothing more by what it executes.
+        if (who) prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
 
         // exec argv.
         std::vector<char*> c_argv;
@@ -1688,7 +1766,9 @@ int Supervisor::run() {
     // The files of the tree after the base tree: a plugin needs what stands there.
     if (!tree_folder_.path.empty()) {
         if (!tree_folder_.is_default)
-            log_warn("the tree's folder is " + tree_folder_.path + " (THEIA_TREE_DIR), not " + kTreeDir);
+            log_warn("the tree's folders are " + tree_folder_.path +
+                     [&] { std::string m; for (const auto& x : tree_folder_.more) m += ":" + x; return m; }() +
+                     " (THEIA_TREE_DIR), not " + kTreeDir + ":" + kInstalledTreeDir);
         std::vector<FragmentRow> rows;
         std::string why;
         ctl_reload(rows, why);

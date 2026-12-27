@@ -101,6 +101,20 @@ try:
           f"a new file, watched for {dt:.0f} s: {out!r}")
     check((pid("steady"), pid("w_radio")) == (steady, radio), "nobody else was touched")
 
+    # A task that runs once, started again when a device comes (a udev rule's call).
+    once = group("once", "1", "/bin/sh", "-c", f"echo x >> {d}/once")
+    once["children"][0]["restart"] = "temporary"
+    lay("once", once)
+    tree("reload")
+    time.sleep(1)
+    check((d / "once").read_text() == "x\n", "a temporary child ran once")
+    rc, out = tree("restart", "w_once")
+    time.sleep(1)
+    check(rc == 0 and (d / "once").read_text() == "x\nx\n", f"restart: it ran again: {out!r}")
+    check(tree("restart", "nobody")[0] == 1 and tree("restart")[0] == 2, "restart of no child: 1; without a name: 2")
+    (folder / "once.json").unlink()
+    tree("reload")
+
     video = pid("w_video")
     rc, out = tree("reload", "--check", "video")
     check(rc == 0 and pid("w_video") not in (video, 0, None) and pid("w_radio") == radio,

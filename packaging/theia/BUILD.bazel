@@ -37,6 +37,8 @@ package(default_visibility = ["//visibility:public"])
 #
 #   cap_sys_nice  — RT sched (SCHED_FIFO/RR) + CPU affinity on FC node threads
 #   cap_net_admin — TIPC `node set netid` (rig isolation) + topology presence
+#   cap_setuid, cap_setgid — a child of its own `user` (never root: the supervisor refuses it, and a file of
+#                   the tree may name only a user of executor.json's `child_users`). Not passed to children.
 #
 # The `theia` user OWNS /opt/theia so the non-root supervisor can write its
 # device-state (config/machine_instance, config/tipc_netid via theia-run) and
@@ -67,13 +69,17 @@ fi
 SUP=/opt/theia/bin/supervisor
 SETCAP=$(command -v setcap || echo /usr/sbin/setcap)
 if [ -x "$SETCAP" ] && [ -f "$SUP" ]; then
-    if "$SETCAP" cap_sys_nice,cap_net_admin+eip "$SUP" 2>/dev/null; then
-        echo "theia-runtime: setcap cap_sys_nice,cap_net_admin on $SUP"
+    if "$SETCAP" cap_sys_nice,cap_net_admin,cap_setuid,cap_setgid+eip "$SUP" 2>/dev/null; then
+        echo "theia-runtime: setcap cap_sys_nice,cap_net_admin,cap_setuid,cap_setgid on $SUP"
     else
         echo "theia-runtime: setcap on $SUP failed (libcap2-bin?) — supervisor"\\
              "runs without RT priority / TIPC cluster isolation." >&2
     fi
 fi
+
+# 4. The folder of the tree for what is installed on the board (the image's is /usr/lib/theia/tree.d):
+#    root's, and nobody else may write it.
+install -d -o root -g root -m 0755 /var/lib/theia /var/lib/theia/tree.d
 exit 0
 """
 

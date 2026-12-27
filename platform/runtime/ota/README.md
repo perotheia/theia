@@ -165,7 +165,8 @@ By hand on a rig: `mender-update install X.mender`, then `mender-update commit` 
 
 ## Plugins
 
-A plugin whose group is a file in `/usr/lib/theia/tree.d` lies outside the release: the supervisor that starts with a new
+A plugin whose group is a file in `/usr/lib/theia/tree.d` (the image's) or `/var/lib/theia/tree.d` (installed on the
+board) lies outside the release: the supervisor that starts with a new
 release, or with the former one on the way back, reads the folder again and starts it. Two things to know:
 
 - The check looks at the release's own programs. A plugin that does not run with the new release does not send the update

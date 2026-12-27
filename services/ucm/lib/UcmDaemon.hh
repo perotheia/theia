@@ -50,6 +50,10 @@ using CampaignRequest = system_services_ucm_CampaignRequest;
 using CampaignStatus = system_services_ucm_CampaignStatus;
 using BoardRequest = system_services_ucm_BoardRequest;
 using BoardStatus = system_services_ucm_BoardStatus;
+using ImageRequest = system_services_ucm_ImageRequest;
+using ImageStatus = system_services_ucm_ImageStatus;
+using CheckRequest = system_services_ucm_CheckRequest;
+using InstallRequest = system_services_ucm_InstallRequest;
 
 
 
@@ -192,6 +196,15 @@ public:
                                             UcmDaemonState& s);
 
     BoardStatus handle_call(const BoardRequest& req,
+                                            UcmDaemonState& s);
+
+    ImageStatus handle_call(const ImageRequest& req,
+                                            UcmDaemonState& s);
+
+    UcmReply handle_call(const CheckRequest& req,
+                                            UcmDaemonState& s);
+
+    UcmReply handle_call(const InstallRequest& req,
                                             UcmDaemonState& s);
 
 

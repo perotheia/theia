@@ -84,6 +84,73 @@ func (CampaignState) EnumDescriptor() ([]byte, []int) {
 	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{0}
 }
 
+type ImageStep int32
+
+const (
+	ImageStep_ImageStep_IMG_UNKNOWN     ImageStep = 0
+	ImageStep_ImageStep_IMG_CHECKING    ImageStep = 1
+	ImageStep_ImageStep_IMG_UP_TO_DATE  ImageStep = 2
+	ImageStep_ImageStep_IMG_OFFERED     ImageStep = 3
+	ImageStep_ImageStep_IMG_DOWNLOADING ImageStep = 4
+	ImageStep_ImageStep_IMG_INSTALLING  ImageStep = 5
+	ImageStep_ImageStep_IMG_DONE        ImageStep = 6
+	ImageStep_ImageStep_IMG_FAILED      ImageStep = 7
+	ImageStep_ImageStep_IMG_NO_SERVER   ImageStep = 8
+)
+
+// Enum value maps for ImageStep.
+var (
+	ImageStep_name = map[int32]string{
+		0: "ImageStep_IMG_UNKNOWN",
+		1: "ImageStep_IMG_CHECKING",
+		2: "ImageStep_IMG_UP_TO_DATE",
+		3: "ImageStep_IMG_OFFERED",
+		4: "ImageStep_IMG_DOWNLOADING",
+		5: "ImageStep_IMG_INSTALLING",
+		6: "ImageStep_IMG_DONE",
+		7: "ImageStep_IMG_FAILED",
+		8: "ImageStep_IMG_NO_SERVER",
+	}
+	ImageStep_value = map[string]int32{
+		"ImageStep_IMG_UNKNOWN":     0,
+		"ImageStep_IMG_CHECKING":    1,
+		"ImageStep_IMG_UP_TO_DATE":  2,
+		"ImageStep_IMG_OFFERED":     3,
+		"ImageStep_IMG_DOWNLOADING": 4,
+		"ImageStep_IMG_INSTALLING":  5,
+		"ImageStep_IMG_DONE":        6,
+		"ImageStep_IMG_FAILED":      7,
+		"ImageStep_IMG_NO_SERVER":   8,
+	}
+)
+
+func (x ImageStep) Enum() *ImageStep {
+	p := new(ImageStep)
+	*p = x
+	return p
+}
+
+func (x ImageStep) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImageStep) Descriptor() protoreflect.EnumDescriptor {
+	return file_system_services_ucm_ucm_proto_enumTypes[1].Descriptor()
+}
+
+func (ImageStep) Type() protoreflect.EnumType {
+	return &file_system_services_ucm_ucm_proto_enumTypes[1]
+}
+
+func (x ImageStep) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImageStep.Descriptor instead.
+func (ImageStep) EnumDescriptor() ([]byte, []int) {
+	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{1}
+}
+
 type CampaignPart struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Board         string                 `protobuf:"bytes,1,opt,name=board,proto3" json:"board,omitempty"`
@@ -378,6 +445,9 @@ type BoardStatus struct {
 	Reason        string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
 	Campaign      string                 `protobuf:"bytes,7,opt,name=campaign,proto3" json:"campaign,omitempty"`
 	At            uint64                 `protobuf:"varint,8,opt,name=at,proto3" json:"at,omitempty"`
+	Runs          string                 `protobuf:"bytes,9,opt,name=runs,proto3" json:"runs,omitempty"`
+	Former        string                 `protobuf:"bytes,10,opt,name=former,proto3" json:"former,omitempty"`
+	SilentS       uint32                 `protobuf:"varint,11,opt,name=silent_s,json=silentS,proto3" json:"silent_s,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -464,6 +534,27 @@ func (x *BoardStatus) GetCampaign() string {
 func (x *BoardStatus) GetAt() uint64 {
 	if x != nil {
 		return x.At
+	}
+	return 0
+}
+
+func (x *BoardStatus) GetRuns() string {
+	if x != nil {
+		return x.Runs
+	}
+	return ""
+}
+
+func (x *BoardStatus) GetFormer() string {
+	if x != nil {
+		return x.Former
+	}
+	return ""
+}
+
+func (x *BoardStatus) GetSilentS() uint32 {
+	if x != nil {
+		return x.SilentS
 	}
 	return 0
 }
@@ -648,6 +739,214 @@ func (x *BoardRequest) GetBoard() string {
 	return ""
 }
 
+type ImageRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImageRequest) Reset() {
+	*x = ImageRequest{}
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImageRequest) ProtoMessage() {}
+
+func (x *ImageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImageRequest.ProtoReflect.Descriptor instead.
+func (*ImageRequest) Descriptor() ([]byte, []int) {
+	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{9}
+}
+
+type CheckRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckRequest) Reset() {
+	*x = CheckRequest{}
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckRequest) ProtoMessage() {}
+
+func (x *CheckRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckRequest.ProtoReflect.Descriptor instead.
+func (*CheckRequest) Descriptor() ([]byte, []int) {
+	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{10}
+}
+
+type InstallRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Release       string                 `protobuf:"bytes,1,opt,name=release,proto3" json:"release,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallRequest) Reset() {
+	*x = InstallRequest{}
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallRequest) ProtoMessage() {}
+
+func (x *InstallRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallRequest.ProtoReflect.Descriptor instead.
+func (*InstallRequest) Descriptor() ([]byte, []int) {
+	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *InstallRequest) GetRelease() string {
+	if x != nil {
+		return x.Release
+	}
+	return ""
+}
+
+type ImageStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Valid         uint32                 `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
+	Runs          string                 `protobuf:"bytes,2,opt,name=runs,proto3" json:"runs,omitempty"`
+	Offered       string                 `protobuf:"bytes,3,opt,name=offered,proto3" json:"offered,omitempty"`
+	Step          ImageStep              `protobuf:"varint,4,opt,name=step,proto3,enum=system_services_ucm.ImageStep" json:"step,omitempty"`
+	Reason        string                 `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	CheckedAt     uint64                 `protobuf:"varint,6,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"`
+	At            uint64                 `protobuf:"varint,7,opt,name=at,proto3" json:"at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImageStatus) Reset() {
+	*x = ImageStatus{}
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImageStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImageStatus) ProtoMessage() {}
+
+func (x *ImageStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_system_services_ucm_ucm_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImageStatus.ProtoReflect.Descriptor instead.
+func (*ImageStatus) Descriptor() ([]byte, []int) {
+	return file_system_services_ucm_ucm_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ImageStatus) GetValid() uint32 {
+	if x != nil {
+		return x.Valid
+	}
+	return 0
+}
+
+func (x *ImageStatus) GetRuns() string {
+	if x != nil {
+		return x.Runs
+	}
+	return ""
+}
+
+func (x *ImageStatus) GetOffered() string {
+	if x != nil {
+		return x.Offered
+	}
+	return ""
+}
+
+func (x *ImageStatus) GetStep() ImageStep {
+	if x != nil {
+		return x.Step
+	}
+	return ImageStep_ImageStep_IMG_UNKNOWN
+}
+
+func (x *ImageStatus) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ImageStatus) GetCheckedAt() uint64 {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return 0
+}
+
+func (x *ImageStatus) GetAt() uint64 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
 var File_system_services_ucm_ucm_proto protoreflect.FileDescriptor
 
 const file_system_services_ucm_ucm_proto_rawDesc = "" +
@@ -670,7 +969,7 @@ const file_system_services_ucm_ucm_proto_rawDesc = "" +
 	"\bUcmReply\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\rR\baccepted\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x15\n" +
-	"\x06try_nr\x18\x03 \x01(\rR\x05tryNr\"\xc5\x01\n" +
+	"\x06try_nr\x18\x03 \x01(\rR\x05tryNr\"\x8c\x02\n" +
 	"\vBoardStatus\x12\x14\n" +
 	"\x05board\x18\x01 \x01(\tR\x05board\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x18\n" +
@@ -679,7 +978,11 @@ const file_system_services_ucm_ucm_proto_rawDesc = "" +
 	"\x06result\x18\x05 \x01(\tR\x06result\x12\x16\n" +
 	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x1a\n" +
 	"\bcampaign\x18\a \x01(\tR\bcampaign\x12\x0e\n" +
-	"\x02at\x18\b \x01(\x04R\x02at\"\x11\n" +
+	"\x02at\x18\b \x01(\x04R\x02at\x12\x12\n" +
+	"\x04runs\x18\t \x01(\tR\x04runs\x12\x16\n" +
+	"\x06former\x18\n" +
+	" \x01(\tR\x06former\x12\x19\n" +
+	"\bsilent_s\x18\v \x01(\rR\asilentS\"\x11\n" +
 	"\x0fCampaignRequest\"\x93\x02\n" +
 	"\x0eCampaignStatus\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\rR\x05valid\x12\x12\n" +
@@ -691,7 +994,20 @@ const file_system_services_ucm_ucm_proto_rawDesc = "" +
 	"\aends_at\x18\a \x01(\x04R\x06endsAt\x128\n" +
 	"\x06boards\x18\b \x03(\v2 .system_services_ucm.BoardStatusR\x06boards\"$\n" +
 	"\fBoardRequest\x12\x14\n" +
-	"\x05board\x18\x01 \x01(\tR\x05board*\xd3\x01\n" +
+	"\x05board\x18\x01 \x01(\tR\x05board\"\x0e\n" +
+	"\fImageRequest\"\x0e\n" +
+	"\fCheckRequest\"*\n" +
+	"\x0eInstallRequest\x12\x18\n" +
+	"\arelease\x18\x01 \x01(\tR\arelease\"\xcc\x01\n" +
+	"\vImageStatus\x12\x14\n" +
+	"\x05valid\x18\x01 \x01(\rR\x05valid\x12\x12\n" +
+	"\x04runs\x18\x02 \x01(\tR\x04runs\x12\x18\n" +
+	"\aoffered\x18\x03 \x01(\tR\aoffered\x122\n" +
+	"\x04step\x18\x04 \x01(\x0e2\x1e.system_services_ucm.ImageStepR\x04step\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x12\x1d\n" +
+	"\n" +
+	"checked_at\x18\x06 \x01(\x04R\tcheckedAt\x12\x0e\n" +
+	"\x02at\x18\a \x01(\x04R\x02at*\xd3\x01\n" +
 	"\rCampaignState\x12\x1a\n" +
 	"\x16CampaignState_CMP_NONE\x10\x00\x12\x1a\n" +
 	"\x16CampaignState_CMP_OPEN\x10\x01\x12\x1a\n" +
@@ -699,7 +1015,17 @@ const file_system_services_ucm_ucm_proto_rawDesc = "" +
 	"\x14CampaignState_CMP_GO\x10\x03\x12\x1a\n" +
 	"\x16CampaignState_CMP_DONE\x10\x04\x12\x1a\n" +
 	"\x16CampaignState_CMP_BACK\x10\x05\x12\x1c\n" +
-	"\x18CampaignState_CMP_BROKEN\x10\x06b\x06proto3"
+	"\x18CampaignState_CMP_BROKEN\x10\x06*\x87\x02\n" +
+	"\tImageStep\x12\x19\n" +
+	"\x15ImageStep_IMG_UNKNOWN\x10\x00\x12\x1a\n" +
+	"\x16ImageStep_IMG_CHECKING\x10\x01\x12\x1c\n" +
+	"\x18ImageStep_IMG_UP_TO_DATE\x10\x02\x12\x19\n" +
+	"\x15ImageStep_IMG_OFFERED\x10\x03\x12\x1d\n" +
+	"\x19ImageStep_IMG_DOWNLOADING\x10\x04\x12\x1c\n" +
+	"\x18ImageStep_IMG_INSTALLING\x10\x05\x12\x16\n" +
+	"\x12ImageStep_IMG_DONE\x10\x06\x12\x18\n" +
+	"\x14ImageStep_IMG_FAILED\x10\a\x12\x1b\n" +
+	"\x17ImageStep_IMG_NO_SERVER\x10\bb\x06proto3"
 
 var (
 	file_system_services_ucm_ucm_proto_rawDescOnce sync.Once
@@ -713,29 +1039,35 @@ func file_system_services_ucm_ucm_proto_rawDescGZIP() []byte {
 	return file_system_services_ucm_ucm_proto_rawDescData
 }
 
-var file_system_services_ucm_ucm_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_system_services_ucm_ucm_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_system_services_ucm_ucm_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_system_services_ucm_ucm_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_system_services_ucm_ucm_proto_goTypes = []any{
 	(CampaignState)(0),      // 0: system_services_ucm.CampaignState
-	(*CampaignPart)(nil),    // 1: system_services_ucm.CampaignPart
-	(*StartRequest)(nil),    // 2: system_services_ucm.StartRequest
-	(*GoRequest)(nil),       // 3: system_services_ucm.GoRequest
-	(*BackRequest)(nil),     // 4: system_services_ucm.BackRequest
-	(*UcmReply)(nil),        // 5: system_services_ucm.UcmReply
-	(*BoardStatus)(nil),     // 6: system_services_ucm.BoardStatus
-	(*CampaignRequest)(nil), // 7: system_services_ucm.CampaignRequest
-	(*CampaignStatus)(nil),  // 8: system_services_ucm.CampaignStatus
-	(*BoardRequest)(nil),    // 9: system_services_ucm.BoardRequest
+	(ImageStep)(0),          // 1: system_services_ucm.ImageStep
+	(*CampaignPart)(nil),    // 2: system_services_ucm.CampaignPart
+	(*StartRequest)(nil),    // 3: system_services_ucm.StartRequest
+	(*GoRequest)(nil),       // 4: system_services_ucm.GoRequest
+	(*BackRequest)(nil),     // 5: system_services_ucm.BackRequest
+	(*UcmReply)(nil),        // 6: system_services_ucm.UcmReply
+	(*BoardStatus)(nil),     // 7: system_services_ucm.BoardStatus
+	(*CampaignRequest)(nil), // 8: system_services_ucm.CampaignRequest
+	(*CampaignStatus)(nil),  // 9: system_services_ucm.CampaignStatus
+	(*BoardRequest)(nil),    // 10: system_services_ucm.BoardRequest
+	(*ImageRequest)(nil),    // 11: system_services_ucm.ImageRequest
+	(*CheckRequest)(nil),    // 12: system_services_ucm.CheckRequest
+	(*InstallRequest)(nil),  // 13: system_services_ucm.InstallRequest
+	(*ImageStatus)(nil),     // 14: system_services_ucm.ImageStatus
 }
 var file_system_services_ucm_ucm_proto_depIdxs = []int32{
-	1, // 0: system_services_ucm.StartRequest.parts:type_name -> system_services_ucm.CampaignPart
+	2, // 0: system_services_ucm.StartRequest.parts:type_name -> system_services_ucm.CampaignPart
 	0, // 1: system_services_ucm.CampaignStatus.state:type_name -> system_services_ucm.CampaignState
-	6, // 2: system_services_ucm.CampaignStatus.boards:type_name -> system_services_ucm.BoardStatus
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	7, // 2: system_services_ucm.CampaignStatus.boards:type_name -> system_services_ucm.BoardStatus
+	1, // 3: system_services_ucm.ImageStatus.step:type_name -> system_services_ucm.ImageStep
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_system_services_ucm_ucm_proto_init() }
@@ -748,8 +1080,8 @@ func file_system_services_ucm_ucm_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_system_services_ucm_ucm_proto_rawDesc), len(file_system_services_ucm_ucm_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   9,
+			NumEnums:      2,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

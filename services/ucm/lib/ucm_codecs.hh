@@ -61,6 +61,22 @@ THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_BoardRequest)
 #define THEIA_CODEC_system_services_ucm_BoardStatus
 THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_BoardStatus)
 #endif
+#ifndef THEIA_CODEC_system_services_ucm_ImageRequest
+#define THEIA_CODEC_system_services_ucm_ImageRequest
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_ImageRequest)
+#endif
+#ifndef THEIA_CODEC_system_services_ucm_ImageStatus
+#define THEIA_CODEC_system_services_ucm_ImageStatus
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_ImageStatus)
+#endif
+#ifndef THEIA_CODEC_system_services_ucm_CheckRequest
+#define THEIA_CODEC_system_services_ucm_CheckRequest
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_CheckRequest)
+#endif
+#ifndef THEIA_CODEC_system_services_ucm_InstallRequest
+#define THEIA_CODEC_system_services_ucm_InstallRequest
+THEIA_DECLARE_REMOTE_CODEC(system_services_ucm_InstallRequest)
+#endif
 
 // FC-wide enum aliases — the enum TYPE and each VALUE inside the FC namespace, so
 // impl code writes the readable `CampaignState` / `CMP_NONE`
@@ -77,4 +93,14 @@ inline constexpr CampaignState CMP_GO = system_services_ucm_CampaignState_Campai
 inline constexpr CampaignState CMP_DONE = system_services_ucm_CampaignState_CampaignState_CMP_DONE;
 inline constexpr CampaignState CMP_BACK = system_services_ucm_CampaignState_CampaignState_CMP_BACK;
 inline constexpr CampaignState CMP_BROKEN = system_services_ucm_CampaignState_CampaignState_CMP_BROKEN;
+using ImageStep = system_services_ucm_ImageStep;
+inline constexpr ImageStep IMG_UNKNOWN = system_services_ucm_ImageStep_ImageStep_IMG_UNKNOWN;
+inline constexpr ImageStep IMG_CHECKING = system_services_ucm_ImageStep_ImageStep_IMG_CHECKING;
+inline constexpr ImageStep IMG_UP_TO_DATE = system_services_ucm_ImageStep_ImageStep_IMG_UP_TO_DATE;
+inline constexpr ImageStep IMG_OFFERED = system_services_ucm_ImageStep_ImageStep_IMG_OFFERED;
+inline constexpr ImageStep IMG_DOWNLOADING = system_services_ucm_ImageStep_ImageStep_IMG_DOWNLOADING;
+inline constexpr ImageStep IMG_INSTALLING = system_services_ucm_ImageStep_ImageStep_IMG_INSTALLING;
+inline constexpr ImageStep IMG_DONE = system_services_ucm_ImageStep_ImageStep_IMG_DONE;
+inline constexpr ImageStep IMG_FAILED = system_services_ucm_ImageStep_ImageStep_IMG_FAILED;
+inline constexpr ImageStep IMG_NO_SERVER = system_services_ucm_ImageStep_ImageStep_IMG_NO_SERVER;
 }  // namespace ara::ucm

@@ -75,6 +75,34 @@ message CampaignStatus {
 }
 message BoardRequest { string board [max_size:48] }      // "" = this one
 
+// ONE BOARD'S OWN IMAGE, on a person's word (ivx-docs IVX-PLT-UPD v0.1). Mender on this board installs only what a person let in;
+// UCM is the board's door to it and never root: it writes one request, `ask`, into image_dir, and reads what the board's root
+// pieces wrote there (`offer`, `state`). What a board may install is still the ground station's choice: a person says when,
+// never what. image_dir "" = this board has no such door: every call answers so.
+enum ImageStep {
+    IMG_UNKNOWN     = 0   // nothing written yet
+    IMG_CHECKING    = 1
+    IMG_UP_TO_DATE  = 2   // the server has no release for this board
+    IMG_OFFERED     = 3   // a release waits: `offered`
+    IMG_DOWNLOADING = 4
+    IMG_INSTALLING  = 5   // do not switch off
+    IMG_DONE        = 6   // `runs` is the release now
+    IMG_FAILED      = 7   // `reason`; the board runs what it ran
+    IMG_NO_SERVER   = 8   // no network, no token, or the server refused: `reason`
+}
+message ImageRequest   { }
+message CheckRequest   { }                   // a type of its own: a call is told by its request
+message InstallRequest { string release [max_size:72] }
+message ImageStatus {
+    uint32 valid                         // 0: image_dir cannot be read (or there is none), the rest says nothing
+    string runs     [max_size:72]        // the release the board runs, by Mender's word
+    string offered  [max_size:72]        // "" = none
+    ImageStep step
+    string reason   [max_size:256]
+    uint64 checked_at                    // the server's last answer, seconds; 0 = never
+    uint64 at                            // when `step` was written
+}
+
 interface clientServer UcmCtlIf {
     operation Start(in r: StartRequest)          returns UcmReply
     operation Go(in r: GoRequest)                returns UcmReply
@@ -83,12 +111,19 @@ interface clientServer UcmCtlIf {
     operation GetBoard(in r: BoardRequest)       returns BoardStatus
 }
 
+interface clientServer UcmImageIf {
+    operation GetImage(in r: ImageRequest)  returns ImageStatus
+    operation Check(in r: CheckRequest)     returns UcmReply
+    operation Install(in r: InstallRequest) returns UcmReply
+}
+
 node atomic UcmDaemon {
     tipc type=0x8001000E instance=0
     requires_timers
     tag = "UCMD"
     ports {
         server ctl provides UcmCtlIf
+        server image provides UcmImageIf
     }
     // Read at the start; a vehicle's own values: deploy/config/<machine>/ucm.json.
     params {
@@ -107,5 +142,9 @@ node atomic UcmDaemon {
         enforce_phm : uint32 = 0
         window_start_min : uint32 = 0
         window_end_min : uint32 = 0
+        // The folder Mender's side of this board shares with UCM for a person's update (UcmImageIf); "" = none.
+        image_dir : string = ""
+        // 1: Install only while State Management says PARKED (unknown is not parked). The board's update module judges again.
+        image_needs_parked : uint32 = 1
     }
 }

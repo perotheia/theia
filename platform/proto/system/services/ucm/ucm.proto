@@ -14,6 +14,18 @@ enum CampaignState {
     CampaignState_CMP_BROKEN = 6;
 }
 
+enum ImageStep {
+    ImageStep_IMG_UNKNOWN = 0;
+    ImageStep_IMG_CHECKING = 1;
+    ImageStep_IMG_UP_TO_DATE = 2;
+    ImageStep_IMG_OFFERED = 3;
+    ImageStep_IMG_DOWNLOADING = 4;
+    ImageStep_IMG_INSTALLING = 5;
+    ImageStep_IMG_DONE = 6;
+    ImageStep_IMG_FAILED = 7;
+    ImageStep_IMG_NO_SERVER = 8;
+}
+
 message CampaignPart {
     string board = 1;
     string release = 2;
@@ -73,5 +85,27 @@ message CampaignStatus {
 
 message BoardRequest {
     string board = 1;
+}
+
+message ImageRequest {
+    // empty body
+}
+
+message CheckRequest {
+    // empty body
+}
+
+message InstallRequest {
+    string release = 1;
+}
+
+message ImageStatus {
+    uint32 valid = 1;
+    string runs = 2;
+    string offered = 3;
+    ImageStep step = 4;
+    string reason = 5;
+    uint64 checked_at = 6;
+    uint64 at = 7;
 }
 

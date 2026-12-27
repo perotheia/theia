@@ -7,3 +7,10 @@ cc_test(
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = ["//services/ucm/impl:campaign"],
 )
+
+cc_test(
+    name = "test_image",
+    srcs = ["test_image.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//services/ucm/impl:image"],
+)

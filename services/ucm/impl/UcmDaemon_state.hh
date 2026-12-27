@@ -2,6 +2,7 @@
 #pragma once
 
 #include "impl/campaign.h"
+#include "impl/image.h"
 
 #include <chrono>
 #include <cstdint>
@@ -19,6 +20,11 @@ struct UcmDaemonState {
     Wish     wish;
     Pulses   pulses;                                           // which holding board still asks
     bool     quiet{false};                                     // the store's silence was already logged
+    // One board's own image (UcmImageIf): the folder shared with Mender's side, and what UCM asked last, so a card sees it at once.
+    std::string image_dir;                                     // "" = no such door on this board
+    bool     image_needs_parked{true};
+    int      asked_step{0};                                    // ImageStep shown until the board's own word is newer
+    int64_t  asked_at{0};                                      // wall clock, seconds
 };
 
 }  // namespace ara::ucm

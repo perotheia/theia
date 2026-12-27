@@ -174,8 +174,12 @@ void UcmDaemon::init(UcmDaemonState& s) {
     s.min_net_state = cfg.u32("min_net_state", 6);
     s.window_start_min = cfg.u32("window_start_min", 0);
     s.window_end_min = cfg.u32("window_end_min", 0);
+    s.image_dir = cfg.str("image_dir", "");
+    s.image_needs_parked = cfg.u32("image_needs_parked", 1) != 0;
     this->log().info(std::string("up; go is said by ") + (s.person ? "a person" : "UCM itself") + ", a campaign is open for " +
                      std::to_string(s.budget.open_s) + " s at most");
+    if (!s.image_dir.empty())
+        this->log().info(std::string("a person's update through ") + s.image_dir + (s.image_needs_parked ? ", installed only while parked" : ""));
     again(*this);
 }
 
@@ -267,6 +271,63 @@ BoardStatus UcmDaemon::handle_call(const BoardRequest& r, UcmDaemonState& /*s*/)
     json rec;
     if (!get("update/" + b, rec)) { BoardStatus o = system_services_ucm_BoardStatus_init_zero; put(o.reason, kAway); return o; }
     return status_of(b, rec);
+}
+
+// ---- one board's own image, on a person's word (UcmImageIf) ----------------------------------------------------------------
+
+namespace {
+int64_t wall_s() { return static_cast<int64_t>(std::time(nullptr)); }
+}  // namespace
+
+ImageStatus UcmDaemon::handle_call(const ImageRequest& /*r*/, UcmDaemonState& s) {
+    ImageStatus o = system_services_ucm_ImageStatus_init_zero;
+    const image::Seen seen = image::read(s.image_dir);
+    if (!seen.valid) { put(o.reason, "this board has no update a person starts"); return o; }
+    o.valid = 1;
+    put(o.runs, seen.runs);
+    put(o.offered, seen.offered);
+    put(o.reason, seen.reason);
+    o.checked_at = static_cast<uint64_t>(seen.checked_at);
+    int step = seen.step;
+    int64_t at = seen.at;
+    // Asked, and the board has not spoken since: what was asked is what goes on, for as long as a check may take.
+    if (s.asked_at && seen.at < s.asked_at && wall_s() - s.asked_at < image::kCheckingFor) {
+        step = s.asked_step;
+        at = s.asked_at;
+        o.reason[0] = '\0';
+    }
+    o.step = static_cast<system_services_ucm_ImageStep>(step);
+    o.at = static_cast<uint64_t>(at);
+    return o;
+}
+
+UcmReply UcmDaemon::handle_call(const CheckRequest& /*r*/, UcmDaemonState& s) {
+    const image::Seen seen = image::read(s.image_dir);
+    if (const std::string why = image::refuse_check(seen, wall_s()); !why.empty()) return reply(false, why);
+    std::string why;
+    if (!image::ask(s.image_dir, "check", why)) return reply(false, why);
+    s.asked_step = image::kChecking;
+    s.asked_at = wall_s();
+    this->log().info("a person asks whether an update waits");
+    return reply(true, "");
+}
+
+UcmReply UcmDaemon::handle_call(const InstallRequest& r, UcmDaemonState& s) {
+    const image::Seen seen = image::read(s.image_dir);
+    const std::string release = r.release;
+    uint32_t v = 0;
+    const bool known = s.image_needs_parked && sm_state(v);
+    const bool parked = known && v == system_services_sm_SmState_SmState_PARKED;
+    if (const std::string why = image::refuse_install(seen, release, wall_s(), s.image_needs_parked, known, parked); !why.empty()) {
+        this->log().info("an install of '" + release + "' refused: " + why);
+        return reply(false, why);
+    }
+    std::string why;
+    if (!image::ask(s.image_dir, "install " + release, why)) return reply(false, why);
+    s.asked_step = image::kDownloading;
+    s.asked_at = wall_s();
+    this->log().info("a person lets '" + release + "' in");
+    return reply(true, "");
 }
 
 }  // namespace ara::ucm

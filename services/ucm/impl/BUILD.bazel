@@ -20,6 +20,13 @@ cc_library(
 )
 
 cc_library(
+    name = "image",
+    hdrs = ["image.h"],
+    includes = [".."],
+    deps = ["//third_party:nlohmann_json"],
+)
+
+cc_library(
     name = "ucm_state",
     hdrs = [
         "UcmDaemon_state.hh",
@@ -30,6 +37,7 @@ cc_library(
     copts = ["-std=c++17", "-fPIC"],
     deps = [
         ":campaign",
+        ":image",
         "//platform/runtime:runtime",
     ],
 )

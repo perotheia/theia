@@ -29,3 +29,7 @@ system_services_ucm.CampaignStatus.name   max_size:64
 system_services_ucm.CampaignStatus.reason   max_size:256
 system_services_ucm.CampaignStatus.boards   max_count:8
 system_services_ucm.BoardRequest.board   max_size:48
+system_services_ucm.InstallRequest.release   max_size:72
+system_services_ucm.ImageStatus.runs   max_size:72
+system_services_ucm.ImageStatus.offered   max_size:72
+system_services_ucm.ImageStatus.reason   max_size:256

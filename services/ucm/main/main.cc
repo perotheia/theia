@@ -191,6 +191,12 @@ int main(int argc, char** argv) {
             ucm_daemon_cfg, ucm_daemon);
         config_mux.register_call<BoardRequest, BoardStatus>(
             ucm_daemon_cfg, ucm_daemon);
+        config_mux.register_call<ImageRequest, ImageStatus>(
+            ucm_daemon_cfg, ucm_daemon);
+        config_mux.register_call<CheckRequest, UcmReply>(
+            ucm_daemon_cfg, ucm_daemon);
+        config_mux.register_call<InstallRequest, UcmReply>(
+            ucm_daemon_cfg, ucm_daemon);
         // ---- process groups (pg): MANUAL pub/sub control (OTP pg shape) ----
         // The node OWNS its membership: pg_join<T>() to CONSUME a group,
         // pg_watch<T>()/broadcast_*() to PRODUCE, pg_leave<T>() to stop — from its

@@ -1215,7 +1215,8 @@ def _expand_anchors(v):
 
 
 def _apply_config_overrides(machine: str, cfg_dir: Path,
-                            expand_anchors: bool = False) -> None:
+                            expand_anchors: bool = False,
+                            root: "Path | None" = None) -> None:
     """Deep-merge deploy/config/<machine>/<name>.json ON TOP of the staged
     install/<machine>/config/<name>.json (INCLUDING executor.json). This is the
     LOCAL equivalent of colony's deploy-time config-override pass — it lets a
@@ -1235,7 +1236,9 @@ def _apply_config_overrides(machine: str, cfg_dir: Path,
     for dev-bench-only values (a workspace output dir, a static web root) that
     have no share/<fc>/data equivalent."""
     import json as _json
-    override_dir = WORKSPACE / "deploy" / "config" / machine
+    # root: another rig layer's folder of the same shape (<root>/<machine>/*.json),
+    # merged after this repository's — an image that HAS rds says so in its own.
+    override_dir = (root or WORKSPACE / "deploy" / "config") / machine
     if not override_dir.is_dir():
         return
     for ov in sorted(override_dir.glob("*.json")):
@@ -1922,8 +1925,18 @@ def cmd_manifest(args: list[str]) -> int:
     # deb, the S3 manifest, and a user SWP that inherits this rig — deploys
     # cleanly on ANY rig regardless of HW/CAPA. An operator whose target HAS the
     # subsystem re-enables it with a per-machine override.
+    # --overrides DIR (after the target): the consumer's own rig layer, DIR/<machine>/*.json, merged
+    # by the same routine on top of the safe base: what its target has (rds on a board with its
+    # shared memory), without a step of its own that edits the emitted files.
+    _over = next((Path(args[i + 1]) for i, a in enumerate(args)
+                  if a == "--overrides" and i + 1 < len(args)), None)
+    if _over is not None and not _over.is_dir():
+        print(f"theia manifest: --overrides {_over}: no such folder", file=sys.stderr)
+        return 2
     for _m in machines:
         _apply_config_overrides(_m, out / _m / "config")
+        if _over is not None:
+            _apply_config_overrides(_m, out / _m / "config", root=_over)
         # config/executor.json is what the supervisor reads; keep the top-level
         # machine executor.json (used by dist/deb staging) in sync.
         _cfg_ex = out / _m / "config" / "executor.json"

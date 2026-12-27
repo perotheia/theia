@@ -21,3 +21,6 @@ boards):
 An operator whose target HAS the subsystem re-enables it with a **per-target**
 override (`deploy/config/<target>/executor.json` with `run_on_start: true`),
 which merges on top of this base.
+A consumer that builds its own image from this rig keeps that override in its own repository and passes it with
+`theia manifest services --overrides DIR` (DIR/<machine>/*.json, merged by the same routine after this folder),
+rather than editing the emitted files afterwards.

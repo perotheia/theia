@@ -81,6 +81,29 @@ def test_config_override_expands_anchors_only_on_install(tmp_path):
                    "tags": ["/fw/x", 3]}
 
 
+def test_config_override_of_another_rig_layer_after_the_base(tmp_path):
+    """An image's own folder (--overrides) merges after deploy/config, child by child."""
+    ov = tmp_path / "deploy" / "config" / "m"
+    ov.mkdir(parents=True)
+    (ov / "executor.json").write_text(json.dumps({"children": [{"name": "services_sup", "children": [
+        {"name": "fw", "run_on_start": False}, {"name": "rds", "run_on_start": False}]}]}))
+    mine = tmp_path / "image" / "m"
+    mine.mkdir(parents=True)
+    (mine / "executor.json").write_text(json.dumps({"children": [{"name": "services_sup", "children": [
+        {"name": "rds", "run_on_start": True}]}]}))
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    (cfg / "executor.json").write_text(json.dumps({"children": [{"name": "services_sup", "children": [
+        {"name": "fw"}, {"name": "rds"}, {"name": "per"}]}]}))
+    with mock.patch.object(theia, "WORKSPACE", tmp_path):
+        theia._apply_config_overrides("m", cfg)
+        theia._apply_config_overrides("m", cfg, root=tmp_path / "image")
+    kids = {c["name"]: c for c in json.loads((cfg / "executor.json").read_text())["children"][0]["children"]}
+    assert kids["fw"]["run_on_start"] is False
+    assert kids["rds"]["run_on_start"] is True
+    assert "run_on_start" not in kids["per"]
+
+
 def test_mcp_json_relative_and_uses_framework_venv(tmp_path):
     fw = tmp_path / "theia_ws"
     (fw / ".venv" / "bin").mkdir(parents=True)

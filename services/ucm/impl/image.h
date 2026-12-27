@@ -27,7 +27,7 @@ namespace ara::ucm::image {
 using nlohmann::json;
 
 // The steps as the board writes them, in the order of ImageStep's numbers.
-inline constexpr const char* kSteps[] = {"", "checking", "up-to-date", "offered", "downloading", "installing", "done", "failed", "no-server"};
+inline constexpr const char* kSteps[] = {"", "checking", "up_to_date", "offered", "downloading", "installing", "done", "failed", "no_server"};
 inline constexpr int kChecking = 1, kOffered = 3, kDownloading = 4, kInstalling = 5;
 
 // How long a step that goes on is believed without a new word: a helper that died must not lock the door for ever.
@@ -46,7 +46,11 @@ inline int step_of(const std::string& word) {
     return 0;
 }
 
-inline json read_json(const std::string& file) {
+// Only what the board's root pieces wrote is believed: the folder is sticky and the group's to write (theia's services may ask), so a file
+// of another owner, or a link, says nothing. owner: root, but for a test.
+inline json read_json(const std::string& file, uid_t owner) {
+    struct stat st{};
+    if (::lstat(file.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != owner) return nullptr;
     std::ifstream in(file);
     if (!in) return nullptr;
     std::stringstream all;
@@ -57,12 +61,12 @@ inline json read_json(const std::string& file) {
 inline std::string word(const json& j, const char* k) { return j.is_object() && j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : ""; }
 inline int64_t count(const json& j, const char* k) { return j.is_object() && j.contains(k) && j[k].is_number() ? j[k].get<int64_t>() : 0; }
 
-inline Seen read(const std::string& dir) {
+inline Seen read(const std::string& dir, uid_t owner = 0) {
     Seen s;
     struct stat st{};
     if (dir.empty() || ::stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || ::access(dir.c_str(), R_OK | X_OK) != 0) return s;
     s.valid = true;
-    const json state = read_json(dir + "/state"), offer = read_json(dir + "/offer");
+    const json state = read_json(dir + "/state", owner), offer = read_json(dir + "/offer", owner);
     s.step = step_of(word(state, "step"));
     s.runs = word(state, "runs");
     s.reason = word(state, "reason");

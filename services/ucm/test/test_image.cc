@@ -31,13 +31,13 @@ int main() {
 
     // no door
     CHECK(!read("").valid, "no folder named: no door");
-    CHECK(!read(dir).valid, "a folder that is not there: no door");
-    CHECK(has(refuse_check(read(dir), now), "no update a person starts"), "check refused without a door");
-    CHECK(has(refuse_install(read(dir), "app-2", now, false, false, false), "no update a person starts"), "install refused without a door");
+    CHECK(!read(dir, ::getuid()).valid, "a folder that is not there: no door");
+    CHECK(has(refuse_check(read(dir, ::getuid()), now), "no update a person starts"), "check refused without a door");
+    CHECK(has(refuse_install(read(dir, ::getuid()), "app-2", now, false, false, false), "no update a person starts"), "install refused without a door");
 
     ::mkdir(dir.c_str(), 0770);
     // an empty folder: nothing heard yet, a check may go
-    Seen s = read(dir);
+    Seen s = read(dir, ::getuid());
     CHECK(s.valid && s.step == 0 && s.offered.empty() && s.runs.empty(), "empty folder: valid, nothing known");
     CHECK(refuse_check(s, now).empty(), "empty folder: a check may go");
     CHECK(has(refuse_install(s, "app-2", now, false, false, false), "check first"), "nothing offered: no install");
@@ -45,7 +45,7 @@ int main() {
     // what the board wrote
     put(dir + "/state", R"({"step": "offered", "runs": "app-1", "reason": "", "at": 1799999990})");
     put(dir + "/offer", R"({"release": "app-2", "checked_at": 1799999990})");
-    s = read(dir);
+    s = read(dir, ::getuid());
     CHECK(s.step == kOffered && s.runs == "app-1" && s.offered == "app-2" && s.checked_at == 1799999990 && s.at == 1799999990, "state and offer read");
     CHECK(refuse_check(s, now).empty(), "offered: a check may go again");
     CHECK(refuse_install(s, "app-2", now, true, true, true).empty(), "the offered release, parked: in");
@@ -62,29 +62,40 @@ int main() {
     // under way
     for (const char* step : {"checking", "downloading", "installing"}) {
         put(dir + "/state", std::string(R"({"step": ")") + step + R"(", "runs": "app-1", "at": 1799999990})");
-        s = read(dir);
+        s = read(dir, ::getuid());
         CHECK(busy(s, now), step);
         CHECK(has(refuse_check(s, now), "under way"), "under way: no check");
         CHECK(has(refuse_install(s, "app-2", now, false, false, false), "under way"), "under way: no install");
     }
     // a helper that died does not lock the door for ever
     put(dir + "/state", R"({"step": "checking", "at": 1799999000})");
-    CHECK(!busy(read(dir), now), "a check unheard of for over 120 s is over");
+    CHECK(!busy(read(dir, ::getuid()), now), "a check unheard of for over 120 s is over");
     put(dir + "/state", R"({"step": "installing", "at": 1799990200})");
-    CHECK(busy(read(dir), now), "an install of 3 h less 1000 s is believed");
-    CHECK(!busy(read(dir), now + 1000), "an install unheard of for 3 h is over");
+    CHECK(busy(read(dir, ::getuid()), now), "an install of 3 h less 1000 s is believed");
+    CHECK(!busy(read(dir, ::getuid()), now + 1000), "an install unheard of for 3 h is over");
     put(dir + "/state", R"({"step": "checking", "at": 1799999890})");
-    CHECK(busy(read(dir), now), "a check of 110 s ago is believed");
-    for (const char* step : {"up-to-date", "done", "failed", "no-server", "offered", "", "nonsense"}) {
+    CHECK(busy(read(dir, ::getuid()), now), "a check of 110 s ago is believed");
+    for (const char* step : {"up_to_date", "done", "failed", "no_server", "offered", "", "nonsense"}) {
         put(dir + "/state", std::string(R"({"step": ")") + step + R"(", "at": 1799999999})");
-        CHECK(!busy(read(dir), now), step);
+        CHECK(!busy(read(dir, ::getuid()), now), step);
     }
-    CHECK(step_of("no-server") == 8 && step_of("up-to-date") == 2 && step_of("nonsense") == 0, "the steps' numbers are ImageStep's");
+    CHECK(step_of("no_server") == 8 && step_of("up_to_date") == 2 && step_of("up-to-date") == 0 && step_of("nonsense") == 0, "the steps' numbers are ImageStep's");
+
+    // only the owner's own files are believed: another's, or a link, says nothing
+    put(dir + "/state", R"({"step": "offered", "runs": "app-1", "at": 1799999990})");
+    put(dir + "/offer", R"({"release": "app-2", "checked_at": 1799999990})");
+    CHECK(read(dir, ::getuid()).offered == "app-2", "the owner's offer is read");
+    CHECK(read(dir, ::getuid() + 1).offered.empty() && read(dir, ::getuid() + 1).step == 0, "another owner's files say nothing");
+    CHECK(read(dir).valid, "the folder itself is still a door");
+    ::rename((dir + "/offer").c_str(), (dir + "/offer.real").c_str());
+    CHECK(::symlink((dir + "/offer.real").c_str(), (dir + "/offer").c_str()) == 0 && read(dir, ::getuid()).offered.empty(), "a link in its place says nothing");
+    ::unlink((dir + "/offer").c_str());
+    ::rename((dir + "/offer.real").c_str(), (dir + "/offer").c_str());
 
     // what is not JSON reads as nothing
     put(dir + "/state", "not json");
     put(dir + "/offer", "[1, 2]");
-    s = read(dir);
+    s = read(dir, ::getuid());
     CHECK(s.valid && s.step == 0 && s.offered.empty(), "broken files: nothing known, no crash");
 
     // the ask: whole, by rename, nothing else left behind

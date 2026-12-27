@@ -295,6 +295,8 @@ PROCESS_PARAMS = {   'com': {   'nodes': {'com_grpc_proxy': {'grpc_listen': '0.0
                                               'enforce_phm': 0,
                                               'enforce_sm': 0,
                                               'go_budget_s': 2100,
+                                              'image_dir': '',
+                                              'image_needs_parked': 1,
                                               'min_net_state': 6,
                                               'open_budget_s': 1200,
                                               'require_user_confirm': 0,

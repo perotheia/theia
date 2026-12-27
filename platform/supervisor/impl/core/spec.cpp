@@ -9,12 +9,22 @@
 #include <nlohmann/json.hpp>
 
 #include <fstream>
+#include <map>
+#include <sys/socket.h>
 #include <stdexcept>
 #include <string>
 
 using nlohmann::json;
 
 namespace supervisor {
+
+int address_family(const std::string& n) {
+    static const std::map<std::string, int> known{
+        {"unix", AF_UNIX}, {"inet", AF_INET}, {"inet6", AF_INET6}, {"netlink", AF_NETLINK}, {"packet", AF_PACKET},
+        {"bluetooth", AF_BLUETOOTH}, {"can", AF_CAN}, {"tipc", AF_TIPC}};
+    const auto it = known.find(n);
+    return it == known.end() ? 0 : it->second;
+}
 
 RestartStrategy parse_strategy(const std::string& s) {
     if (s == "one_for_one")        return RestartStrategy::OneForOne;
@@ -98,6 +108,7 @@ std::unique_ptr<Node> load_supervisor(const json& j, SupervisorNode* parent) {
     s.name         = get_str(j, "name");
     s.strategy     = parse_strategy(get_str(j, "strategy", "one_for_one"));
     s.max_restarts = get_int(j, "max_restarts", 3);
+    s.retry_after_s = get_int(j, "retry_after_s", 0);
     s.max_seconds  = get_int(j, "max_seconds", 5);
     if (const std::string l = get_str(j, "on_limit", "escalate"); l == "stop_group") {
         if (!parent) throw std::runtime_error("on_limit 'stop_group' is for a group, not for the root");
@@ -165,6 +176,22 @@ std::unique_ptr<Node> load_worker(const json& j) {
     w.working_dir = get_str(j, "working_dir");
     w.user = get_str(j, "user");
     w.rtprio_limit = get_int(j, "rtprio_limit", -1);
+    w.sys_nice = get_bool(j, "sys_nice", w.user.empty());
+    if (auto ef = j.find("env_files"); ef != j.end())
+        for (const auto& f : *ef) w.env_files.push_back(f.get<std::string>());
+    if (const std::string um = get_str(j, "umask"); !um.empty()) {
+        size_t used = 0;
+        try { w.umask = std::stoi(um, &used, 8); } catch (const std::exception&) { used = 0; }
+        if (used != um.size() || w.umask < 0 || w.umask > 0777)
+            throw std::runtime_error("child '" + w.name + "': umask is octal, as \"0077\", not '" + um + "'");
+    }
+    w.core = get_bool(j, "core", true);
+    if (auto af = j.find("address_families"); af != j.end())
+        for (const auto& f : *af) w.address_families.push_back(f.get<std::string>());
+    for (const auto& f : w.address_families)
+        if (!address_family(f))
+            throw std::runtime_error("child '" + w.name + "': '" + f + "' is not an address family this supervisor knows");
+    w.needs_path = get_str(j, "needs_path");
     if (w.rtprio_limit < -1 || w.rtprio_limit > 99)
         throw std::runtime_error("child '" + w.name + "': rtprio_limit is 0 to 99, not " + std::to_string(w.rtprio_limit));
 

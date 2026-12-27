@@ -416,6 +416,8 @@ public:
     // or changed starts its group, one that is gone or refused has it stopped. The base manifest
     // is not read anew: a changed one refuses the whole reload (status 4), the restart takes it.
     void     set_tree(TreeFolder folder, std::string manifest_path);
+    // Each turn of the loop: given-up groups with retry_after_s, and children waiting for their needs_path.
+    void     retry_and_wake(SupervisorNode& sup);
     uint32_t ctl_reload(std::vector<FragmentRow>& rows, std::string& message);
     std::vector<FragmentRow> ctl_list_fragments() const { return fragment_rows_; }
 

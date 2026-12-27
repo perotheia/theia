@@ -38,6 +38,15 @@
 #include <grp.h>            // setgroups, getgrouplist: a child's own user
 #include <pwd.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <cctype>
+#include <cstddef>
+#include <map>
+#include <set>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <sys/prctl.h>      // PR_CAP_AMBIENT_RAISE — pass CAP_SYS_NICE to children
 #include <sys/syscall.h>    // SYS_capget / SYS_capset (raw, no libcap dep)
 #include <linux/capability.h>  // CAP_SYS_NICE + cap header/data structs
@@ -55,6 +64,116 @@
 #include <unistd.h>
 
 namespace supervisor {
+
+namespace {
+
+// The NAME=VALUE lines of a child's env_files, over `env`. False with the reason: the child does not start.
+bool read_env_files(const WorkerNode& w, const std::set<uid_t>& owners, std::map<std::string, std::string>& env,
+                    std::string& why) {
+    for (std::string path : w.env_files) {
+        const bool optional = !path.empty() && path[0] == '-';
+        if (optional) path.erase(0, 1);
+        const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        if (fd < 0) {
+            if (optional && errno == ENOENT) continue;
+            why = "env file " + path + ": " + std::strerror(errno);
+            return false;
+        }
+        struct stat st;
+        const bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && owners.count(st.st_uid) && !(st.st_mode & 022);
+        std::string text;
+        char buf[4096];
+        for (ssize_t n; ok && (n = ::read(fd, buf, sizeof buf)) > 0 && text.size() < 65536;) text.append(buf, static_cast<size_t>(n));
+        ::close(fd);
+        if (!ok) {
+            why = "env file " + path + " is not root's alone";
+            return false;
+        }
+        std::istringstream lines(text);
+        for (std::string line; std::getline(lines, line);) {
+            const size_t a = line.find_first_not_of(" \t");
+            if (a == std::string::npos || line[a] == '#' || line[a] == ';') continue;
+            const size_t eq = line.find('=', a);
+            std::string key = line.substr(a, eq == std::string::npos ? std::string::npos : eq - a);
+            while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
+            const bool name = !key.empty() && !std::isdigit(static_cast<unsigned char>(key[0])) &&
+                std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+            if (eq == std::string::npos || !name) {
+                why = "env file " + path + ": not NAME=VALUE: " + line.substr(0, 60);
+                return false;
+            }
+            std::string value = line.substr(eq + 1);
+            const size_t v = value.find_first_not_of(" \t");
+            value = v == std::string::npos ? "" : value.substr(v);
+            while (!value.empty() && (value.back() == ' ' || value.back() == '\t' || value.back() == '\r')) value.pop_back();
+            if (value.size() >= 2 && (value[0] == '"' || value[0] == '\'') && value.back() == value[0])
+                value = value.substr(1, value.size() - 2);
+            env[key] = value;
+        }
+    }
+    return true;
+}
+
+// One argument of start_cmd: $NAME and ${NAME} of a NAME the child's env or env_files set. An argument that is
+// $NAME alone is split at white space (no word when it is empty); ${NAME} is text. Any other $ stays as written,
+// so a shell script in an argument keeps its own variables.
+std::vector<std::string> expand(const std::string& arg, const std::map<std::string, std::string>& env) {
+    const auto is_name = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    if (arg.size() > 1 && arg[0] == '$' && std::all_of(arg.begin() + 1, arg.end(), is_name)) {
+        const auto it = env.find(arg.substr(1));
+        if (it == env.end()) return {arg};
+        std::vector<std::string> words;
+        std::istringstream in(it->second);
+        for (std::string word; in >> word;) words.push_back(word);
+        return words;
+    }
+    std::string out;
+    for (size_t i = 0; i < arg.size(); ++i) {
+        if (arg[i] == '$' && i + 1 < arg.size()) {
+            const bool braced = arg[i + 1] == '{';
+            size_t from = i + (braced ? 2 : 1), end = from;
+            while (end < arg.size() && is_name(arg[end])) ++end;
+            const bool closed = !braced || (end < arg.size() && arg[end] == '}');
+            const auto it = end > from && closed ? env.find(arg.substr(from, end - from)) : env.end();
+            if (it != env.end()) {
+                out += it->second;
+                i = braced ? end : end - 1;
+                continue;
+            }
+        }
+        out += arg[i];
+    }
+    return {out};
+}
+
+#if defined(__x86_64__)
+constexpr uint32_t AUDIT_ARCH_NATIVE = AUDIT_ARCH_X86_64;
+#elif defined(__aarch64__)
+constexpr uint32_t AUDIT_ARCH_NATIVE = AUDIT_ARCH_AARCH64;
+#elif defined(__arm__)
+constexpr uint32_t AUDIT_ARCH_NATIVE = AUDIT_ARCH_ARM;
+#endif
+
+// socket() and socketpair() of the families allowed, others EAFNOSUPPORT. Needs no_new_privs.
+bool restrict_families(const std::vector<std::string>& names) {
+    std::vector<sock_filter> f;
+    f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)));
+    f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_NATIVE, 1, 0));
+    f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
+    f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)));
+    f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 1, 0));
+    f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socketpair, 0, static_cast<uint8_t>(names.size() + 2)));
+    f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])));
+    for (size_t i = 0; i < names.size(); ++i)
+        f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<uint32_t>(address_family(names[i])),
+                             static_cast<uint8_t>(names.size() - i), 0));
+    f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EAFNOSUPPORT & SECCOMP_RET_DATA)));
+    f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+    sock_fprog prog{static_cast<unsigned short>(f.size()), f.data()};
+    return prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog, 0, 0) == 0;
+}
+
+}  // namespace
 
 namespace {
 
@@ -918,6 +1037,12 @@ void Supervisor::start_worker(WorkerNode& w) {
         log_err("worker " + w.name + " has empty start_cmd");
         return;
     }
+    if (!w.needs_path.empty() && ::access(w.needs_path.c_str(), F_OK) != 0) {
+        if (!w.waiting) log_info("child " + w.name + " waits for " + w.needs_path);
+        w.waiting = true;
+        return;
+    }
+    w.waiting = false;
     if (!path_is_absolute(argv[0])) {
         // Search install_dirs in order — first existing file wins. This lets the
         // caller express a priority list (e.g. framework bins before app bins, or
@@ -967,6 +1092,25 @@ void Supervisor::start_worker(WorkerNode& w) {
             tipc += std::to_string(inst);
         }
         if (!tipc.empty()) argv.push_back("--tipc=" + tipc);
+    }
+
+    // Its environment files, and the arguments expanded from its environment (not the program, nor --tipc).
+    std::map<std::string, std::string> extra;
+    if (!w.env_files.empty() || std::any_of(w.start_cmd.begin() + 1, w.start_cmd.end(),
+                                            [](const std::string& a) { return a.find('$') != std::string::npos; })) {
+        std::map<std::string, std::string> all = w.env;
+        std::string why;
+        if (!read_env_files(w, tree_folder_.owners, extra, why)) {
+            log_err("child " + w.name + " is not started: " + why);
+            return;
+        }
+        for (const auto& kv : extra) all[kv.first] = kv.second;
+        std::vector<std::string> out{argv[0]};
+        for (size_t i = 1; i < argv.size(); ++i) {
+            if (i >= w.start_cmd.size()) { out.push_back(argv[i]); continue; }
+            for (auto& word : expand(argv[i], all)) out.push_back(std::move(word));
+        }
+        argv = std::move(out);
     }
 
     std::ostringstream msg;
@@ -1069,6 +1213,12 @@ void Supervisor::start_worker(WorkerNode& w) {
         // env: extend the inherited environment.
         for (const auto& kv : w.env) {
             setenv(kv.first.c_str(), kv.second.c_str(), 1);
+        }
+        for (const auto& kv : extra) setenv(kv.first.c_str(), kv.second.c_str(), 1);
+        if (w.umask >= 0) ::umask(static_cast<mode_t>(w.umask));
+        if (!w.core) {
+            struct rlimit none{0, 0};
+            setrlimit(RLIMIT_CORE, &none);
         }
         // THEIA_PROCESS_NAME — the child's PROCESS identity (executor.json worker
         // name, e.g. "app"/"p1"). serialize-manifest stages static params PER
@@ -1215,7 +1365,7 @@ void Supervisor::start_worker(WorkerNode& w) {
         // (no `setcap cap_sys_nice+eip` on the supervisor binary) — rt-sched then
         // soft-fails in the child (affinity still works). The gateway's
         // cap_net_raw is granted on the GATEWAY binary directly, not here.
-        {
+        if (w.sys_nice) {
             // capget the current header+data, OR in CAP_SYS_NICE inheritable.
             __user_cap_header_struct hdr{};
             hdr.version = _LINUX_CAPABILITY_VERSION_3;
@@ -1231,8 +1381,12 @@ void Supervisor::start_worker(WorkerNode& w) {
             prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_RAISE, CAP_SYS_NICE, 0, 0);
 #endif
         }
-        // A child of its own user gains nothing more by what it executes.
-        if (who) prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+        // A child of its own user gains nothing more by what it executes; nor one whose sockets are restricted.
+        if (who || !w.address_families.empty()) prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+        if (!w.address_families.empty() && !restrict_families(w.address_families)) {
+            std::fprintf(stderr, "address_families: seccomp: %s\n", std::strerror(errno));
+            _exit(126);
+        }
 
         // exec argv.
         std::vector<char*> c_argv;
@@ -1489,6 +1643,23 @@ void Supervisor::on_child_exit(WorkerNode& w, int return_code, pid_t old_pid) {
     }
 }
 
+void Supervisor::retry_and_wake(SupervisorNode& sup) {
+    const auto now = std::chrono::steady_clock::now();
+    if (sup.given_up && sup.retry_after_s > 0 && now - sup.given_up_at >= std::chrono::seconds(sup.retry_after_s)) {
+        log_info("group " + sup.name + " gave up " + std::to_string(sup.retry_after_s) + " s ago: started again");
+        start_subtree(sup);
+        return;
+    }
+    for (auto& c : sup.children) {
+        if (c->is_supervisor()) { retry_and_wake(c->sup); continue; }
+        WorkerNode& w = c->worker;
+        if (w.waiting && w.pid <= 0 && !w.held && !sup.given_up && ::access(w.needs_path.c_str(), F_OK) == 0) {
+            log_info("child " + w.name + ": " + w.needs_path + " is there");
+            start_worker(w);
+        }
+    }
+}
+
 void Supervisor::give_up(SupervisorNode& group, const SupervisorNode& at_limit, WorkerNode& last) {
     std::vector<WorkerNode*> stopped{&last};
     for (WorkerNode* w : all_workers(group))
@@ -1500,6 +1671,9 @@ void Supervisor::give_up(SupervisorNode& group, const SupervisorNode& at_limit, 
             "RestartChild, everything else runs on");
     shutdown_subtree(group);
     group.given_up = true;
+    group.given_up_at = std::chrono::steady_clock::now();
+    if (group.retry_after_s > 0)
+        log_info("group " + group.name + " is started again in " + std::to_string(group.retry_after_s) + " s");
     for (WorkerNode* w : stopped) {
         w->flags |= 4u;         // NodeFlag GIVEN_UP (bit2)
         cast_node_state(*w);
@@ -1830,6 +2004,9 @@ int Supervisor::run() {
         // Reap any exited workers, regardless of whether select returned a
         // signalfd event — we may have missed coalesced SIGCHLDs.
         reap();
+
+        // A group that gave up and is to be started again; a child whose path has come.
+        retry_and_wake(*root_);
 
         // Deferred config re-apply on (re)start. A child armed in
         // start_worker() whose grace window has elapsed gets its stored
@@ -3147,7 +3324,7 @@ std::string Supervisor::first_not_alive() {
         boot.erase(std::remove_if(boot.begin(), boot.end(), [&](WorkerNode* w) { return plugins.count(w) > 0; }), boot.end());
     }
     for (const WorkerNode* w : boot) {
-        if (!w->run_on_start || w->held) continue;
+        if (!w->run_on_start || w->held || w->waiting) continue;
         if (w->pid <= 0) {
             // A task that ran and ended well is done, not missing.
             if (w->restart != RestartType::Permanent && w->last_exit_code == 0 &&

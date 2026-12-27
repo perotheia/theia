@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <sstream>
 #include <vector>
 
 using supervisor::FragmentRow;
@@ -242,6 +243,73 @@ void users() {
     lift("high");
 }
 
+std::string read_all(const std::string& path) {
+    std::ifstream f(path);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+std::string limit_of(int pid, const std::string& what) {
+    std::ifstream f("/proc/" + std::to_string(pid) + "/limits");
+    for (std::string line; std::getline(f, line);) if (line.find(what) == 0) return line;
+    return "";
+}
+
+// What a unit said and a file of the tree now says: env files, the arguments from them, umask, core, the
+// address families, a path to wait for, and a group started again after it gave up.
+void sandbox() {
+    const std::string p = "plug";
+    refused(p, file(p, worker_of("w1", kSleep, R"("env_files":["etc/x.env"],)")), "env file 'etc/x.env' is not an absolute path");
+    refused(p, file(p, worker_of("w1", kSleep, R"("needs_path":"dev/x",)")), "needs_path 'dev/x' is not an absolute path");
+    refused(p, file(p, worker_of("w1", kSleep, R"("umask":"9",)")), "umask is octal");
+    refused(p, file(p, worker_of("w1", kSleep, R"("address_families":["ipx"],)")), "'ipx' is not an address family");
+
+    const std::string env = dir + "/board.env", open_env = dir + "/open.env", out = dir + "/sandbox";
+    put(env, "# the board's\nA=one\nB=\"two words\"\n\n");
+    put(open_env, "A=x\n", 0666);
+    const auto shell = [&](const std::string& n, const std::string& script, const std::string& more) {
+        return worker_of(n, R"("/bin/sh","-c",")" + script + R"(","x","${B}","$B")", more);
+    };
+    lay("sb", file("sb",
+        shell("w_env", "echo $A:$B:$# > " + out + ".env; env > " + out + ".dump; exec sleep 1000",
+              R"("env_files":["-/nowhere/x.env",")" + env + R"("],"umask":"0077","core":false,)") + "," +
+        worker_of("w_mask", R"("/bin/sh","-c","umask > )" + out + R"(.mask; exec sleep 1000")", R"("umask":"0027",)") + "," +
+        worker_of("w_shell", R"("/bin/sh","-c","r=kept; echo $r ${r} \"$1\" > )" + out + R"(.shell; exec sleep 1000","x","$NOBODY")") + "," +
+        worker_of("w_missing", kSleep, R"("env_files":["/nowhere/x.env"],)") + "," +
+        worker_of("w_open", kSleep, R"("env_files":[")" + open_env + R"("],)") + "," +
+        worker_of("w_net", R"("/usr/bin/python3","-c","import socket\nr=[]\nfor f in (socket.AF_UNIX, socket.AF_INET):\n  try: socket.socket(f).close(); r.append('ok')\n  except OSError as e: r.append(str(e.errno))\nopen(')" + out + R"x(.net','w').write(' '.join(r))\nimport time; time.sleep(1000)")x", R"("address_families":["unix"],)") + "," +
+        worker_of("w_wait", kSleep, R"("needs_path":")" + dir + R"(/device",)")));
+    lay("again", file("again", worker_of("w_again", R"("/bin/sh","-c","echo x >> )" + out + R"(.again; exit 1")"),
+                      R"("retry_after_s":2,)"));
+    ::unlink((dir + "/device").c_str());
+    {
+        Stack st(dir + "/plain.json", tree);
+        check(st.until([&] { return st.runs("w_env") && st.runs("w_mask") && st.runs("w_net"); }), "the children of the env files run");
+        st.until([&] { return !read_all(out + ".env").empty(); });
+        check(read_all(out + ".env") == "one:two words:3\n", "env files over env, ${B} one word, $B two: " + read_all(out + ".env"));
+        st.until([&] { return read_all(out + ".dump").find("B=") != std::string::npos; });
+        check(read_all(out + ".dump").find("\nA=one\n") != std::string::npos &&
+              read_all(out + ".dump").find("\nB=two words\n") != std::string::npos, "the env files are in the child's environment");
+        std::istringstream core(limit_of(st.row("w_env").pid, "Max core file size").substr(19));
+        std::string soft, hard;
+        core >> soft >> hard;
+        check(soft == "0" && hard == "0", "core: false is RLIMIT_CORE 0, the hard limit too: " + soft + " " + hard);
+        st.until([&] { return !read_all(out + ".shell").empty(); });
+        check(read_all(out + ".shell") == "kept kept $NOBODY\n", "a shell's own variables are left to it: " + read_all(out + ".shell"));
+        st.until([&] { return !read_all(out + ".mask").empty(); });
+        check(read_all(out + ".mask") == "0027\n", "umask: " + read_all(out + ".mask"));
+        st.until([&] { return !read_all(out + ".net").empty(); });
+        check(read_all(out + ".net") == "ok " + std::to_string(EAFNOSUPPORT), "address_families unix: inet is refused: " + read_all(out + ".net"));
+        check(st.row("w_missing").pid <= 0 && st.row("w_open").pid <= 0, "a missing env file, or one others may write: not started");
+        check(st.row("w_wait").pid <= 0, "needs_path not there: waiting");
+        put(dir + "/device", "");
+        check(st.until([&] { return st.runs("w_wait"); }), "needs_path there: started");
+        check(st.until([&] { return st.given_up("w_again"); }), "a group that ends again and again gives up");
+        const size_t first = read_all(out + ".again").size();
+        check(st.until([&] { return read_all(out + ".again").size() > first; }), "and is started again after retry_after_s");
+    }
+    lift("sb");
+    lift("again");
+}
+
 void live() {
     const std::string path = dir + "/executor.json";
     const auto mark = [&](const std::string& n) {
@@ -360,6 +428,7 @@ int main() {
     refusals();
     installed();
     users();
+    sandbox();
     live();
     return failures ? 1 : 0;
 }

@@ -179,6 +179,10 @@ void judge_group(const Node& group, const std::string& name, const TreeFolder& f
         }
         judge_program(w, f);
         judge_user(w, f, base);
+        for (const auto& e : w.env_files)
+            if (e.empty() || e[e[0] == '-' ? 1 : 0] != '/') refuse("child '" + w.name + "': env file '" + e + "' is not an absolute path");
+        if (!w.needs_path.empty() && w.needs_path[0] != '/')
+            refuse("child '" + w.name + "': needs_path '" + w.needs_path + "' is not an absolute path");
     }
     all = std::move(t);
 }

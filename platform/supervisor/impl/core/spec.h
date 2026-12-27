@@ -134,7 +134,33 @@ struct WorkerNode {
     // child does not start (exit 126, the reason on its stderr).
     int                                  rtprio_limit{-1};
 
+    // CAP_SYS_NICE for the child (real-time policy and affinity of its threads beyond rtprio_limit). Default: true,
+    // false for a child with a `user`, which asks for it with "sys_nice": true.
+    bool                                 sys_nice{true};
+
+    // Files of NAME=VALUE lines read at each start, after `env` (a later file wins). Root's, and no group or others
+    // may write them. "-/path": a file that is not there is left out; else the child does not start without it.
+    // In an argument of start_cmd (not the program), $NAME and ${NAME} of a NAME that `env` or these files set is
+    // replaced by its value; an argument that is $NAME alone becomes its words (none when it is empty). Any other $
+    // stays as written: a shell script in an argument keeps its own variables.
+    std::vector<std::string>             env_files;
+
+    // The child's umask (octal in the file, "0077"); -1: the supervisor's.
+    int                                  umask{-1};
+    // false: RLIMIT_CORE 0, no core file (a tombstone is still written).
+    bool                                 core{true};
+
+    // The address families the child may open sockets of ("unix", "inet", "inet6", "netlink", "packet",
+    // "bluetooth", "can", "tipc"); any other socket() or socketpair() fails with EAFNOSUPPORT (seccomp, with
+    // no_new_privs). Empty: all. What parses what a phone or the internet sends leaves out "tipc" (PLT-COM-01).
+    std::vector<std::string>             address_families;
+
+    // Started only when this path exists, looked for each second; until then it is waiting: not started, no restart
+    // spent, not missing at boot. What needs the device certificate or a device says so here.
+    std::string                          needs_path;
+
     // Runtime state.
+    bool                                 waiting{false};   // for needs_path
     int                                  pid{-1};      // -1 when not running
     std::chrono::steady_clock::time_point last_start{};
 
@@ -193,6 +219,11 @@ struct SupervisorNode {
     // Root only: the users that a file of the tree may give a child (WorkerNode::user). The image decides it.
     std::vector<std::string> child_users;
 
+    // on_limit StopGroup: start the group again this many seconds after it gave up, with a full budget, and so on
+    // without an end (what systemd's Restart=always with RestartSec did). 0: it stays given up until somebody starts it.
+    int retry_after_s{0};
+    std::chrono::steady_clock::time_point given_up_at{};
+
     // Project extension (root-only): where to look for tombstones when
     // a child dies from a fatal signal. Leaf supervisors inherit by
     // walking up to the root. Empty == no tombstone surfacing.
@@ -233,6 +264,9 @@ std::unique_ptr<Node> load_manifest(const std::string& path,
 
 // One group on its own: a file of the tree's folder (fragments.h). on_limit is 'stop_group'
 // when it is not written; `version` is required. Throws as load_manifest does.
+// AF_* of a name that `address_families` knows; 0: none.
+int address_family(const std::string& name);
+
 std::unique_ptr<Node> load_group(const std::string& text, std::string* version_out);
 
 // String <-> enum helpers (used by both loader and logging).

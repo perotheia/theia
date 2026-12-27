@@ -124,6 +124,9 @@ def _run(argv: list[str], cwd: "Path | None" = None) -> int:
         prefix.insert(0, str(artheia_parent))
     env["PYTHONPATH"] = os.pathsep.join(
         prefix + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
+    # The generators walk sets of names: with Python's random hash seed the same model gave files in another order at each run,
+    # and a package built twice from one commit had other checksums. One seed, so a build can be checked by building it again.
+    env.setdefault("PYTHONHASHSEED", "0")
     try:
         return subprocess.call(argv, env=env,
                                cwd=str(cwd) if cwd is not None else None)
@@ -2276,7 +2279,7 @@ def _generate_role_configs(dest_root: Path) -> int:
     import tempfile
     # serialize-manifest must import manifest.services.rig — resolvable from
     # THEIA_ROOT (the framework's manifest/ package lives there).
-    env = {**os.environ, "PYTHONPATH": f"{THEIA_ROOT}{os.pathsep}"
+    env = {"PYTHONHASHSEED": "0", **os.environ, "PYTHONPATH": f"{THEIA_ROOT}{os.pathsep}"
            + os.environ.get("PYTHONPATH", "")}
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "rig"

@@ -43,17 +43,19 @@ std::string node(const std::string& name, const std::string& type, const std::st
            R"(","tipc_instance":")" + inst + R"("}],)";
 }
 
-std::string why(const std::string& name, const std::string& text, supervisor::TreeFolder f = {}) {
+std::string why(const std::string& name, const std::string& text, supervisor::TreeFolder f = {},
+                const std::string& base_file = "executor.json") {
     lay(name, text);
     if (f.path.empty()) f = {tree, {0, ::geteuid()}, "", false};
-    const auto base = supervisor::load_manifest(dir + "/executor.json");
+    const auto base = supervisor::load_manifest(dir + "/" + base_file);
     std::string w = "(not read)";
     for (const auto& x : supervisor::read_fragments(f, *base)) if (x.group == name) w = x.why;
     lift(name);
     return w;
 }
-void refused(const std::string& name, const std::string& text, const std::string& word) {
-    const std::string w = why(name, text);
+void refused(const std::string& name, const std::string& text, const std::string& word,
+             const std::string& base_file = "executor.json") {
+    const std::string w = why(name, text, {}, base_file);
     check(w.find(word) != std::string::npos, "refused: " + w);
 }
 
@@ -201,12 +203,13 @@ void installed() {
 // A child's own user: only one the base tree allows, never root; and what the child gets.
 void users() {
     const std::string p = "plug";
-    check(why(p, file(p, worker_of("w1", kSleep, R"("user":")" + me + R"(",)"))).empty(), "a user of child_users is taken");
-    refused(p, file(p, worker_of("w1", kSleep, R"("user":"other9",)")), "is not among the base tree's child_users");
-    refused(p, file(p, worker_of("w1", kSleep, R"("user":"nosuchuser9",)")), "there is no user 'nosuchuser9'");
-    refused(p, file(p, worker_of("w1", kSleep, R"("user":"root",)")), "is not among the base tree's child_users");
-    refused(p, file(p, sleeper("w1"), R"("child_users":["x"],)"), "child_users is the root's");
-    refused(p, file(p, worker_of("w1", kSleep, R"("rtprio_limit":100,)")), "rtprio_limit is 0 to 99");
+    check(why(p, file(p, worker_of("w1", kSleep, R"("user":")" + me + R"(",)")), {}, "users.json").empty(), "a user of child_users is taken");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"other9",)")), "is not among the base tree's child_users", "users.json");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"nosuchuser9",)")), "there is no user 'nosuchuser9'", "users.json");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"root",)")), "is not among the base tree's child_users", "users.json");
+    refused(p, file(p, sleeper("w1"), R"("child_users":["x"],)"), "child_users is the root's", "users.json");
+    refused(p, file(p, worker_of("w1", kSleep, R"("rtprio_limit":100,)")), "rtprio_limit is 0 to 99", "users.json");
+    refused(p, file(p, sleeper("w1")), "names no user, and the base tree's child_users say who may run", "users.json");
 
     const std::string seen = dir + "/seen";
     lay("own", file("own", worker_of("w_own",
@@ -215,9 +218,9 @@ void users() {
     struct rlimit hard;
     ::getrlimit(RLIMIT_RTPRIO, &hard);
     const bool over = hard.rlim_max < 99;   // a limit over the supervisor's: the child does not start
-    if (over) lay("high", file("high", worker_of("w_high", kSleep, R"("rtprio_limit":99,)")));
+    if (over) lay("high", file("high", worker_of("w_high", kSleep, R"("user":")" + me + R"(","rtprio_limit":99,)")));
     {
-        Stack st(dir + "/plain.json", tree);
+        Stack st(dir + "/users-plain.json", tree);
         check(st.until([&] { return st.runs("w_own"); }), "a child of its own user runs");
         const int pid = st.row("w_own").pid;
         std::ifstream status("/proc/" + std::to_string(pid) + "/status");
@@ -421,10 +424,13 @@ int main() {
     ::mkdir(tree.c_str(), 0755);
     ::chmod(tree.c_str(), 0755);
     me = ::getpwuid(::geteuid())->pw_name;
-    put(dir + "/executor.json", group("root", R"("child_users":[")" + me + R"(","nosuchuser9","root"],)", group("services_sup", "",
+    put(dir + "/users.json", group("root", R"("child_users":[")" + me + R"(","nosuchuser9","root"],)", group("services_sup", "",
+        worker_of("steady", kSleep, node("base_node", "0x80011111", "0")))));
+    put(dir + "/executor.json", group("root", "", group("services_sup", "",
         worker_of("steady", kSleep, node("base_node", "0x80011111", "0")))));
     // A base tree whose child runs as it is: the live parts of installed() and users() run on it.
-    put(dir + "/plain.json", group("root", R"("child_users":[")" + me + R"("],)", group("services_sup", "", sleeper("steady"))));
+    put(dir + "/plain.json", group("root", "", group("services_sup", "", sleeper("steady"))));
+    put(dir + "/users-plain.json", group("root", R"("child_users":[")" + me + R"("],)", group("services_sup", "", sleeper("steady"))));
     refusals();
     installed();
     users();

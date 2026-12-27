@@ -216,7 +216,8 @@ struct SupervisorNode {
     // Back-pointer; not owning. nullptr at root.
     SupervisorNode* parent{nullptr};
 
-    // Root only: the users that a file of the tree may give a child (WorkerNode::user). The image decides it.
+    // Root only: the users that a file of the tree may give a child (WorkerNode::user). The image decides it. When it
+    // names any, every child of a file must have one of them: none runs as the supervisor's own user.
     std::vector<std::string> child_users;
 
     // on_limit StopGroup: start the group again this many seconds after it gave up, with a full budget, and so on

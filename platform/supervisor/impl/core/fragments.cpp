@@ -139,8 +139,12 @@ void judge_program(const WorkerNode& w, const TreeFolder& f) {
 }
 
 void judge_user(const WorkerNode& w, const TreeFolder& f, const Node& base) {
-    if (w.user.empty()) return;
     const auto& allowed = base.sup.child_users;
+    // An image that names users runs every file's child as one of them: as the supervisor's own user it could write
+    // what the supervisor owns (its install, its control groups) and pass for another child.
+    if (w.user.empty() && !allowed.empty())
+        refuse("child '" + w.name + "' names no user, and the base tree's child_users say who may run");
+    if (w.user.empty()) return;
     if (w.user == "root" || std::find(allowed.begin(), allowed.end(), w.user) == allowed.end())
         refuse("child '" + w.name + "': user '" + w.user + "' is not among the base tree's child_users");
     if (!f.root.empty()) return;   // an image being checked: its users are not this machine's

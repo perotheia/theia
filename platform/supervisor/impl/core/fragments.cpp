@@ -138,15 +138,26 @@ void judge_program(const WorkerNode& w, const TreeFolder& f) {
     }
 }
 
-void judge_user(const WorkerNode& w, const TreeFolder& f, const Node& base) {
+// The group's own users: NAME, and NAME.SOMETHING. A group's name has no '.', so no group can claim another's.
+bool own_user(const std::string& user, const std::string& group) {
+    if (user == group) return true;
+    return user.size() > group.size() + 1 && user.compare(0, group.size() + 1, group + ".") == 0 &&
+           good_name(user.substr(group.size() + 1));
+}
+
+void judge_user(const WorkerNode& w, const TreeFolder& f, const Node& base, const std::string& group, bool installed) {
     const auto& allowed = base.sup.child_users;
     // An image that names users runs every file's child as one of them: as the supervisor's own user it could write
-    // what the supervisor owns (its install, its control groups) and pass for another child.
+    // what the supervisor owns (its install, its control groups) and pass for another child. What is installed always.
+    if (w.user.empty() && installed)
+        refuse("child '" + w.name + "' names no user: an installed group runs as its own ('" + group + "', or '" + group + ".NAME')");
     if (w.user.empty() && !allowed.empty())
         refuse("child '" + w.name + "' names no user, and the base tree's child_users say who may run");
     if (w.user.empty()) return;
-    if (w.user == "root" || std::find(allowed.begin(), allowed.end(), w.user) == allowed.end())
-        refuse("child '" + w.name + "': user '" + w.user + "' is not among the base tree's child_users");
+    if (installed && !own_user(w.user, group))
+        refuse("child '" + w.name + "': user '" + w.user + "' is not its group's own ('" + group + "', or '" + group + ".NAME')");
+    if (w.user == "root" || (!own_user(w.user, group) && std::find(allowed.begin(), allowed.end(), w.user) == allowed.end()))
+        refuse("child '" + w.name + "': user '" + w.user + "' is not its group's own nor among the base tree's child_users");
     if (!f.root.empty()) return;   // an image being checked: its users are not this machine's
     struct passwd pw, *found = nullptr;
     char buf[4096];
@@ -155,7 +166,7 @@ void judge_user(const WorkerNode& w, const TreeFolder& f, const Node& base) {
     if (found->pw_uid == 0 || found->pw_gid == 0) refuse("child '" + w.name + "': user '" + w.user + "' is root's");
 }
 
-void judge_group(const Node& group, const std::string& name, const TreeFolder& f, const Node& base, Taken& all) {
+void judge_group(const Node& group, const std::string& name, const TreeFolder& f, const Node& base, bool installed, Taken& all) {
     const SupervisorNode& g = group.sup;
     if (g.name != name) refuse("the group is called '" + g.name + "', the file '" + name + "'");
     if (g.on_limit != OnLimit::StopGroup) refuse("on_limit can only be 'stop_group'");
@@ -182,11 +193,11 @@ void judge_group(const Node& group, const std::string& name, const TreeFolder& f
                 refuse("the address " + n.tipc_type + ":" + std::to_string(a.second) + " of node '" + n.name + "' is taken");
         }
         judge_program(w, f);
-        judge_user(w, f, base);
+        judge_user(w, f, base, g.name, installed);
         for (const auto& e : w.env_files)
             if (e.empty() || e[e[0] == '-' ? 1 : 0] != '/') refuse("child '" + w.name + "': env file '" + e + "' is not an absolute path");
-        if (!w.needs_path.empty() && w.needs_path[0] != '/')
-            refuse("child '" + w.name + "': needs_path '" + w.needs_path + "' is not an absolute path");
+        for (const auto& n : w.needs_path)
+            if (n.empty() || n[0] != '/') refuse("child '" + w.name + "': needs_path '" + n + "' is not an absolute path");
     }
     all = std::move(t);
 }
@@ -217,6 +228,7 @@ std::vector<Fragment> read_fragments(const TreeFolder& folder, const Node& base)
     std::vector<std::string> folders{folder.path};
     folders.insert(folders.end(), folder.more.begin(), folder.more.end());
     std::vector<std::string> bad;   // per fragment: what is wrong with its folder
+    std::vector<bool> installed;    // per fragment: of a folder after the first
     for (size_t k = 0; k < folders.size(); ++k) {
         const std::string dir = folder.root + folders[k];
         DIR* d = ::opendir(dir.c_str());
@@ -241,6 +253,7 @@ std::vector<Fragment> read_fragments(const TreeFolder& folder, const Node& base)
         for (auto& f : here) {
             out.push_back(std::move(f));
             bad.push_back(folder_bad);
+            installed.push_back(k > 0);
         }
     }
 
@@ -252,7 +265,7 @@ std::vector<Fragment> read_fragments(const TreeFolder& folder, const Node& base)
             if (!bad[i].empty()) refuse("the folder: " + bad[i]);
             f.text = read_file(f.path, folder.owners);
             auto g = load_group(f.text, &f.version);
-            judge_group(*g, f.group, folder, base, all);
+            judge_group(*g, f.group, folder, base, installed[i], all);
             f.tree = std::move(g);
         } catch (const std::exception& e) {
             f.why = e.what();

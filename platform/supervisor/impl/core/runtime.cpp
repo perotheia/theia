@@ -67,6 +67,12 @@ namespace supervisor {
 
 namespace {
 
+// The first of these paths that is not there; empty: all are.
+std::string absent(const std::vector<std::string>& paths) {
+    for (const auto& p : paths) if (::access(p.c_str(), F_OK) != 0) return p;
+    return {};
+}
+
 // The NAME=VALUE lines of a child's env_files, over `env`. False with the reason: the child does not start.
 bool read_env_files(const WorkerNode& w, const std::set<uid_t>& owners, std::map<std::string, std::string>& env,
                     std::string& why) {
@@ -1037,8 +1043,8 @@ void Supervisor::start_worker(WorkerNode& w) {
         log_err("worker " + w.name + " has empty start_cmd");
         return;
     }
-    if (!w.needs_path.empty() && ::access(w.needs_path.c_str(), F_OK) != 0) {
-        if (!w.waiting) log_info("child " + w.name + " waits for " + w.needs_path);
+    if (const std::string missing = absent(w.needs_path); !missing.empty()) {
+        if (!w.waiting) log_info("child " + w.name + " waits for " + missing);
         w.waiting = true;
         return;
     }
@@ -1653,8 +1659,8 @@ void Supervisor::retry_and_wake(SupervisorNode& sup) {
     for (auto& c : sup.children) {
         if (c->is_supervisor()) { retry_and_wake(c->sup); continue; }
         WorkerNode& w = c->worker;
-        if (w.waiting && w.pid <= 0 && !w.held && !sup.given_up && ::access(w.needs_path.c_str(), F_OK) == 0) {
-            log_info("child " + w.name + ": " + w.needs_path + " is there");
+        if (w.waiting && w.pid <= 0 && !w.held && !sup.given_up && absent(w.needs_path).empty()) {
+            log_info("child " + w.name + ": what it needs is there");
             start_worker(w);
         }
     }

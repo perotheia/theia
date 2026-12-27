@@ -165,12 +165,29 @@ void installed() {
     const supervisor::TreeFolder f{tree, {0, ::geteuid()}, "", false, {more}};
     lay("radio", file("radio", sleeper("w_radio")));
     put(more + "/radio.json", file("radio", sleeper("w_other")));
-    put(more + "/phone.json", file("phone", sleeper("w_phone")));
+    // An installed group runs as its own user: one called like it (the test's own user, here).
+    put(more + "/" + me + ".json", file(me, worker_of("w_phone", kSleep, R"("user":")" + me + R"(",)")));
+    put(more + "/bare.json", file("bare", sleeper("w_bare")));
+    put(more + "/other.json", file("other", worker_of("w_other2", kSleep, R"("user":")" + me + R"(",)")));
     auto all = supervisor::read_fragments(f, *base);
-    check(all.size() == 3 && all[0].file == "radio.json" && all[0].taken(), "the image's file first, by its name");
-    check(all.size() == 3 && all[1].file == more + "/phone.json" && all[1].taken(), "an installed file is taken, by its path");
-    check(all.size() == 3 && all[2].why.find("the name 'radio' is taken") != std::string::npos,
-          "an installed group of the image's name is refused: " + (all.size() == 3 ? all[2].why : ""));
+    std::map<std::string, std::string> said;
+    for (const auto& x : all) said[x.file] = x.why;
+    check(all.size() == 5 && all[0].file == "radio.json" && all[0].taken(), "the image's file first, by its name");
+    check(said.count(more + "/" + me + ".json") && said[more + "/" + me + ".json"].empty(), "an installed file of its own user is taken, by its path");
+    check(said[more + "/radio.json"].find("the name 'radio' is taken") != std::string::npos,
+          "an installed group of the image's name is refused: " + said[more + "/radio.json"]);
+    check(said[more + "/bare.json"].find("names no user: an installed group runs as its own") != std::string::npos,
+          "an installed child without a user is refused: " + said[more + "/bare.json"]);
+    check(said[more + "/other.json"].find("is not its group's own") != std::string::npos,
+          "an installed child of another's user is refused: " + said[more + "/other.json"]);
+    // Even a user of child_users: an installed group has its own alone.
+    const auto listed = supervisor::load_manifest(dir + "/users.json");
+    for (const auto& x : supervisor::read_fragments(f, *listed))
+        if (x.file == more + "/other.json")
+            check(x.why.find("is not its group's own ('other'") != std::string::npos,
+                  "an installed child of a user of child_users is refused: " + x.why);
+    ::unlink((more + "/bare.json").c_str());
+    ::unlink((more + "/other.json").c_str());
     ::chmod(more.c_str(), 0777);
     all = supervisor::read_fragments(f, *base);
     check(all.size() == 3 && all[0].taken() && all[1].why.find("the folder: ") == 0,
@@ -179,10 +196,10 @@ void installed() {
     {
         Stack st(dir + "/plain.json", f);
         check(st.until([&] { return st.runs("w_phone") && st.runs("w_radio"); }), "an installed group starts");
-        ::unlink((more + "/phone.json").c_str());
+        ::unlink((more + "/" + me + ".json").c_str());
         auto t = ask(st, Op::Reload);
-        check(t.status == 0 && t.rows.count(more + "/phone.json") &&
-              t.rows[more + "/phone.json"].result == FragmentRow::kRemoved && st.row("w_phone").pid <= 0,
+        check(t.status == 0 && t.rows.count(more + "/" + me + ".json") &&
+              t.rows[more + "/" + me + ".json"].result == FragmentRow::kRemoved && st.row("w_phone").pid <= 0,
               "an installed file taken away: its group is stopped");
         check(st.runs("w_radio"), "the image's group stays");
     }
@@ -204,12 +221,17 @@ void installed() {
 void users() {
     const std::string p = "plug";
     check(why(p, file(p, worker_of("w1", kSleep, R"("user":")" + me + R"(",)")), {}, "users.json").empty(), "a user of child_users is taken");
-    refused(p, file(p, worker_of("w1", kSleep, R"("user":"other9",)")), "is not among the base tree's child_users", "users.json");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"other9",)")), "nor among the base tree's child_users", "users.json");
     refused(p, file(p, worker_of("w1", kSleep, R"("user":"nosuchuser9",)")), "there is no user 'nosuchuser9'", "users.json");
-    refused(p, file(p, worker_of("w1", kSleep, R"("user":"root",)")), "is not among the base tree's child_users", "users.json");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"root",)")), "nor among the base tree's child_users", "users.json");
     refused(p, file(p, sleeper("w1"), R"("child_users":["x"],)"), "child_users is the root's", "users.json");
     refused(p, file(p, worker_of("w1", kSleep, R"("rtprio_limit":100,)")), "rtprio_limit is 0 to 99", "users.json");
     refused(p, file(p, sleeper("w1")), "names no user, and the base tree's child_users say who may run", "users.json");
+    check(why(me, file(me, worker_of("w1", kSleep, R"("user":")" + me + R"(",)"))).empty(),
+          "a group's own user, called like it, is taken without child_users");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":")" + me + R"(",)")), "is not its group's own nor among the base tree's child_users");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"plug.x9",)")), "there is no user 'plug.x9'");
+    refused(p, file(p, worker_of("w1", kSleep, R"("user":"plugxy",)")), "is not its group's own");
 
     const std::string seen = dir + "/seen";
     lay("own", file("own", worker_of("w_own",
@@ -279,10 +301,11 @@ void sandbox() {
         worker_of("w_missing", kSleep, R"("env_files":["/nowhere/x.env"],)") + "," +
         worker_of("w_open", kSleep, R"("env_files":[")" + open_env + R"("],)") + "," +
         worker_of("w_net", R"("/usr/bin/python3","-c","import socket\nr=[]\nfor f in (socket.AF_UNIX, socket.AF_INET):\n  try: socket.socket(f).close(); r.append('ok')\n  except OSError as e: r.append(str(e.errno))\nopen(')" + out + R"x(.net','w').write(' '.join(r))\nimport time; time.sleep(1000)")x", R"("address_families":["unix"],)") + "," +
-        worker_of("w_wait", kSleep, R"("needs_path":")" + dir + R"(/device",)")));
+        worker_of("w_wait", kSleep, R"("needs_path":[")" + dir + R"(/device",")" + dir + R"(/device2"],)")));
     lay("again", file("again", worker_of("w_again", R"("/bin/sh","-c","echo x >> )" + out + R"(.again; exit 1")"),
                       R"("retry_after_s":2,)"));
     ::unlink((dir + "/device").c_str());
+    ::unlink((dir + "/device2").c_str());
     {
         Stack st(dir + "/plain.json", tree);
         check(st.until([&] { return st.runs("w_env") && st.runs("w_mask") && st.runs("w_net"); }), "the children of the env files run");
@@ -304,7 +327,10 @@ void sandbox() {
         check(st.row("w_missing").pid <= 0 && st.row("w_open").pid <= 0, "a missing env file, or one others may write: not started");
         check(st.row("w_wait").pid <= 0, "needs_path not there: waiting");
         put(dir + "/device", "");
-        check(st.until([&] { return st.runs("w_wait"); }), "needs_path there: started");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        check(st.row("w_wait").pid <= 0, "one of two needs_path there: still waiting");
+        put(dir + "/device2", "");
+        check(st.until([&] { return st.runs("w_wait"); }), "needs_path all there: started");
         check(st.until([&] { return st.given_up("w_again"); }), "a group that ends again and again gives up");
         const size_t first = read_all(out + ".again").size();
         check(st.until([&] { return read_all(out + ".again").size() > first; }), "and is started again after retry_after_s");

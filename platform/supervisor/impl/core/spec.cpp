@@ -191,7 +191,10 @@ std::unique_ptr<Node> load_worker(const json& j) {
     for (const auto& f : w.address_families)
         if (!address_family(f))
             throw std::runtime_error("child '" + w.name + "': '" + f + "' is not an address family this supervisor knows");
-    w.needs_path = get_str(j, "needs_path");
+    if (auto np = j.find("needs_path"); np != j.end()) {
+        if (np->is_string()) w.needs_path.push_back(np->get<std::string>());
+        else for (const auto& x : *np) w.needs_path.push_back(x.get<std::string>());
+    }
     if (w.rtprio_limit < -1 || w.rtprio_limit > 99)
         throw std::runtime_error("child '" + w.name + "': rtprio_limit is 0 to 99, not " + std::to_string(w.rtprio_limit));
 

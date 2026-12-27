@@ -155,9 +155,9 @@ struct WorkerNode {
     // no_new_privs). Empty: all. What parses what a phone or the internet sends leaves out "tipc" (PLT-COM-01).
     std::vector<std::string>             address_families;
 
-    // Started only when this path exists, looked for each second; until then it is waiting: not started, no restart
-    // spent, not missing at boot. What needs the device certificate or a device says so here.
-    std::string                          needs_path;
+    // Started only when these paths exist, looked for each second; until then it is waiting: not started, no restart
+    // spent, not missing at boot. What needs the device certificate or a device says so here. A string or a list.
+    std::vector<std::string>             needs_path;
 
     // Runtime state.
     bool                                 waiting{false};   // for needs_path
@@ -216,8 +216,10 @@ struct SupervisorNode {
     // Back-pointer; not owning. nullptr at root.
     SupervisorNode* parent{nullptr};
 
-    // Root only: the users that a file of the tree may give a child (WorkerNode::user). The image decides it. When it
-    // names any, every child of a file must have one of them: none runs as the supervisor's own user.
+    // Root only: the users that a file of the tree may give a child (WorkerNode::user), beside the group's own: the
+    // user called like the group, or GROUP.SOMETHING (a group's name has no '.'). The image decides it. When it names
+    // any, every child of a file must have a user: none runs as the supervisor's own. A file of the installed folder
+    // has only its group's own users, and always one.
     std::vector<std::string> child_users;
 
     // on_limit StopGroup: start the group again this many seconds after it gave up, with a full budget, and so on

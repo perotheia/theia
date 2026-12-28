@@ -143,6 +143,36 @@ func accept(l *os.File) (*os.File, error) {
 }
 
 // groupSocket is one member's (or watcher's) reliable-datagram socket.
+// WatcherType is the one type of every group watcher's address: no node is bound under it, so a
+// watcher is in no node's name table (Nina read them as plugins) and never meets a node's instance.
+const WatcherType = 0x80060000
+
+// watcherSocket binds an RDM socket at {WatcherType, its own port number}. The kernel gives that
+// number once per node; a pid does not, for in pid namespaces two processes are 1.
+func watcherSocket() (*os.File, Addr, error) {
+	fd, err := unix.Socket(unix.AF_TIPC, unix.SOCK_RDM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, Addr{}, err
+	}
+	sa, err := unix.Getsockname(fd)
+	id, ok := sa.(*unix.SockaddrTIPC)
+	var ref *unix.TIPCSocketAddr
+	if ok {
+		ref, ok = id.Addr.(*unix.TIPCSocketAddr)
+	}
+	if err != nil || !ok {
+		unix.Close(fd)
+		return nil, Addr{}, fmt.Errorf("watcher: its own port number: %v", err)
+	}
+	a := Addr{WatcherType, ref.Ref}
+	if err = bindTo(fd, a, unix.TIPC_CLUSTER_SCOPE); err != nil {
+		unix.Close(fd)
+		return nil, Addr{}, fmt.Errorf("bind watcher %v: %w", a, err)
+	}
+	f, err := asFile(fd, "tipc watcher "+a.String())
+	return f, a, err
+}
+
 func groupSocket(a Addr) (*os.File, error) {
 	fd, err := unix.Socket(unix.AF_TIPC, unix.SOCK_RDM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {

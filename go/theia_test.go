@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"google.golang.org/protobuf/proto"
 
 	"github.com/perotheia/theia/go/internal/tipctest"
@@ -414,4 +416,39 @@ func TestOneListenerPerAddress(t *testing.T) {
 		t.Fatal("a free address:", err)
 	}
 	f.Close()
+}
+
+// A watcher's address is its own: WatcherType, and the socket's port number, another for each
+// socket; a datagram to it arrives there. A pid-derived number met another process's in a pid
+// namespace (both pid 1), and sat in a node's type, where Nina took it for a plugin.
+func TestWatcherAddress(t *testing.T) {
+	tipctest.Need(t)
+	f1, a1, err := watcherSocket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f1.Close()
+	f2, a2, err := watcherSocket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f2.Close()
+	if a1.Type != WatcherType || a2.Type != WatcherType || a1.Instance == a2.Instance || a1.Instance == 0 {
+		t.Fatalf("watcher addresses %v and %v", a1, a2)
+	}
+	fd, err := unix.Socket(unix.AF_TIPC, unix.SOCK_RDM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	to := &unix.SockaddrTIPC{Scope: unix.TIPC_CLUSTER_SCOPE,
+		Addr: &unix.TIPCServiceName{Type: a2.Type, Instance: a2.Instance}}
+	if err := unix.Sendto(fd, []byte("x"), 0, to); err != nil {
+		t.Fatal(err)
+	}
+	f2.SetReadDeadline(time.Now().Add(2 * time.Second))
+	b := make([]byte, 8)
+	if n, err := f2.Read(b); err != nil || string(b[:n]) != "x" {
+		t.Fatalf("the datagram to %v: %q %v", a2, b[:n], err)
+	}
 }

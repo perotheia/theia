@@ -92,6 +92,8 @@ public:
     static constexpr uint16_t kJoinSid  = hash_msg_type_("system_supervisor_PgJoinReq");
     static constexpr uint16_t kLeaveSid = hash_msg_type_("system_supervisor_PgLeaveReq");
     static constexpr uint16_t kWatchSid = hash_msg_type_("system_supervisor_PgWatchReq");
+    // The one type of every group watcher's address (go/tipc.go WatcherType): no node is bound under it.
+    static constexpr uint32_t kWatcherType = 0x80060000u;
     // The supervisor casts PgMembership pushes to a watcher with this service_id.
     static constexpr uint16_t kMembershipSid =
         hash_msg_type_("system_supervisor_PgMembership");
@@ -160,18 +162,19 @@ public:
         // The supervisor pushes PgMembership as an RDM datagram (PG recv sockets
         // are RDM), so we MUST receive it on an RDM socket — NOT a GenServer's
         // SEQPACKET mux binding (an RDM sendto to a SEQPACKET-bound name is
-        // dropped). So ALWAYS self-bind a dedicated RDM watcher socket, and bind
-        // it at a DISTINCT instance from the node's own bind (pid-derived, high
-        // bit set) so the push can't land on the node's SEQPACKET socket, and counted
-        // up for each node of the process: two may have one type, or none. Reuse
-        // one watcher socket across all watched groups (set once).
+        // dropped). So ALWAYS self-bind a dedicated RDM watcher socket, at
+        // {kWatcherType, the socket's own port number}: a type no node is bound under,
+        // so a watcher is in no node's name table, and a number the kernel gives once
+        // per node (a pid is not: in pid namespaces two processes are 1). Reuse one
+        // watcher socket across all watched groups (set once). watcher_type and
+        // watcher_instance (the node's own address) are no longer used for it.
+        (void)watcher_type; (void)watcher_instance;
         if (!pg_watch_bound_) {
-            uint32_t wtype = watcher_type ? watcher_type : 0x80060000u;
-            static std::atomic<uint32_t> next{0};
-            uint32_t winst = (static_cast<uint32_t>(self_pid_) & 0x7FFFu) | 0x8000u | (next++ << 16);
-            bind_recv_(wtype, winst, "__pg_watch__");
-            pg_watch_addr_type_ = wtype;
-            pg_watch_addr_inst_ = winst;
+            uint32_t winst = 0;
+            if (bind_recv_(kWatcherType, 0, "__pg_watch__", &winst)) {
+                pg_watch_addr_type_ = kWatcherType;
+                pg_watch_addr_inst_ = winst;
+            }
             pg_watch_bound_ = true;
         }
         return watch_now_(sid);
@@ -561,9 +564,19 @@ private:
     }
 
     // ---- the receive side: bind {group_type, instance}, dispatch via demux --
-    bool bind_recv_(uint32_t type, uint32_t instance, const char* group_name) {
+    // own: bind at the socket's own port number in place of `instance`, and say which.
+    bool bind_recv_(uint32_t type, uint32_t instance, const char* group_name, uint32_t* own = nullptr) {
         int fd = ::socket(AF_TIPC, SOCK_RDM | SOCK_CLOEXEC, 0);
         if (fd < 0) return false;
+        if (own) {
+            struct sockaddr_tipc id{};
+            socklen_t len = sizeof(id);
+            if (::getsockname(fd, reinterpret_cast<struct sockaddr*>(&id), &len) < 0 || id.addrtype != TIPC_ADDR_ID) {
+                ::close(fd);
+                return false;
+            }
+            instance = *own = id.addr.id.ref;
+        }
         struct sockaddr_tipc a{};
         a.family                  = AF_TIPC;
         a.addrtype                = TIPC_ADDR_NAME;

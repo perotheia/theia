@@ -1,17 +1,19 @@
-# The ONE RouDi (iceoryx 1.0.1) of a development host.
+# The ONE RouDi of a development host, from the pinned iceoryx (MODULE.bazel, 2.95.4):
+# bazel run @iceoryx//iceoryx_posh:iox-roudi, or /opt/theia/bin/iox-roudi from the package.
+# A host RouDi of another version (Debian's 1.0.1) does not serve clients of this one.
 #
 # iceoryx runs one RouDi per host user (its management segment is
 # /dev/shm/iceoryx_mgmt), so every stack on the host shares THIS broker. Start
 # it once, as the user who runs the stacks:
 #
-#   iox-roudi -c <theia>/deploy/iceoryx/roudi-host-pascal.toml
+#   <iox-roudi above> -c <theia>/deploy/iceoryx/roudi-host-pascal.toml
 #
 # and don't start another one: in a --with-services workspace switch the rds
 # FC's broker off with
 # deploy/config/<machine>/rds.json = {"nodes": {"roudi": {"enabled": false}}}.
 #
-# Sizing. `size` is the PAYLOAD capacity: iceoryx 1.0 adds its 40-byte chunk
-# header on top (introspection: a 128 pool has 168-byte chunks). A loan goes to
+# Sizing. `size` is the PAYLOAD capacity: iceoryx adds its chunk header on top
+# (40 B in 1.0; not re-measured for 2.95.4: introspection shows the chunk size). A loan goes to
 # the SMALLEST pool whose size >= the loaned bytes; the largest pool is the hard
 # ceiling (no fragmentation). The +1 KiB / +64 KiB on the camera pools is
 # headroom for the frame descriptor, not the header.

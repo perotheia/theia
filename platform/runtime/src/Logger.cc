@@ -8,9 +8,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <map>
+#include <mutex>
 #include <string>
 
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <syslog.h>
 #include <unistd.h>
@@ -113,6 +116,108 @@ void mkdir_p(const std::string& dir) {
     }
 }
 
+std::string file_line(LogLevel level, const std::string& message) {
+    std::string line = iso8601_now();
+    line += " [";
+    line += level_tag(level);
+    line += "] ";
+    line += message;
+    line += '\n';
+    return line;
+}
+
+int open_log(const std::string& path, int more = 0) {
+    return ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | more, 0644);
+}
+
+// A log file with a limit. One object for each path in a process: its nodes' loggers share it.
+class LimitedFile {
+public:
+    static std::shared_ptr<LimitedFile> of(const LogFileTarget& t) {
+        static std::mutex mu;
+        static std::map<std::string, std::weak_ptr<LimitedFile>> all;
+        std::lock_guard<std::mutex> lk(mu);
+        auto& known = all[t.path];
+        auto file = known.lock();
+        if (!file) known = file = std::shared_ptr<LimitedFile>(new LimitedFile(t));
+        return file;
+    }
+    ~LimitedFile() { if (fd_ >= 0) ::close(fd_); }
+
+    void write(const std::string& line) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (fd_ < 0) { (void)!::write(STDERR_FILENO, line.data(), line.size()); return; }
+        if (size_ > 0 && size_ + line.size() > t_.max_bytes) next();
+        const ssize_t n = ::write(fd_, line.data(), line.size());
+        if (n > 0) size_ += static_cast<unsigned long long>(n);
+    }
+
+private:
+    explicit LimitedFile(const LogFileTarget& t) : t_(t) {
+        if (auto slash = t_.path.find_last_of('/'); slash != std::string::npos && slash > 0) mkdir_p(t_.path.substr(0, slash));
+        // Opened and locked, it may meanwhile be somebody's PATH.1: then the new PATH is asked for.
+        for (int tries = 0; tries < 10 && fd_ < 0; ++tries) {
+            const int fd = open_log(t_.path);
+            if (fd < 0) { say("cannot open", std::strerror(errno)); return; }
+            if (!mine(fd)) { ::close(fd); say("cannot use", "another process writes it"); return; }
+            struct stat here{}, there{};
+            if (::fstat(fd, &here) == 0 && ::stat(t_.path.c_str(), &there) == 0 && here.st_ino == there.st_ino && here.st_dev == there.st_dev) {
+                fd_ = fd;
+                size_ = static_cast<unsigned long long>(here.st_size);
+            } else {
+                ::close(fd);
+            }
+        }
+        if (fd_ < 0) say("cannot open", "it changes all the time");
+    }
+
+    // The lock is the open file's and ends with it. A file system without locks refuses nobody.
+    static bool mine(int fd) { return ::flock(fd, LOCK_EX | LOCK_NB) == 0 || errno != EWOULDBLOCK; }
+
+    void say(const char* what, const char* why) const {
+        std::fprintf(stderr, "[theia] logger: %s '%s' (%s) — using stderr\n", what, t_.path.c_str(), why);
+    }
+
+    // A new file, everything that can fail first: at every moment there is a file to write to. Who follows PATH sees its
+    // inode change only when the last line is in the old one.
+    void next() {
+        const std::string fresh = t_.path + ".new";
+        int fd = open_log(fresh, O_TRUNC);
+        if (fd >= 0 && !mine(fd)) { ::close(fd); fd = -1; }
+        if (fd >= 0) {
+            for (unsigned i = t_.keep; i > 1; --i)
+                ::rename((t_.path + "." + std::to_string(i - 1)).c_str(), (t_.path + "." + std::to_string(i)).c_str());
+            if (::rename(t_.path.c_str(), (t_.path + ".1").c_str()) == 0 || errno == ENOENT) {
+                if (::rename(fresh.c_str(), t_.path.c_str()) == 0) {
+                    ::close(fd_);
+                    fd_ = fd;
+                    size_ = 0;
+                    return;
+                }
+                ::rename((t_.path + ".1").c_str(), t_.path.c_str());
+            }
+            ::close(fd);
+            ::unlink(fresh.c_str());
+        }
+        if (::ftruncate(fd_, 0) == 0) size_ = 0;
+        const std::string line = file_line(LogLevel::Warn, "[theia] logger: this file could not be renamed at its limit, so it was emptied");
+        if (const ssize_t n = ::write(fd_, line.data(), line.size()); n > 0) size_ += static_cast<unsigned long long>(n);
+    }
+
+    const LogFileTarget t_;
+    std::mutex mu_;
+    int fd_{-1};
+    unsigned long long size_{0};
+};
+
+class LimitedFileLogger : public Logger {
+public:
+    explicit LimitedFileLogger(const LogFileTarget& t) : file_(LimitedFile::of(t)) {}
+    void log(LogLevel level, const std::string& message) noexcept override { file_->write(file_line(level, message)); }
+private:
+    std::shared_ptr<LimitedFile> file_;
+};
+
 // Drops everything.
 class NullLogger : public Logger {
 public:
@@ -133,8 +238,7 @@ public:
             slash > 0) {
             mkdir_p(path.substr(0, slash));
         }
-        fd_ = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
-                     0644);
+        fd_ = open_log(path);
         if (fd_ < 0) {
             std::fprintf(stderr,
                 "[theia] logger: cannot open '%s' (%s) — using stderr\n",
@@ -146,12 +250,7 @@ public:
     ~FileLogger() override { if (owns_ && fd_ >= 0) ::close(fd_); }
 
     void log(LogLevel level, const std::string& message) noexcept override {
-        std::string line = iso8601_now();
-        line += " [";
-        line += level_tag(level);
-        line += "] ";
-        line += message;
-        line += '\n';
+        const std::string line = file_line(level, message);
         ssize_t n = ::write(fd_, line.data(), line.size());
         (void)n;  // best-effort; nothing useful to do on a failed log write
     }
@@ -192,6 +291,51 @@ std::shared_ptr<Logger> MakeNullLogger() noexcept {
 std::shared_ptr<Logger> MakeFileLogger(const std::string& path) noexcept {
     return std::make_shared<FileLogger>(path);
 }
+std::shared_ptr<Logger> MakeFileLogger(const LogFileTarget& target) noexcept {
+    if (target.max_bytes == 0) return MakeFileLogger(target.path);
+    return std::make_shared<LimitedFileLogger>(target);
+}
+
+LogFileTarget parse_log_file(const std::string& arg) {
+    LogFileTarget t;
+    const auto wrong = [](const std::string& why) { LogFileTarget e; e.error = why; return e; };
+    // Digits alone, at most nine of them: no sign, no space, no overflow.
+    const auto number = [](const std::string& s, unsigned long long& out) {
+        if (s.empty() || s.size() > 9 || s.find_first_not_of("0123456789") != std::string::npos) return false;
+        out = std::stoull(s);
+        return true;
+    };
+    auto semi = arg.find(';');
+    t.path = arg.substr(0, semi);
+    bool max = false, keep = false;
+    while (semi != std::string::npos) {
+        const auto from = semi + 1;
+        semi = arg.find(';', from);
+        const std::string word = arg.substr(from, semi == std::string::npos ? semi : semi - from);
+        const auto eq = word.find('=');
+        const std::string name = word.substr(0, eq), value = eq == std::string::npos ? "" : word.substr(eq + 1);
+        unsigned long long n = 0;
+        if (name == "max" && !max) {
+            const char unit = value.empty() ? '0' : value.back();
+            const int shift = unit == 'K' ? 10 : unit == 'M' ? 20 : unit == 'G' ? 30 : 0;
+            if (!number(shift ? value.substr(0, value.size() - 1) : value, n) || (n << shift) < 1024)
+                return wrong("max is a size of 1K or more, not '" + value + "'");
+            t.max_bytes = n << shift;
+            max = true;
+        } else if (name == "keep" && !keep) {
+            if (!number(value, n) || n < 1 || n > 99) return wrong("keep is 1 to 99, not '" + value + "'");
+            t.keep = static_cast<unsigned>(n);
+            keep = true;
+        } else {
+            return wrong("'" + word + "' is not max=SIZE or keep=N, each once");
+        }
+    }
+    if (t.path.empty() && max) return wrong("no path");
+    if (keep && !max) return wrong("keep without max");
+    if (max && !keep) t.keep = 4;
+    return t;
+}
+
 std::shared_ptr<Logger> MakeSyslogLogger(const std::string& ident) noexcept {
     return std::make_shared<SyslogLogger>(ident);
 }
@@ -222,7 +366,15 @@ std::shared_ptr<Logger> MakeLogger(const std::string& spec,
     kind = to_lower(kind);
     if (kind.empty() || kind == "stdio") return MakeConsoleLogger();
     if (kind == "null")                  return MakeNullLogger();
-    if (kind == "file")                  return MakeFileLogger(isolated_log_path(arg));
+    if (kind == "file") {
+        LogFileTarget t = parse_log_file(arg);
+        if (t.error.empty()) {
+            t.path = isolated_log_path(t.path);
+            return MakeFileLogger(t);
+        }
+        std::fprintf(stderr, "[theia] logger: THEIA_LOGGER='%s': %s — using stderr\n", spec.c_str(), t.error.c_str());
+        return MakeConsoleLogger();
+    }
     if (kind == "syslog")                return MakeSyslogLogger(ident);
     // Unknown kind: lax fallback to stderr (don't fail process boot on a typo).
     std::fprintf(stderr,

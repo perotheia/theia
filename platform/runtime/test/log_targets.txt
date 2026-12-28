@@ -1,0 +1,36 @@
+# What follows "file:" in THEIA_LOGGER, read by the tests of the C++ and of the Go logger (Logger.hh LogFileTarget, go/log.go).
+# WORDS | PATH | the limit in bytes (0: none) | kept files            or            WORDS | wrong
+/tmp/theia/a.log | /tmp/theia/a.log | 0 | 0
+a.log | a.log | 0 | 0
+/var/log/a b=c.log | /var/log/a b=c.log | 0 | 0
+/a.log;max=16M;keep=4 | /a.log | 16777216 | 4
+/a.log;keep=2;max=1K | /a.log | 1024 | 2
+/a.log;max=1024 | /a.log | 1024 | 4
+/a.log;max=2G;keep=99 | /a.log | 2147483648 | 99
+/a.log;max=0016K;keep=01 | /a.log | 16384 | 1
+/a.log;max=1023 | wrong
+/a.log;max=0 | wrong
+/a.log;max=0M | wrong
+/a.log;max= | wrong
+/a.log;max | wrong
+/a.log;max=M | wrong
+/a.log;max=16m | wrong
+/a.log;max=16MB | wrong
+/a.log;max=1.5M | wrong
+/a.log;max=-1M | wrong
+/a.log;max=+1M | wrong
+/a.log;max= 1M | wrong
+/a.log;max=1M  | wrong
+/a.log;max=9999999999 | wrong
+/a.log;max=16M;keep=0 | wrong
+/a.log;max=16M;keep=100 | wrong
+/a.log;max=16M;keep= | wrong
+/a.log;max=16M;keep=4K | wrong
+/a.log;keep=4 | wrong
+/a.log;max=16M;max=1M | wrong
+/a.log;max=16M;keep=1;keep=2 | wrong
+/a.log;MAX=16M | wrong
+/a.log;size=16M | wrong
+/a.log; | wrong
+/a.log;max=16M; | wrong
+;max=16M | wrong

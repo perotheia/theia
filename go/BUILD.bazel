@@ -30,7 +30,11 @@ go_library(
 go_test(
     name = "go_test",
     size = "small",
-    srcs = ["theia_test.go"],
+    srcs = [
+        "log_test.go",
+        "theia_test.go",
+    ],
+    data = ["//platform/runtime:test/log_targets.txt"],
     embed = [":go"],
     pure = "on",
     deps = [

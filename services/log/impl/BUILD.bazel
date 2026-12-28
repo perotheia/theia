@@ -4,7 +4,7 @@
 # first emit (you may want to add per-FC test_*.cc files; gen-fc
 # won't reach in and squash that).
 
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -41,6 +41,7 @@ cc_library(
     #   log_hub.hpp    — LogStreamPump + LogDaemon (also calls the supervisor's
     #                    GetLoggerPolicy, so it pulls the supervisor proto).
     hdrs = [
+        "log_follow.hpp",
         "log_hub.hpp",
     ],
     includes = [".."],
@@ -56,4 +57,18 @@ cc_library(
         # LogRecord it fans out) — both nanopb types live in platform_protos.
         "//platform/proto:platform_protos",
     ],
+)
+
+# A log file is followed over its rotations, no line lost (log_follow.hpp), with the runtime's own logger as the writer.
+cc_test(
+    name = "test_log_follow",
+    size = "small",
+    srcs = [
+        "log_follow.hpp",
+        "test_log_follow.cc",
+    ],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    includes = [".."],
+    linkopts = ["-lpthread"],
+    deps = ["//platform/runtime:runtime"],
 )

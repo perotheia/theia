@@ -107,6 +107,22 @@ std::shared_ptr<Logger> MakeNullLogger() noexcept;
 // ConsoleLogger if the path can't be opened (and warns once on stderr).
 std::shared_ptr<Logger> MakeFileLogger(const std::string& path) noexcept;
 
+// What follows "file:" in a spec: PATH[;max=SIZE[;keep=N]]. SIZE is bytes, or with K, M or G (1024s); at least 1K.
+// A file that would grow past `max` becomes PATH.1, the older ones PATH.2 .. PATH.keep, and a new PATH begins: at most
+// (keep + 1) * max on the disk. keep: 1 to 99, 4 when it is not said. Without `max` the file grows without end, as ever.
+// go/log.go reads the same words; platform/runtime/test/log_targets.txt holds both to it.
+struct LogFileTarget {
+  std::string path;
+  unsigned long long max_bytes{0};  // 0: no limit
+  unsigned keep{0};
+  std::string error;                // not empty: the words are wrong, nothing else here counts
+};
+LogFileTarget parse_log_file(const std::string& arg);
+
+// A file with a limit has one writer: the loggers of one process share it, another process is refused it (stderr says so,
+// and its lines go there). A file that cannot be renamed is emptied at its limit: the limit holds.
+std::shared_ptr<Logger> MakeFileLogger(const LogFileTarget& target) noexcept;
+
 // Routes to syslog(3) (journald picks it up). `ident` is the syslog program
 // tag — pass the node's kNodeName so records are attributable per node.
 std::shared_ptr<Logger> MakeSyslogLogger(const std::string& ident) noexcept;
@@ -116,6 +132,7 @@ std::shared_ptr<Logger> MakeSyslogLogger(const std::string& ident) noexcept;
 //   "null"             -> NullLogger
 //   "file:<path>"      -> FileLogger(path); in an isolated stack (`theia start
 //                         --instance N`, N != 0) FileLogger(<dir>/i<N>/<file>)
+//   "file:<path>;max=16M;keep=4" -> the same with a limit (LogFileTarget)
 //   "syslog"           -> SyslogLogger(ident)
 // Unknown kind -> ConsoleLogger (lax, never throws). `ident` is the syslog tag
 // (node name); ignored by the other kinds.

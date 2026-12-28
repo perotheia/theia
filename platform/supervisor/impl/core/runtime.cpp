@@ -590,14 +590,16 @@ std::vector<LoggerEntryRow> Supervisor::ctl_get_logger_policy(
         // Scheme split: "file:<path>" | "syslog" | "stdio" | "null".
         if (spec.rfind("file:", 0) == 0) {
             r.sink = "file";
-            std::string path = spec.substr(5);
+            // PATH alone names the file; its limit (";max=16M;keep=4") goes with it as it was said: the EXACT sink.
+            const auto limit = std::min(spec.find(';'), spec.size());
+            std::string path = spec.substr(5, limit - 5);
             // A bare directory (no ".log" leaf) expands per-node, matching
             // _logger_for_process in the manifest pipeline.
             if (path.size() < 4 || path.compare(path.size() - 4, 4, ".log") != 0) {
                 if (!path.empty() && path.back() != '/') path += '/';
                 path += w->name + ".log";
             }
-            r.path = path;
+            r.path = path + spec.substr(limit);
         } else if (spec == "syslog" || spec.rfind("syslog:", 0) == 0) {
             // SyslogLogger uses kNodeName (the per-NODE name) as the journald
             // ident, and a process hosts SEVERAL nodes — so emit ONE syslog

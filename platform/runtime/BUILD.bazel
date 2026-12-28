@@ -24,7 +24,10 @@ loading, CAN/FlexRay bus framing). That stays in the gateway.
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["nanopb.bzl"])
+exports_files([
+    "nanopb.bzl",
+    "test/log_targets.txt",  # go:go_test
+])
 
 # Control-plane nanopb codec (#386), generated from
 # system/platform/runtime/package.art (package system.platform.runtime). Compiled INTO the
@@ -152,6 +155,17 @@ cc_test(
     name = "test_isolated_log_path",
     srcs = ["test/test_isolated_log_path.cc"],
     copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = [":runtime"],
+)
+
+# A log file's limit: its words (one table with go's log_test.go), its rotations, its one writer; without it nothing is new.
+cc_test(
+    name = "test_log_limit",
+    size = "small",
+    srcs = ["test/test_log_limit.cc"],
+    args = ["$(location test/log_targets.txt)"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = ["test/log_targets.txt"],
     deps = [":runtime"],
 )
 

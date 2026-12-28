@@ -53,6 +53,7 @@
 #include "PgClient.hh"       // OTP pg:monitor — membership-driven fan-out + tailer
 #include "Logger.hh"           // isolated_log_path
 #include "MachineInstance.hh"  // machine_instance_offset
+#include "impl/log_follow.hpp"
 #include "lib/log_codecs.hh" // RemoteCodec<system_services_log_LogRecord>
 
 namespace ara::log {
@@ -63,9 +64,7 @@ using LogRecordT = system_services_log_LogRecord;
 struct TailFile {
     std::string node;   // the supervised worker name (exact, from supervisor)
     std::string tag;    // the tag the lines carry (node name today)
-    std::string path;   // <dir>/<node>.log
-    int         fd = -1;
-    std::string carry;  // partial last line not yet terminated by '\n'
+    LogFollower file;   // <dir>/<node>.log, over its rotations
 };
 
 class LogHub {
@@ -123,7 +122,6 @@ public:
             if (jfd >= 0) any |= drain_journal_(jfd, jbuf);
             if (!any) std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
-        for (TailFile& f : files) if (f.fd >= 0) ::close(f.fd);
         if (journal) ::pclose(journal);
         std::fprintf(stderr,
             "[log_hub] tailer: stopped (%zu files, %zu syslog tags closed)\n",
@@ -212,16 +210,14 @@ private:
             const auto& e = pol.entries[i];
             const std::string tag = e.tag[0] ? e.tag : e.node;
             if (std::strcmp(e.sink, "file") == 0) {
-                TailFile f;
-                f.node = e.node;
-                f.tag  = tag;
-                f.path = ::theia::runtime::isolated_log_path(e.path);   // where the node writes
-                // Open + seek to END (follow new lines; the ring has backlog).
-                f.fd = ::open(f.path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-                if (f.fd >= 0) ::lseek(f.fd, 0, SEEK_END);
-                else std::fprintf(stderr,
+                // Where the node writes: the path alone, without the limit that may stand after it. Its words are wrong:
+                // the node logs to stderr (Logger.cc), and there is no such file.
+                const auto target = ::theia::runtime::parse_log_file(e.path);
+                TailFile f{e.node, tag, LogFollower(::theia::runtime::isolated_log_path(target.path))};
+                if (!target.error.empty() || !f.file.open_at_end())
+                    std::fprintf(stderr,
                          "[log_hub] tailer: cannot open %s (skipping)\n",
-                         f.path.c_str());
+                         e.path);
                 out.push_back(std::move(f));
             } else if (std::strcmp(e.sink, "syslog") == 0) {
                 journal_tags_.push_back(tag);
@@ -239,27 +235,7 @@ private:
     // Read whatever's appended to one file since last drain; split on '\n',
     // parse + fan out each complete line. Returns true if any bytes were read.
     bool drain_file_(TailFile& f) {
-        if (f.fd < 0) return false;
-        char buf[BUFSIZ];
-        bool any = false;
-        for (;;) {
-            ssize_t n = ::read(f.fd, buf, sizeof(buf));
-            if (n <= 0) break;
-            any = true;
-            f.carry.append(buf, static_cast<size_t>(n));
-            size_t nl;
-            while ((nl = f.carry.find('\n')) != std::string::npos) {
-                std::string line = f.carry.substr(0, nl);
-                f.carry.erase(0, nl + 1);
-                emit_line_(f, line);
-            }
-            // Guard a runaway partial line (no newline) at BUFSIZ cap.
-            if (f.carry.size() > BUFSIZ) {
-                emit_line_(f, f.carry.substr(0, BUFSIZ));
-                f.carry.clear();
-            }
-        }
-        return any;
+        return f.file.drain([&](const std::string& line) { emit_line_(f, line); });
     }
 
     // Parse "<ISO8601Z> [<LEVEL>] <msg>" (FileLogger format; Logger.cc) into a

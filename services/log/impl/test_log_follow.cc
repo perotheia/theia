@@ -80,6 +80,40 @@ int main() {
         CHECK(!f.drain(see));
         ::close(w);
     }
+    {   // Not there yet when it is first looked for: read from its beginning when it comes.
+        const std::string path = dir() + "/late/x.log";
+        ara::log::LogFollower f(path);
+        Counter c;
+        const auto see = [&](const std::string& l) { c(l); };
+        CHECK(!f.open_at_end() && !f.drain(see));
+        auto log = MakeLogger("file:" + path, "x");
+        for (int i = 0; i < 3; ++i) log->info(std::to_string(i));
+        CHECK(f.drain(see) && c.wrong == 0 && c.last == 2);
+    }
+    {   // A number left out among the kept files: the older ones are found, the order stays.
+        const std::string path = dir() + "/x.log";
+        const auto put = [](const std::string& p, const std::string& s) { FILE* o = std::fopen(p.c_str(), "a"); std::fputs(s.c_str(), o); std::fclose(o); };
+        put(path, "h\n");
+        ara::log::LogFollower f(path);
+        CHECK(f.open_at_end());
+        put(path, "0\n");
+        ::rename(path.c_str(), (path + ".5").c_str());
+        put(path + ".3", "1\n");
+        put(path, "2\n");
+        Counter c;
+        while (f.drain([&](const std::string& l) { c(l); })) {}
+        CHECK(c.wrong == 0 && c.last == 2);
+    }
+    {   // PATH is there at every moment, whoever looks.
+        const std::string path = dir() + "/x.log";
+        auto log = MakeLogger("file:" + path + ";max=1K;keep=1", "x");
+        std::atomic<bool> done{false};
+        std::thread w([&] { for (int i = 0; i < 20000; ++i) log->info("line"); done = true; });
+        int gone = 0;
+        while (!done) gone += ::access(path.c_str(), F_OK) != 0;
+        w.join();
+        CHECK(gone == 0 && ::access((path + ".1").c_str(), F_OK) == 0 && ::access((path + ".2").c_str(), F_OK) != 0);
+    }
     std::printf(fails ? "%d FAILED\n" : "log_follow: ok\n", fails);
     return fails ? 1 : 0;
 }

@@ -33,9 +33,10 @@ public:
         return fd_ >= 0;
     }
 
-    // Every line written since the last call. True if there was something.
+    // Every line written since the last call. True if there was something. A file that was not there yet is read from its
+    // beginning when it comes: all of it is new.
     bool drain(const Line& line) {
-        if (fd_ < 0) return false;
+        if (fd_ < 0 && (fd_ = open_(path_)) < 0) return false;
         bool any = read_(line);
         // The writer renames when its last line is in the old file, so what is read after the rename was seen is all of it.
         for (int next; (next = newer_()) >= 0;) {
@@ -68,10 +69,7 @@ private:
         oldest = 0;
         if (::fstat(fd_, &us) != 0) return 0;
         for (int i = 0; i <= kKeptAtMost; ++i) {
-            if (::stat(name_(i).c_str(), &st) != 0) {
-                if (i == 0) continue;        // between two renames there is no PATH
-                break;
-            }
+            if (::stat(name_(i).c_str(), &st) != 0) continue;    // no PATH between two renames, or a number left out
             if (same_(us, st)) return i;
             oldest = i;
         }
@@ -83,8 +81,9 @@ private:
         int oldest = 0;
         const int at = place_(oldest);
         if (at == 0) return -1;
-        const int want = at > 0 ? at - 1 : oldest;
-        const int fd = open_(name_(want));
+        int want = at > 0 ? at - 1 : oldest;
+        int fd = open_(name_(want));
+        while (fd < 0 && want > 0) fd = open_(name_(--want));    // a number left out
         if (fd < 0) return -1;
         struct stat got{}, now{};
         int again = 0;

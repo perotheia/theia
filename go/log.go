@@ -125,16 +125,21 @@ func newLogger(tag string) (*slog.Logger, *slog.LevelVar) {
 
 var writeMu sync.Mutex
 
+func fileLine(l slog.Level, line []byte, stamp bool) []byte {
+	var b bytes.Buffer
+	if stamp {
+		b.WriteString(time.Now().UTC().Format("2006-01-02T15:04:05.000Z "))
+	}
+	fmt.Fprintf(&b, "[%s] %s\n", levelTag(l), line)
+	return b.Bytes()
+}
+
 func lineSink(w io.Writer, stamp bool) sink {
 	return func(l slog.Level, line []byte) {
-		var b bytes.Buffer
-		if stamp {
-			b.WriteString(time.Now().UTC().Format("2006-01-02T15:04:05.000Z "))
-		}
-		fmt.Fprintf(&b, "[%s] %s\n", levelTag(l), line)
+		b := fileLine(l, line, stamp)
 		writeMu.Lock()
 		defer writeMu.Unlock()
-		w.Write(b.Bytes())
+		w.Write(b)
 	}
 }
 
@@ -303,8 +308,9 @@ func (l *limitedFile) Write(line []byte) (int, error) {
 	return n, err
 }
 
-// next begins a new file, everything that can fail first: at every moment there is a file to write to. Who follows PATH
-// sees its inode change only when the last line is in the old one. A file that cannot be renamed is emptied.
+// next begins a new file, everything that can fail first: at every moment there is a file to write to, and a PATH: it
+// gets its second name PATH.1 and is then replaced. Who follows PATH sees its inode change only when the last line is in
+// the old one. Where the file system has no second names it is renamed. A file that cannot be renamed is emptied.
 func (l *limitedFile) next() {
 	old := func(i int) string { return l.path + "." + strconv.Itoa(i) }
 	fresh := l.path + ".new"
@@ -312,13 +318,23 @@ func (l *limitedFile) next() {
 		for i := l.keep; i > 1; i-- {
 			os.Rename(old(i-1), old(i))
 		}
-		if err := os.Rename(l.path, old(1)); err == nil || errors.Is(err, os.ErrNotExist) {
+		os.Remove(old(1)) // with keep=1 it is the one that goes
+		linked := os.Link(l.path, old(1)) == nil
+		var err error
+		if !linked {
+			err = os.Rename(l.path, old(1))
+		}
+		if err == nil || errors.Is(err, os.ErrNotExist) {
 			if os.Rename(fresh, l.path) == nil {
 				l.f.Close()
 				l.f, l.size = f, 0
 				return
 			}
-			os.Rename(old(1), l.path)
+			if linked {
+				os.Remove(old(1))
+			} else {
+				os.Rename(old(1), l.path)
+			}
 		}
 		f.Close()
 		os.Remove(fresh)
@@ -326,8 +342,7 @@ func (l *limitedFile) next() {
 	if l.f.Truncate(0) == nil {
 		l.size = 0
 	}
-	n, _ := fmt.Fprintf(l.f, "%s [%s] [theia] logger: this file could not be renamed at its limit, so it was emptied\n",
-		time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), levelTag(slog.LevelWarn))
+	n, _ := l.f.Write(fileLine(slog.LevelWarn, []byte("[theia] logger: this file could not be renamed at its limit, so it was emptied"), true))
 	l.size += int64(n)
 }
 

@@ -178,8 +178,9 @@ private:
         std::fprintf(stderr, "[theia] logger: %s '%s' (%s) — using stderr\n", what, t_.path.c_str(), why);
     }
 
-    // A new file, everything that can fail first: at every moment there is a file to write to. Who follows PATH sees its
-    // inode change only when the last line is in the old one.
+    // A new file, everything that can fail first: at every moment there is a file to write to, and a PATH: it gets its
+    // second name PATH.1 and is then replaced. Who follows PATH sees its inode change only when the last line is in the
+    // old one. Where the file system has no second names it is renamed, and for a moment there is no PATH.
     void next() {
         const std::string fresh = t_.path + ".new";
         int fd = open_log(fresh, O_TRUNC);
@@ -187,14 +188,17 @@ private:
         if (fd >= 0) {
             for (unsigned i = t_.keep; i > 1; --i)
                 ::rename((t_.path + "." + std::to_string(i - 1)).c_str(), (t_.path + "." + std::to_string(i)).c_str());
-            if (::rename(t_.path.c_str(), (t_.path + ".1").c_str()) == 0 || errno == ENOENT) {
+            const std::string first = t_.path + ".1";
+            ::unlink(first.c_str());         // with keep=1 it is the one that goes
+            const bool linked = ::link(t_.path.c_str(), first.c_str()) == 0;
+            if (linked || ::rename(t_.path.c_str(), first.c_str()) == 0 || errno == ENOENT) {
                 if (::rename(fresh.c_str(), t_.path.c_str()) == 0) {
                     ::close(fd_);
                     fd_ = fd;
                     size_ = 0;
                     return;
                 }
-                ::rename((t_.path + ".1").c_str(), t_.path.c_str());
+                if (linked) ::unlink(first.c_str()); else ::rename(first.c_str(), t_.path.c_str());
             }
             ::close(fd);
             ::unlink(fresh.c_str());

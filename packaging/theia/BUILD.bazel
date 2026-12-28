@@ -196,7 +196,11 @@ _SERVICES_PROGRAMS = {"//services/%s/main:%s" % (n, n): "/opt/theia/bin/" + n fo
     "diag",
     "fw",
     "idsm",
-]} | {"//services/sm/ask:theia-state": "/opt/theia/bin/theia-state"}  # for a script: may an update begin (PARKED)?
+]} | {"//services/sm/ask:theia-state": "/opt/theia/bin/theia-state"} | {
+    # RDS's broker, from the pinned iceoryx (MODULE.bazel). The rds FC forks it when its
+    # config sets roudi.path to this path; the .art default stays /usr/bin/iox-roudi.
+    "@iceoryx//iceoryx_posh:iox-roudi": "/opt/theia/bin/iox-roudi",
+}  # for a script: may an update begin (PARKED)?
 
 pkg_deb(
     name = "theia-runtime_deb",

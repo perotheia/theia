@@ -38,13 +38,13 @@ TARGETS = {
     # the workspace host — native x86, dev/CI box (NOT a shipped distro per se).
     # abi_key "" → the plane key is a bare "<ver>-amd64" (no LSB codename). Fine
     # for the dev/CI box, which is never a fleet target; a SHIPPED x86 board uses
-    # a codenamed target (noble) so its glibc/iceoryx ABI is pinned.
+    # a codenamed target (noble) so its glibc ABI is pinned.
     "host": {
         "cpu": "x86_64", "gcc_prefix": "", "sysroot": "",
         "abi_key": "", "libc_min": "", "deb_arch": "amd64",
     },
     # x86_64 fleet board on Ubuntu 24.04 noble (glibc 2.39). Its OWN ABI: a
-    # noble binary links noble's system iceoryx 2.0.5 (RDS/Arc'teryx) + glibc
+    # noble binary links noble's glibc (RDS links the pinned iceoryx, MODULE.bazel)
     # 2.39 — NOT interchangeable with a jammy/bookworm amd64 build, exactly as
     # bookworm≠focal≠jammy on aarch64. Built NATIVELY on the noble box (no
     # sysroot). The LSB codename in abi_key is what makes the runtime plane key
@@ -121,8 +121,8 @@ TARGETS = {
     },
     # BeagleBone AI-64 (TI TDA4VM) — aarch64, Debian 13 trixie (glibc 2.41).
     # FOURTH aarch64 ABI: built against the board's OWN suite (not the rpi4
-    # bookworm sysroot), so trixie's abseil 20240722 / nanopb 0.4.9 / iceoryx
-    # 2.0.x are what the binaries link. CROSS-compiled; sysroot bootstrapped by
+    # bookworm sysroot), so trixie's abseil 20240722 / nanopb 0.4.9 are what
+    # the binaries link (iceoryx is the pinned one, MODULE.bazel). CROSS-compiled; sysroot bootstrapped by
     # third_party/sysroot/setup_ai64.sh. Needs a build host whose aarch64 cross
     # libstdc++ is >= trixie's (Ubuntu 24.04: yes; 22.04: no).
     "ai64": {

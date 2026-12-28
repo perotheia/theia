@@ -6,7 +6,7 @@
 # WHY ITS OWN SYSROOT (fourth aarch64 ABI): the board runs trixie, and unlike
 # the rpi4 target (bookworm sysroot, forward-compatible binaries) this one is
 # built AGAINST trixie, so the trixie-only -dev packages the services need
-# (nanopb 0.4.9, iceoryx 2.0.x for ara::rds, abseil 20240722) come straight
+# (nanopb 0.4.9, abseil 20240722) come straight
 # from the board's own archive. The link needs a libstdc++ >= GLIBCXX_3.4.33
 # on the build host: Ubuntu 24.04's libstdc++6-arm64-cross (gcc 14 runtime)
 # has it, whichever aarch64-linux-gnu-g++ (11 or 13) drives the link. The
@@ -61,14 +61,10 @@ PACKAGES=(
     libmnl-dev         # services/nm
     libnl-3-dev
     libnl-route-3-dev
-    libacl1-dev        # ara::rds (iceoryx posix ACLs)
     # nanopb runtime from the archive (pb.h + libprotobuf-nanopb.a) — NOT the
     # generator package `nanopb` (the generator runs on the host).
     libnanopb-dev
-    # ara::rds transport (services/rds) — trixie ships iceoryx 2.0.x.
-    libiceoryx-binding-c-dev
-    libiceoryx-posh-dev
-    libiceoryx-hoofs-dev
+    # ara::rds needs no sysroot iceoryx: it links the pinned iceoryx (MODULE.bazel).
 )
 
 err() { echo "setup_ai64: $*" >&2; }

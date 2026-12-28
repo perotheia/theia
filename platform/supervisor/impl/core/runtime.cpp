@@ -66,6 +66,16 @@
 namespace supervisor {
 
 namespace {
+// Whether the supervisor holds `cap` in its effective set (raw capget, as below: no libcap).
+bool holds_cap(int cap) {
+    struct __user_cap_header_struct hdr{_LINUX_CAPABILITY_VERSION_3, 0};
+    struct __user_cap_data_struct data[_LINUX_CAPABILITY_U32S_3] = {};
+    if (syscall(SYS_capget, &hdr, data) != 0) return false;
+    return (data[CAP_TO_INDEX(cap)].effective & CAP_TO_MASK(cap)) != 0;
+}
+}  // namespace
+
+namespace {
 
 // The first of these paths that is not there; empty: all are.
 std::string absent(const std::vector<std::string>& paths) {
@@ -1157,6 +1167,10 @@ void Supervisor::start_worker(WorkerNode& w) {
             why = "there is no user '" + w.user + "'";
         else if (found->pw_uid == 0 || found->pw_gid == 0)
             why = "user '" + w.user + "' is root's";
+        // A child of another user takes SIGTERM and SIGKILL only from a sender with CAP_KILL: without it
+        // the supervisor could start the child and never stop it, and a group's restart would wait for ever.
+        else if (found->pw_uid != ::geteuid() && !holds_cap(CAP_KILL))
+            why = "the supervisor could not stop a child of user '" + w.user + "': it has no cap_kill";
         else {
             u.uid = found->pw_uid;
             u.gid = found->pw_gid;
@@ -1469,7 +1483,8 @@ void Supervisor::signal_worker(WorkerNode& w) {
     // apply a restart strategy when this child's SIGCHLD arrives — the stop is
     // owned by the synchronous shutdown path.
     w.terminating = true;
-    ::killpg(w.pid, w.shutdown.kind == Shutdown::kBrutalKill ? SIGKILL : SIGTERM);
+    if (::killpg(w.pid, w.shutdown.kind == Shutdown::kBrutalKill ? SIGKILL : SIGTERM) != 0)
+        log_err("cannot signal " + w.name + " (pid=" + std::to_string(w.pid) + "): " + std::strerror(errno));
 }
 
 // Phase 2: wait for the (already-signaled) worker to exit, up to `deadline`;
@@ -1493,8 +1508,14 @@ void Supervisor::reap_worker(WorkerNode& w,
         }
         if (!reaped) {
             log_warn("SIGTERM timed out for " + w.name + ", SIGKILLing");
-            ::killpg(w.pid, SIGKILL);
-            while (waitpid(w.pid, &status, 0) < 0 && errno == EINTR) {}
+            if (::killpg(w.pid, SIGKILL) != 0) {
+                // Never wait for what cannot be ended: the supervisor would answer nobody. The process is
+                // left as it is, and its end is reaped as any unknown child's.
+                log_err("cannot SIGKILL " + w.name + " (pid=" + std::to_string(w.pid) + "): " +
+                        std::strerror(errno) + "; it is left running and no longer waited for");
+            } else {
+                while (waitpid(w.pid, &status, 0) < 0 && errno == EINTR) {}
+            }
         }
     }
     w.pid = -1;

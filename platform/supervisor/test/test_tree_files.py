@@ -180,6 +180,18 @@ try:
     lay("bad", "{")
     check(tree("check", str(d / "executor.json"), str(folder))[0] == 1, "check with a bad file: 1")
     check(tree("check", str(d / "executor.json"), str(d / "nowhere"))[0] == 1, "check of a folder that is not there: 1, not good")
+    # A child of another user, and a supervisor without cap_kill: refused at its start, not hung at its stop.
+    if os.geteuid() != 0:
+        (folder / "bad.json").unlink()
+        stranger = group("nobody", "1", "/bin/sleep", "1000")
+        stranger["children"][0]["user"] = "nobody"
+        lay("nobody", stranger)
+        tree("reload")
+        time.sleep(1)
+        log = (d / "log").read_text()
+        check((pid("w_nobody") or 0) <= 0 and "w_nobody is not started" in log and "no cap_kill" in log,
+              "a child of another user is not started by a supervisor without cap_kill")
+        check((pid("w_radio") or 0) > 0, "the others go on")
 finally:
     if sup.poll() is None:
         sup.terminate()

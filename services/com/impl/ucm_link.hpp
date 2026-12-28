@@ -17,6 +17,7 @@ struct UcmCampaignRow {
     uint64_t opened_at{0}, ends_at{0};
     std::vector<UcmBoardRow> boards;
 };
+struct UcmImageRow { bool valid{false}; std::string runs, offered, reason; uint32_t step{0}; uint64_t checked_at{0}, at{0}; };
 struct SmStateSample { uint32_t state{0}; uint64_t ts_ns{0}; bool valid{false}; };   // 0 OFF .. 2 RUNNING
 
 // Every call connects anew: UCM may be restarted by the very update it coordinates. False: it does not answer.
@@ -32,6 +33,10 @@ public:
     bool campaign(UcmCampaignRow& out);
     bool board(const std::string& board, UcmBoardRow& out);      // "" = the one that UCM runs on
     SmStateSample sm_state();
+    // One board's own image (UcmImageIf): what it runs and is offered; ask the server; install the release on offer.
+    bool image(UcmImageRow& out);
+    bool check(UcmAnswer& out);
+    bool install(const std::string& release, UcmAnswer& out);
 
 private:
     UcmLink();

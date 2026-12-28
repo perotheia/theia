@@ -102,6 +102,10 @@ inline constexpr RpcRule kRpcTable[] = {
     {"/services.com.UcmView/Back",                     Need::gs},
     {"/services.com.UcmView/GetCampaign",              Need::operator_},
     {"/services.com.UcmView/GetBoard",                 Need::operator_},
+    // One board's own image: a person says when, never what (UCM installs only the release on offer, only parked)
+    {"/services.com.UcmView/GetImage",                 Need::operator_},
+    {"/services.com.UcmView/Check",                    Need::operator_},
+    {"/services.com.UcmView/Install",                  Need::operator_},
 };
 
 inline const RpcRule* find_rule(const std::string& method) {

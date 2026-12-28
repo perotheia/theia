@@ -1126,6 +1126,26 @@ public:
         out->set_sm_ok(sm.valid);
         return Status::OK;
     }
+    Status GetImage(grpc::ServerContext*, const services::com::UcmImageCall*, services::com::UcmImage* out) override {
+        services_com::UcmImageRow i;
+        if (!services_com::UcmLink::instance().image(i)) return away();
+        out->set_valid(i.valid);
+        out->set_runs(i.runs);
+        out->set_offered(i.offered);
+        out->set_step(i.step);
+        out->set_reason(i.reason);
+        out->set_checked_at(i.checked_at);
+        out->set_at(i.at);
+        return Status::OK;
+    }
+    Status Check(grpc::ServerContext*, const services::com::UcmCheckCall*, services::com::UcmAnswer* out) override {
+        services_com::UcmAnswer a;
+        return said(services_com::UcmLink::instance().check(a), a, out);
+    }
+    Status Install(grpc::ServerContext*, const services::com::UcmInstallCall* q, services::com::UcmAnswer* out) override {
+        services_com::UcmAnswer a;
+        return said(services_com::UcmLink::instance().install(q->release(), a), a, out);
+    }
 };
 
 // ---- gRPC service: Provisioning — what a rig holds of its enrolment --------

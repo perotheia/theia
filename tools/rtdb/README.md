@@ -50,6 +50,7 @@ and `NmView`. `--target host:port` selects the `com` endpoint
 | `snapshot [<label>]` | trigger a per config backup (PerView) |
 | `wifi scan\|status`, `vpn on\|off` | nm's wifi view and VPN policy (NmView) |
 | `sw` | each machine's software state, read from per |
+| `image [check \| install <release>]` | this board's own update on a person's word (com's UcmView → UCM's UcmImageIf): what it runs and is offered; ask the server; install the release on offer, only while parked |
 
 ## How the wire path looks
 

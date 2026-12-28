@@ -130,6 +130,26 @@ bool UcmLink::board(const std::string& board, UcmBoardRow& out) {
     return true;
 }
 
+bool UcmLink::image(UcmImageRow& out) {
+    system_services_ucm_ImageRequest q = system_services_ucm_ImageRequest_init_zero;
+    system_services_ucm_ImageStatus r = system_services_ucm_ImageStatus_init_zero;
+    if (!ask(q, r)) return false;
+    out = {r.valid != 0, r.runs, r.offered, r.reason, static_cast<uint32_t>(r.step), r.checked_at, r.at};
+    return true;
+}
+
+bool UcmLink::check(UcmAnswer& out) {
+    system_services_ucm_CheckRequest q = system_services_ucm_CheckRequest_init_zero;
+    return answer(q, out);
+}
+
+bool UcmLink::install(const std::string& release, UcmAnswer& out) {
+    system_services_ucm_InstallRequest q = system_services_ucm_InstallRequest_init_zero;
+    if (release.size() >= sizeof q.release) { out = {false, "not a release's name", 0}; return true; }
+    put(q.release, release);
+    return answer(q, out);
+}
+
 SmStateSample UcmLink::sm_state() {
     std::lock_guard<std::mutex> lk(impl_->mu);
     return impl_->sm;

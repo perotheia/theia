@@ -39,7 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))           # rtdb_client
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tdb"))  # tdb_commands
 from rtdb_client import (  # noqa: E402
-    SupervisorClient, TraceClient, PerClient, LogClient, NmClient,
+    SupervisorClient, TraceClient, PerClient, LogClient, NmClient, UcmClient,
 )
 from tdb_commands import _COMMANDS as _SHARED_COMMANDS, _HELP, _g  # noqa: E402
 import shlex  # noqa: E402,F811  (re-import safe; used by repl)
@@ -243,6 +243,43 @@ def cmd_sw(args, sup, _tf) -> int:
     return 0
 
 
+def cmd_image(args, sup, _tf) -> int:
+    """image [check | install <release>] — this board's own update, on a person's word, through com's UcmView.
+
+      image                  what the board runs, what the ground station offers it, and the step it is at
+      image check            UCM asks the board to ask the server what it offers
+      image install <rel>    UCM starts the install of the release on offer: only that one, only while parked
+    """
+    import grpc  # local import — only this verb needs the error type
+    target = getattr(sup, "_target", _DEFAULT_TARGET)
+    pos = [a for a in args if not a.startswith("-")]
+    uc = UcmClient(target)
+    try:
+        if not pos:
+            i = uc.get_image()
+            if not i["valid"]:
+                print("this board has no update a person starts (UCM's image_dir)")
+                return 1
+            print(f"runs     {i['runs'] or '—'}\noffered  {i['offered'] or '—'}\nstep     {i['step']}"
+                  + (f"  ({i['reason']})" if i["reason"] else "")
+                  + f"\nchecked  {i['checked_at'] or 'never'}\nat       {i['at']}")
+            return 0
+        if pos[0] == "check" and len(pos) == 1:
+            a = uc.check()
+        elif pos[0] == "install" and len(pos) == 2:
+            a = uc.install(pos[1])
+        else:
+            print("image [check | install <release>]", file=sys.stderr)
+            return 2
+        print(f"image {pos[0]}: " + ("accepted" if a["accepted"] else f"refused: {a['reason']}"))
+        return 0 if a["accepted"] else 1
+    except grpc.RpcError as e:
+        print(f"image: {e.code().name} — {e.details()}", file=sys.stderr)
+        return 1
+    finally:
+        uc.stop()
+
+
 # rtdb's command map = the shared verbs + the PerView-only schemas/snapshot +
 # the NmView `wifi` verb (tdb has wifi over TIPC; rtdb reaches it through com).
 _COMMANDS = dict(_SHARED_COMMANDS)
@@ -251,6 +288,7 @@ _COMMANDS["snapshot"] = cmd_snapshot
 _COMMANDS["wifi"]     = cmd_wifi
 _COMMANDS["vpn"]      = cmd_vpn
 _COMMANDS["sw"]       = cmd_sw
+_COMMANDS["image"]    = cmd_image
 
 # rtdb's help is the shared one with the tdb-specific intro line swapped + the
 # transport note. We just print the shared body (verb list is identical).

@@ -58,6 +58,9 @@ With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs
 | PerView/Snapshot | operator (writes a backup file) |
 | PerView/GetSnapshot | operator (the whole config store) |
 | UcmView/GetBoard | operator |
+| UcmView/GetImage | operator |
+| UcmView/Check | operator |
+| UcmView/Install | operator |
 | UcmView/GetCampaign | operator |
 | Provisioning/GetProvisionStatus | operator |
 | UcmView/Start | gs |

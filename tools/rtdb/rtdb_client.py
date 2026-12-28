@@ -327,6 +327,35 @@ class NmClient:
         self._channel.close()
 
 
+class UcmClient:
+    """gRPC client for com's UcmView: one board's own image (UCM's UcmImageIf) on a person's word, over the SAME
+    :7700 endpoint. A person says when, never what: install names the release on offer; UCM refuses another one, a
+    car that is not parked, or an update already under way."""
+
+    STEP = {0: "unknown", 1: "checking", 2: "up_to_date", 3: "offered", 4: "downloading", 5: "installing",
+            6: "done", 7: "failed", 8: "no_server"}
+
+    def __init__(self, target: str = _DEFAULT_TARGET) -> None:
+        self._channel = _make_channel(target)
+        self._stub = _brg.UcmViewStub(self._channel)
+
+    def get_image(self, timeout: float = 10.0) -> dict:
+        r = self._stub.GetImage(_br.UcmImageCall(), timeout=timeout)
+        return {"valid": r.valid, "runs": r.runs, "offered": r.offered, "step": self.STEP.get(r.step, str(r.step)),
+                "reason": r.reason, "checked_at": r.checked_at, "at": r.at}
+
+    def check(self, timeout: float = 10.0) -> dict:
+        r = self._stub.Check(_br.UcmCheckCall(), timeout=timeout)
+        return {"accepted": r.accepted, "reason": r.reason}
+
+    def install(self, release: str, timeout: float = 10.0) -> dict:
+        r = self._stub.Install(_br.UcmInstallCall(release=release), timeout=timeout)
+        return {"accepted": r.accepted, "reason": r.reason}
+
+    def stop(self) -> None:
+        self._channel.close()
+
+
 # ---------------------------------------------------------------------------
 # trace (tracecat) — gRPC TraceStream, adapted to tdb's record shape
 # ---------------------------------------------------------------------------

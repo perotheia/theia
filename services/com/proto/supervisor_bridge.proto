@@ -658,10 +658,29 @@ message UcmBoardReply {
     bool   sm_ok    = 4;        // false = the state machine was not heard yet
 }
 
+// One board's own image, on a person's word (UCM's UcmImageIf; ivx-docs IVX-PLT-UPD). A person says when, never what:
+// Install names the release the ground station offers this board, and UCM refuses another one, or a car not parked.
+message UcmImageCall { }
+message UcmImage {
+    bool   valid      = 1;      // false: the board has no such door (UCM's image_dir), the rest says nothing
+    string runs       = 2;      // the release the board runs, by Mender's word
+    string offered    = 3;      // "" = none
+    uint32 step       = 4;      // system_services_ucm.ImageStep: 0 unknown, 1 checking, 2 up to date, 3 offered,
+                                // 4 downloading, 5 installing, 6 done, 7 failed, 8 no server
+    string reason     = 5;
+    uint64 checked_at = 6;      // the server's last answer, seconds; 0 = never
+    uint64 at         = 7;      // when `step` was written
+}
+message UcmCheckCall { }
+message UcmInstallCall { string release = 1; }
+
 service UcmView {
     rpc Start       (UcmStartCall)    returns (UcmAnswer);
     rpc Go          (UcmWordCall)     returns (UcmAnswer);
     rpc Back        (UcmWordCall)     returns (UcmAnswer);
     rpc GetCampaign (UcmCampaignCall) returns (UcmCampaign);
     rpc GetBoard    (UcmBoardCall)    returns (UcmBoardReply);
+    rpc GetImage    (UcmImageCall)    returns (UcmImage);
+    rpc Check       (UcmCheckCall)    returns (UcmAnswer);
+    rpc Install     (UcmInstallCall)  returns (UcmAnswer);
 }

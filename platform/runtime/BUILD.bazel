@@ -209,6 +209,18 @@ cc_library(
     deps = ["@nanopb"],
 )
 
+# The id is the golden's: a header changed by accident fails here, not in a car whose plugins
+# are all refused. A change meant writes the new id in the golden, in the same commit.
+cc_test(
+    name = "test_headers_id",
+    size = "small",
+    srcs = ["test/test_headers_id.cc"],
+    args = ["$(location library/headers_id.golden)"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = ["library/headers_id.golden"],
+    deps = [":node_library_headers"],
+)
+
 cc_library(
     name = "node_library",
     srcs = ["library/NodeLibrary.cc"],

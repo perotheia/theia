@@ -706,6 +706,7 @@ private:
     // instance is freed), and introspection (who's in a group).
     struct PgMemberRec {                          // a joined member's delivery addr
         pid_t    pid{0};                          // watchdog-reap correlation
+        std::string node;                         // with pid: one member per node of a process
         uint32_t tipc_type{0};                    // where producers cast records
         uint32_t tipc_instance{0};
     };

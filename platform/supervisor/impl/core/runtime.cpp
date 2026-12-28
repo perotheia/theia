@@ -887,6 +887,19 @@ void Supervisor::ctl_pg_join(const std::string& node, pid_t pid,
     out_status = 0;
     if (!join) return;                           // resolve-only (a pure sender)
 
+    // A node that is a member already keeps its place: a join asked twice (its answer came late, or the client took
+    // one supervisor for another) is one member, not two. Its delivery address is the new one.
+    for (auto& [at, m] : g.members)
+        if (m.pid == pid && m.node == node) {
+            m.tipc_type     = member_type     ? member_type     : g.group_type;
+            m.tipc_instance = member_instance ? member_instance : at;
+            out_instance = at;
+            heartbeats_[pid].last_seen = std::chrono::steady_clock::now();
+            engine_log().debug("pg join node=" + node + " group=" + group_name + ": a member already, at " +
+                               std::to_string(at));
+            pg_push_to_watchers_(group_name);
+            return;
+        }
     // Allocate an instance: reuse a freed one, else bump next_instance.
     uint32_t inst;
     if (!g.free_instances.empty()) {
@@ -900,6 +913,7 @@ void Supervisor::ctl_pg_join(const std::string& node, pid_t pid,
     // (didn't bind a distinct recv addr), fall back to {group_type, instance}.
     PgMemberRec rec;
     rec.pid           = pid;
+    rec.node          = node;
     rec.tipc_type     = member_type     ? member_type     : g.group_type;
     rec.tipc_instance = member_instance ? member_instance : inst;
     g.members[inst]   = rec;

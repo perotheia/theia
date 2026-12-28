@@ -420,10 +420,20 @@ private:
             for (auto& b : bound_) if (b.group_name == group) return {true, b.type, b.instance};
         }
         by = 0;
-        close_bound_(group);
         Group g = call_join_(group.c_str(), /*join=*/true);
-        if (!g.ok) return g;
-        if (!bind_recv_(g.type, g.instance, group.c_str())) { call_leave_(group.c_str(), g.type, g.instance); return {}; }
+        // Its address is of the one before: the new one gives it to others.
+        if (!g.ok) { close_bound_(group); return g; }
+        // The answer is the address it holds (a supervisor gives a member its place back): it stays bound, and nothing
+        // cast to it meanwhile is lost. Otherwise the old one goes and the new one is bound.
+        bool kept = false;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            for (auto& b : bound_) kept |= b.group_name == group && b.fd >= 0 && b.type == g.type && b.instance == g.instance;
+        }
+        if (!kept) {
+            close_bound_(group);
+            if (!bind_recv_(g.type, g.instance, group.c_str())) { call_leave_(group.c_str(), g.type, g.instance); return {}; }
+        }
         by = supervisor_now_() == sup ? sup : 0;                  // another one came meanwhile: once more
         return g;
     }
@@ -458,8 +468,7 @@ private:
         {
             std::lock_guard<std::mutex> op(ops_);
             for (auto& [group, by] : joins_) if (by != sup) late.push_back(group);
-            // Their addresses are of the one before: the new one gives them to others.
-            for (auto& group : late) close_bound_(group);
+            // Their addresses are let go by join_now_ when the answer is another one, or none.
             if (!late.empty() && call_fd_ >= 0) { ::close(call_fd_); call_fd_ = -1; }
         }
         {

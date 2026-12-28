@@ -40,7 +40,7 @@ void parse(const std::string& b, std::map<uint32_t, std::string>& text, std::map
 // The registry as the supervisor has it: types and instances in the order in which they are asked for.
 class Registry {
 public:
-    struct Group { uint32_t type; uint32_t next{0}; std::set<uint32_t> members; std::set<std::pair<uint32_t, uint32_t>> watchers; };
+    struct Group { uint32_t type; uint32_t next{0}; std::map<uint32_t, std::string> members; std::set<std::pair<uint32_t, uint32_t>> watchers; };
 
     Registry(uint32_t first_type, bool silent = false) : type_(first_type), silent_(silent) {
         listen_ = ::socket(AF_TIPC, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
@@ -61,7 +61,7 @@ private:
         std::string o;
         o.push_back(2 << 3 | 2); o.push_back(char(name.size())); o += name;
         put(o, 3, g.type);
-        for (auto i : g.members) { std::string m; put(m, 1, g.type); put(m, 2, i); o.push_back(4 << 3 | 2); o.push_back(char(m.size())); o += m; }
+        for (auto& [i, who] : g.members) { std::string m; put(m, 1, g.type); put(m, 2, i); o.push_back(4 << 3 | 2); o.push_back(char(m.size())); o += m; }
         return o;
     }
     static std::string frame(uint16_t sid, const std::string& body) {
@@ -85,7 +85,10 @@ private:
         std::string o;
         if (sid == Pg::kJoinSid) {
             uint32_t i = 0;
-            if (n[4]) { i = g.next++; g.members.insert(i); tell(name); }
+            // As the supervisor does (ctl_pg_join): a node that is a member already keeps its place.
+            auto has = std::find_if(g.members.begin(), g.members.end(), [&](auto& m) { return m.second == t[1]; });
+            if (n[4] && has != g.members.end()) i = has->first;
+            else if (n[4]) { i = g.next++; g.members.emplace(i, t[1]); tell(name); }
             put(o, 2, g.type); put(o, 3, i);
         } else if (sid == Pg::kLeaveSid) { g.members.erase(uint32_t(n[4])); tell(name); put(o, 1, 0); }
         else {

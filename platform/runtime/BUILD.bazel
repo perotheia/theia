@@ -72,7 +72,7 @@ cc_library(
 cc_library(
     name = "runtime",
     srcs = glob(["src/*.cc"]) + ["proto/platform_runtime/runtime.pb.c"],
-    hdrs = glob(["include/*.hh"]) + ["proto/platform_runtime/runtime.pb.h"],
+    hdrs = glob(["include/*.hh"]) + ["proto/platform_runtime/runtime.pb.h", "src/LogFile.hh"],
     includes = [
         "include",
         "proto",   # so callers #include "platform_runtime/runtime.pb.h"
@@ -94,7 +94,7 @@ cc_library(
 # globs above.
 filegroup(
     name = "runtime_dist_srcs",
-    srcs = glob(["include/*.hh", "src/*.cc"]) + [
+    srcs = glob(["include/*.hh", "src/*.cc", "src/*.hh"]) + [
         # NOTE: the runtime .art (system.platform.runtime/package.art) ships in
         # theia-system-dev as part of the whole system/ contract tree — NOT here
         # — so runtime-dev and system-dev don't both own

@@ -52,6 +52,7 @@
 #include "TheiaMsgHeader.hh"
 #include "PgClient.hh"       // OTP pg:monitor — membership-driven fan-out + tailer
 #include "Logger.hh"           // isolated_log_path
+#include "platform/runtime/src/LogFile.hh"  // parse_log_file
 #include "MachineInstance.hh"  // machine_instance_offset
 #include "impl/log_follow.hpp"
 #include "lib/log_codecs.hh" // RemoteCodec<system_services_log_LogRecord>

@@ -1,5 +1,6 @@
-// A log file's limit (Logger.hh LogFileTarget).
+// A log file's limit (LogFile.hh LogFileTarget).
 #include "Logger.hh"
+#include "platform/runtime/src/LogFile.hh"
 
 #include <cstdio>
 #include <cstdlib>

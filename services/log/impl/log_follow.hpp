@@ -1,5 +1,5 @@
 // A log file followed by its path, over its rotations: PATH becomes PATH.1, PATH.1 becomes PATH.2, and a new PATH begins
-// (Logger.hh LogFileTarget). Every line once and in order, while the reader is no more than the kept files behind; a file
+// (LogFile.hh LogFileTarget). Every line once and in order, while the reader is no more than the kept files behind; a file
 // that shrank is read from its beginning.
 #pragma once
 

@@ -1,4 +1,4 @@
-# What follows "file:" in THEIA_LOGGER, read by the tests of the C++ and of the Go logger (Logger.hh LogFileTarget, go/log.go).
+# What follows "file:" in THEIA_LOGGER, read by the tests of the C++ and of the Go logger (LogFile.hh LogFileTarget, go/log.go).
 # WORDS | PATH | the limit in bytes (0: none) | kept files            or            WORDS | wrong
 /tmp/theia/a.log | /tmp/theia/a.log | 0 | 0
 a.log | a.log | 0 | 0

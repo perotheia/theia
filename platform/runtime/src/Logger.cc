@@ -1,4 +1,5 @@
 #include "Logger.hh"
+#include "LogFile.hh"
 
 #include <algorithm>
 #include <cctype>

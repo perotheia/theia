@@ -198,7 +198,7 @@ func openSink(spec, tag string) sink {
 }
 
 // logFile is what follows "file:" in THEIA_LOGGER: PATH[;max=SIZE[;keep=N]]. The words, the limits and what happens at
-// them are Logger.hh's (LogFileTarget); platform/runtime/test/log_targets.txt holds both to it.
+// them are LogFile.hh's (LogFileTarget); platform/runtime/test/log_targets.txt holds both to it.
 type logFile struct {
 	path string
 	max  int64 // bytes, 0: no limit

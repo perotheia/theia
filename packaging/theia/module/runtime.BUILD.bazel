@@ -21,7 +21,7 @@ cc_library(
 
 cc_library(
     name = "runtime",
-    srcs = glob(["src/*.cc"]) + ["proto/platform_runtime/runtime.pb.c"],
+    srcs = glob(["src/*.cc", "src/*.hh"]) + ["proto/platform_runtime/runtime.pb.c"],
     hdrs = glob(["include/*.hh"]) + ["proto/platform_runtime/runtime.pb.h"],
     includes = [
         "include",

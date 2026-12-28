@@ -179,8 +179,10 @@ constexpr int kStartBackoffMs = 500;
 // The three servers start on three runnable threads at the same moment. Each
 // used to read the certificate and key itself and hand the bytes to gRPC,
 // which parses them only in BuildAndStart. A key that did not parse at that
-// moment ("Invalid private key": an empty or half-written file, or a key that
-// is not yet the certificate's) failed just the servers that read it then;
+// moment ("Invalid private key": an empty or half-written file, a key that
+// is not yet the certificate's, or a provider's key, a PKCS#11 URI, that the
+// provider failed to open for one of three threads at once) failed just the
+// servers that read it then;
 // :7700 retried its bind and came up, :7710 and :7711 had no retry and stayed
 // down until the next start.
 //

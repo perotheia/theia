@@ -196,11 +196,16 @@ _SERVICES_PROGRAMS = {"//services/%s/main:%s" % (n, n): "/opt/theia/bin/" + n fo
     "diag",
     "fw",
     "idsm",
-]} | {"//services/sm/ask:theia-state": "/opt/theia/bin/theia-state"} | {
-    # RDS's broker, from the pinned iceoryx (MODULE.bazel). The rds FC forks it when its
-    # config sets roudi.path to this path; the .art default stays /usr/bin/iox-roudi.
-    "@iceoryx//iceoryx_posh:iox-roudi": "/opt/theia/bin/iox-roudi",
-}  # for a script: may an update begin (PARKED)?
+]} | {"//services/sm/ask:theia-state": "/opt/theia/bin/theia-state"}  # for a script: may an update begin (PARKED)?
+
+# RDS's broker, from the pinned iceoryx (MODULE.bazel). The rds FC forks it when its
+# config sets roudi.path to this path; the .art default stays /usr/bin/iox-roudi.
+# Not on AGL (agl, agl-pi4): those images don't run rds, so they neither build nor
+# carry it. The rds program itself links no iceoryx and stays in every package.
+_SERVICES_FILES = _SERVICES_PROGRAMS | select({
+    "//rules/config:target_agl": {},
+    "//conditions:default": {"@iceoryx//iceoryx_posh:iox-roudi": "/opt/theia/bin/iox-roudi"},
+})
 
 pkg_deb(
     name = "theia-runtime_deb",
@@ -291,7 +296,7 @@ pkg_deb(
     # (manifest.services.rig) supervises, so the executor.json tree and
     # the shipped binaries match (a child in the tree with no binary fails to exec
     # → 127 → takes services_sup down). Keep this in lockstep with manifest.services.rig.
-    files = _SERVICES_PROGRAMS,
+    files = _SERVICES_FILES,
 )
 
 # ── theia-services-dev (build) ───────────────────────────────────────────────
@@ -415,7 +420,7 @@ pkg_rpm(
     description = "Theia ARA platform services: com, per, sm, ucm, log, shwa and the rest (binaries).",
     requires = "theia-runtime",
     postinst = _SERVICES_POSTINST,
-    files = _SERVICES_PROGRAMS,
+    files = _SERVICES_FILES,
 )
 
 # Convenience: build the bazel-buildable package set in one shot.

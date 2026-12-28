@@ -11,6 +11,13 @@ On a deployed rig the launcher (`theia-run.sh`) exports `THEIA_COM_TLS_REQUIRED=
 TLS against the fleet CA or does not start. A developer's `theia start` (no REQUIRED) keeps the opt-in
 behaviour.
 
+They also start through one helper, `start_server` in the same file. In file mode the certificate, key
+and CA are read once per process and checked as gRPC will load them (the key parses and is the
+certificate's); a check that fails, such as a key file still empty or half written at the start, is
+tried again every 500 ms up to 10 times, and the result is shared by all three servers. The bind has
+the same bounded retry for every server (a port the previous com has not yet released). Tests:
+`test:com_tls_material_test`, `test:com_server_start_test`.
+
 ## Per-RPC roles
 
 With `THEIA_COM_TLS_REQUIRED=1` every call is authorized before any handler runs

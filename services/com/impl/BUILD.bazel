@@ -291,7 +291,8 @@ cc_library(
         "LogForwarder_handlers.cc",
         # ProbeDaemon_handlers.cc parked (services/com/backup/, see .art BACKUP).
     ],
-    # com_tls.hpp: the shared TLS-or-insecure ServerCredentials builder, included
+    # com_tls.hpp: the shared TLS-or-insecure ServerCredentials builder and the
+    # shared start (start_server: checked TLS material, one bounded retry), used
     # by all three gRPC-server handlers (ComGrpcProxy/TraceForwarder/LogForwarder).
     # com_authz.hpp: the per-RPC role table + authorize() + the grpc AuthMetadataProcessor that
     # com_tls.hpp attaches on a deployed rig (THEIA_COM_TLS_REQUIRED=1).

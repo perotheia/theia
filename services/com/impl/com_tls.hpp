@@ -11,30 +11,44 @@
 // (REQUEST_BUT_DONT_VERIFY) — encryption always, mTLS identity when a client
 // presents a cert, cert-less clients (rtdb/GUI on a dev box) still connect.
 // Phase 3 moves the private key behind the crypto FC so it never lives here.
+//
+// The three servers also START through here (start_server below): one shared
+// bounded retry, and in file mode one read of the PEMs, checked and shared.
 
 #pragma once
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include <sys/socket.h>
 #include <linux/tipc.h>
 #include <unistd.h>
 
 #include <grpcpp/security/server_credentials.h>
+#include <grpcpp/server.h>
 #include <grpcpp/server_builder.h>
 
+#include <openssl/bio.h>
 #include <openssl/engine.h>   // engine-mode TLS key (phase 3)
+#include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
 
 #include <pb_encode.h>
 #include <pb_decode.h>
 
+#include "Logger.hh"           // theia::runtime::Logger (the start retries' log lines)
 #include "TheiaMsgHeader.hh"   // wire header + kBusTypeRpc / kMsgGenCall
 #include "RemoteCodec.hh"      // hash_msg_type_ (service_id)
 #include "system/services/crypto/crypto.pb.h"   // CertReq / CertReply / CryptoStatus
@@ -155,6 +169,99 @@ inline std::string read_file_(const std::string& path) {
     return ss.str();
 }
 
+// The one bounded retry of a com server's start, shared by the key load and the
+// bind (start_server): 10 attempts 500 ms apart, the retry :7700 has always had.
+constexpr int kStartAttempts  = 10;
+constexpr int kStartBackoffMs = 500;
+
+// ── file mode: the PEMs read once, checked, shared ───────────────────────
+//
+// The three servers start on three runnable threads at the same moment. Each
+// used to read the certificate and key itself and hand the bytes to gRPC,
+// which parses them only in BuildAndStart. A key that did not parse at that
+// moment ("Invalid private key": an empty or half-written file, or a key that
+// is not yet the certificate's) failed just the servers that read it then;
+// :7700 retried its bind and came up, :7710 and :7711 had no retry and stayed
+// down until the next start.
+//
+// Now the PEMs are read once per process, under one lock, and checked the way
+// gRPC will use them: the key parses, the certificate parses, the key is the
+// certificate's, and the CA parses (it must be there on a deployed rig,
+// need_ca; elsewhere an absent CA means no pinning). A failed check is tried
+// again after kStartBackoffMs, one log line per attempt, up to kStartAttempts.
+// The outcome (checked material, or the last failure) is kept and shared by
+// all three servers, so they flip together.
+struct FileMaterial {
+    bool ok = false;
+    std::string cert, key, ca;
+    std::string why;   // the failure, when !ok
+};
+
+// Check PEMs as gRPC's TLS layer will load them. Empty = no file or an empty one.
+inline bool check_file_material_(const std::string& cert, const std::string& key,
+                                 const std::string& ca, std::string& why) {
+    if (cert.empty()) { why = "certificate empty or unreadable"; return false; }
+    if (key.empty())  { why = "key empty or unreadable"; return false; }
+    bool ok = false;
+    BIO* kb = BIO_new_mem_buf(key.data(), static_cast<int>(key.size()));
+    BIO* cb = BIO_new_mem_buf(cert.data(), static_cast<int>(cert.size()));
+    // No passphrase: the empty one, as gRPC passes it.
+    EVP_PKEY* k = kb ? PEM_read_bio_PrivateKey(kb, nullptr, nullptr, const_cast<char*>("")) : nullptr;
+    X509* x = cb ? PEM_read_bio_X509(cb, nullptr, nullptr, const_cast<char*>("")) : nullptr;
+    if (!k)                                      why = "key does not parse";
+    else if (!x)                                 why = "certificate does not parse";
+    else if (X509_check_private_key(x, k) != 1)  why = "key is not the certificate's";
+    else                                         ok = true;
+    X509_free(x);
+    EVP_PKEY_free(k);
+    BIO_free(cb);
+    BIO_free(kb);
+    if (ok && !ca.empty()) {
+        BIO* ab = BIO_new_mem_buf(ca.data(), static_cast<int>(ca.size()));
+        X509* a = ab ? PEM_read_bio_X509(ab, nullptr, nullptr, const_cast<char*>("")) : nullptr;
+        if (!a) { why = "CA does not parse"; ok = false; }
+        X509_free(a);
+        BIO_free(ab);
+    }
+    ERR_clear_error();   // a failed parse leaves this thread's error queue full
+    return ok;
+}
+
+inline const FileMaterial& file_material_(const char* who, ::theia::runtime::Logger& log,
+                                          const std::string& cert_path,
+                                          const std::string& key_path,
+                                          const std::string& ca_path,
+                                          bool need_ca) {
+    static std::mutex mtx;
+    static std::map<std::string, FileMaterial> loaded;   // by the three paths
+    std::lock_guard<std::mutex> lk(mtx);   // the other servers wait for this one load
+    const std::string id = cert_path + '\n' + key_path + '\n' + ca_path + (need_ca ? "\n1" : "\n0");
+    if (auto it = loaded.find(id); it != loaded.end()) return it->second;
+
+    FileMaterial m;
+    for (int attempt = 1; attempt <= kStartAttempts; ++attempt) {
+        m.cert = read_file_(cert_path);
+        m.key  = read_file_(key_path);
+        m.ca   = ca_path.empty() ? std::string() : read_file_(ca_path);
+        if (need_ca && m.ca.empty()) m.why = "CA empty or unreadable";
+        else if (check_file_material_(m.cert, m.key, m.ca, m.why)) { m.ok = true; break; }
+        if (attempt < kStartAttempts) {
+            log.warn(std::string("[") + who + "] gRPC: TLS material not usable (" + m.why +
+                     "; cert=" + cert_path + " key=" + key_path + ") — attempt " +
+                     std::to_string(attempt) + "/" + std::to_string(kStartAttempts) +
+                     ", retrying in " + std::to_string(kStartBackoffMs) + "ms");
+            std::this_thread::sleep_for(std::chrono::milliseconds(kStartBackoffMs));
+        }
+    }
+    if (!m.ok) {
+        m.cert.clear(); m.key.clear(); m.ca.clear();
+        log.error(std::string("[") + who + "] gRPC: TLS material not usable after " +
+                  std::to_string(kStartAttempts) + " attempts (" + m.why + "; cert=" +
+                  cert_path + " key=" + key_path + ")");
+    }
+    return loaded.emplace(id, std::move(m)).first->second;
+}
+
 // ENGINE MODE (phase 3 — key never enters com). When THEIA_COM_TLS_SLOT is set,
 // com hands gRPC's TLS layer the OpenSSL engine key string
 // `engine:theia_crypto:<slot>` instead of the private-key bytes. grpc loads it
@@ -254,9 +361,27 @@ inline std::shared_ptr<grpc::ServerCredentials> make_server_creds(
         const char* who,
         const std::string& cert_param = "",
         const std::string& key_param = "",
-        const std::string& ca_param = "") {
+        const std::string& ca_param = "",
+        ::theia::runtime::Logger* log = nullptr) {   // null = the process logger
+    ::theia::runtime::Logger& lg = log ? *log : ::theia::runtime::process_logger();
     const std::string ca_path  = tls_path_("THEIA_COM_TLS_CA",  ca_param);
-    const std::string ca_cert  = read_file_(ca_path);   // "" = no CA pinning
+    const char* slot_env = std::getenv("THEIA_COM_TLS_SLOT");
+    const bool engine = slot_env && *slot_env;
+    const std::string cert_path = tls_path_("THEIA_COM_TLS_CERT", cert_param);
+    const std::string key_path  = tls_path_("THEIA_COM_TLS_KEY", key_param);
+
+    // File mode takes its PEMs, the CA among them, from the one checked load
+    // shared by the three servers; the other modes read the CA here.
+    const FileMaterial* fm = !engine && !cert_path.empty()
+        ? &file_material_(who, lg, cert_path, key_path, ca_path, tls_required_())
+        : nullptr;
+    if (fm && !fm->ok) {
+        std::fprintf(stderr, "[%s] gRPC: TLS requested but cert/key not usable "
+                     "(%s; cert=%s key=%s) — falling back to INSECURE\n",
+                     who, fm->why.c_str(), cert_path.c_str(), key_path.c_str());
+        return insecure_or_fatal_(who, ("TLS material not usable: " + fm->why).c_str());
+    }
+    const std::string ca_cert  = fm ? fm->ca : read_file_(ca_path);   // "" = no CA pinning
     if (ca_cert.empty() && tls_required_())
         tls_fatal_(who, "no readable CA (THEIA_COM_TLS_CA): client certificates could not be verified");
 
@@ -278,7 +403,8 @@ inline std::shared_ptr<grpc::ServerCredentials> make_server_creds(
     // explicit "no cert deployed" enables insecure mode; a crypto outage or a
     // non-absence error fails CLOSED (the supervisor restarts com, which retries
     // once crypto is up — never a silent insecure port).
-    if (const char* slot = std::getenv("THEIA_COM_TLS_SLOT"); slot && *slot) {
+    if (engine) {
+        const char* slot = slot_env;
         std::string crypto_cert;
         const CryptoCert agree = crypto_get_cert(who, slot, crypto_cert);
 
@@ -318,28 +444,57 @@ inline std::shared_ptr<grpc::ServerCredentials> make_server_creds(
     }
 
     // ---- mode 2: file PEM (phase 1) ---------------------------------------
-    const std::string cert_path = tls_path_("THEIA_COM_TLS_CERT", cert_param);
-    if (cert_path.empty()) {
+    if (!fm) {
         std::fprintf(stderr, "[%s] gRPC: TLS off (no THEIA_COM_TLS_SLOT / "
                      "THEIA_COM_TLS_CERT) — InsecureServerCredentials\n", who);
         return insecure_or_fatal_(who, "no usable server certificate/key");
     }
-    const std::string key_path = tls_path_("THEIA_COM_TLS_KEY", key_param);
-    const std::string server_cert = read_file_(cert_path);
-    const std::string server_key  = read_file_(key_path);
-    if (server_cert.empty() || server_key.empty()) {
-        std::fprintf(stderr, "[%s] gRPC: TLS requested but cert/key unreadable "
-                     "(cert=%s key=%s) — falling back to INSECURE\n",
-                     who, cert_path.c_str(), key_path.c_str());
-        return insecure_or_fatal_(who, "no usable server certificate/key");
-    }
-
     grpc::SslServerCredentialsOptions ssl_opts(client_auth);
     ssl_opts.pem_root_certs = ca_cert;
-    ssl_opts.pem_key_cert_pairs.push_back({server_key, server_cert});
+    ssl_opts.pem_key_cert_pairs.push_back({fm->key, fm->cert});
     std::fprintf(stderr, "[%s] gRPC: TLS on (cert=%s, file key; %s)\n",
                  who, cert_path.c_str(), client_auth_str);
     return ssl_creds_(who, ssl_opts);
+}
+
+// ── starting a com server ────────────────────────────────────────────────
+//
+// All three gRPC servers start through here, each with the bounded retry
+// :7700 has always had (kStartAttempts × kStartBackoffMs): on a supervisor
+// restart or an OTA swap the previous com may not have released the port yet,
+// and a server that gives up at once leaves a live com without that edge until
+// the next start. Each attempt takes fresh credentials (in file mode the
+// shared, checked material) and builds under one lock, so the three servers
+// never hand their PEMs to gRPC's TLS layer at the same moment. A failed
+// attempt is one log line through the node's logger. `add` registers the
+// server's services on each attempt's builder; `port`, when given, receives
+// the bound port (":0" in a test). Null = no server after the last attempt.
+inline std::unique_ptr<grpc::Server> start_server(
+        const char* who, ::theia::runtime::Logger& log, const std::string& listen,
+        const std::function<void(grpc::ServerBuilder&)>& add, int* port = nullptr) {
+    static std::mutex build_mtx;
+    for (int attempt = 1; attempt <= kStartAttempts; ++attempt) {
+        auto creds = make_server_creds(who, "", "", "", &log);
+        std::unique_ptr<grpc::Server> server;
+        {
+            std::lock_guard<std::mutex> lk(build_mtx);
+            grpc::ServerBuilder b;
+            b.AddListeningPort(listen, creds, port);
+            add(b);
+            server = b.BuildAndStart();
+        }
+        if (server) return server;
+        if (attempt < kStartAttempts) {
+            log.warn(std::string("[") + who + "] gRPC server on " + listen +
+                     " did not start (attempt " + std::to_string(attempt) + "/" +
+                     std::to_string(kStartAttempts) + ") — retrying in " +
+                     std::to_string(kStartBackoffMs) + "ms");
+            std::this_thread::sleep_for(std::chrono::milliseconds(kStartBackoffMs));
+        }
+    }
+    log.error(std::string("[") + who + "] gRPC server on " + listen + " did not start after " +
+              std::to_string(kStartAttempts) + " attempts");
+    return nullptr;
 }
 
 }  // namespace services_com

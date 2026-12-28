@@ -146,10 +146,10 @@ void LogForwarder::do_start() {
 
     g_svc = std::make_unique<LogStreamImpl>();
     const std::string listen = log_listen_addr();
-    grpc::ServerBuilder b;
-    b.AddListeningPort(listen, services_com::make_server_creds(kNodeName));
-    b.RegisterService(g_svc.get());
-    g_server = b.BuildAndStart();
+    // The shared start (com_tls.hpp start_server): checked TLS material and the
+    // bounded retry :7700 has, so this server no longer stays down on one bad try.
+    g_server = services_com::start_server(kNodeName, this->log(), listen,
+        [](grpc::ServerBuilder& b) { b.RegisterService(g_svc.get()); });
     if (!g_server) {
         std::fprintf(stderr, "[%s] gRPC log server failed to start on %s\n",
                      kNodeName, listen.c_str());

@@ -45,3 +45,29 @@ cc_test(
         "//services/com/impl:com_impl",
     ],
 )
+
+# The servers' start when the key is not usable for a moment (impl/com_tls.hpp, file mode): three
+# servers started at once, one BuildAndStart each, while the key is half written (a deployed rig)
+# or empty (a developer run) and written whole a moment later, all come up and serve mutual TLS; a
+# key that never parses is given up on within the bound. Loopback only, always-on.
+cc_test(
+    name = "com_tls_material_test",
+    srcs = ["test_tls_material.cc"],
+    copts = ["-std=c++17", "-fPIC"],
+    deps = [
+        "//services/com/impl:com_impl",
+    ],
+)
+
+# The one start of com's three servers (impl/com_tls.hpp start_server): a held port freed a moment
+# later is retried and taken, a port held throughout is given up on within the bound, and the
+# three servers started at once through it come up while the key is half written. Loopback only,
+# always-on.
+cc_test(
+    name = "com_server_start_test",
+    srcs = ["test_server_start.cc"],
+    copts = ["-std=c++17", "-fPIC"],
+    deps = [
+        "//services/com/impl:com_impl",
+    ],
+)

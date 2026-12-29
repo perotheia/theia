@@ -5,14 +5,25 @@ namespace runtime {
 
 TimerService::TimerService() {
     thread_ = std::thread([this]{ this->loop_(); });
+    thread_id_ = thread_.get_id();       // an action reads it: only after a send_after, so after this
 }
 
-TimerService::~TimerService() {
+TimerService::~TimerService() { stop(); }
+
+void TimerService::stop() {
+    std::vector<std::function<void()>> actions;      // destroyed after the locks are released
     {
         std::lock_guard<std::mutex> lk(mu_);
         running_.store(false);
+        // Their state stays Pending: nobody fires them, and cancel_timer() says "in time".
+        for (; !heap_.empty(); heap_.pop()) {
+            actions.push_back(std::move(heap_.top()->action));   // a TimerRef may still hold the entry
+            heap_.top()->action = nullptr;
+        }
         cv_.notify_all();
     }
+    if (std::this_thread::get_id() == thread_id_) return;        // an action: no wait for itself
+    std::lock_guard<std::mutex> lk(join_mu_);
     if (thread_.joinable()) thread_.join();
 }
 
@@ -28,6 +39,7 @@ TimerRef TimerService::send_after(int delay_ms,
 
     {
         std::lock_guard<std::mutex> lk(mu_);
+        if (!running_.load()) return TimerRef(e);    // after stop(): never fires
         heap_.push(e);
         // Wake the timer thread so it can re-evaluate the head: this
         // new entry might be the earliest.
@@ -42,12 +54,13 @@ TimerRef TimerService::send_after_lambda(int delay_ms,
     auto e = std::make_shared<TimerEntry>();
     e->deadline = std::chrono::steady_clock::now() +
                   std::chrono::milliseconds(delay_ms);
-    e->action = std::move(action);
     e->dest   = owner;
     e->seq    = next_seq_.fetch_add(1);
 
     {
         std::lock_guard<std::mutex> lk(mu_);
+        if (!running_.load()) return TimerRef(e);    // after stop(): never fires, holds no action
+        e->action = std::move(action);
         heap_.push(e);
         cv_.notify_one();
     }

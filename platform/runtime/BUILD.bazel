@@ -177,6 +177,20 @@ cc_test(
     deps = [":runtime"],
 )
 
+# The end of a process: no timer reaches a node that is gone (TimerService::stop). Compiles against
+# older code, where it fails. A message to a node that is gone is seen by a sanitizer only:
+#   bazel test --config=linux --copt=-fsanitize=address --linkopt=-fsanitize=address \
+#       --test_env=ASAN_OPTIONS=detect_leaks=0 //platform/runtime:test_timer_stop
+# (leaks off: a node's Tracer is never freed.)
+cc_test(
+    name = "test_timer_stop",
+    size = "small",
+    srcs = ["test/test_timer_stop.cc", "test/own_net.hh"],
+    includes = ["test"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = [":runtime"],
+)
+
 # Close-on-exec: a helper that outlives its parent does not keep the address published.
 # A trace record names a node whose name string is gone. Both compile against older code.
 [cc_test(

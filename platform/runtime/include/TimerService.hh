@@ -89,6 +89,17 @@ public:
     TimerService(const TimerService&) = delete;
     TimerService& operator=(const TimerService&) = delete;
 
+    // The end of the service: no timer fires any more, and the thread is joined, so one that
+    // is firing has finished when this returns. main() calls it before its nodes are destroyed:
+    // a pending timer holds a plain pointer to its node. May be called again, and from several
+    // threads; the destructor calls it too.
+    // From an action, on the timer thread, it cannot wait for itself: it returns at once, no
+    // other timer fires, and the thread ends with that action. The next stop(), or the
+    // destructor, joins it.
+    // Afterwards the other calls do nothing: send_after() gives a timer that never fires,
+    // cancel_timer() answers for a dropped one as for a pending one (>= 0, then -1).
+    void stop();
+
     // Schedule `msg` for delivery to `dest`'s handle_info after
     // `delay_ms`. Returns a TimerRef the caller can cancel.
     TimerRef send_after(int delay_ms,
@@ -137,6 +148,8 @@ private:
         std::vector<std::shared_ptr<TimerEntry>>,
         Cmp>                heap_;
     std::thread             thread_;
+    std::thread::id         thread_id_;    // set once: thread_ itself changes in the join
+    std::mutex              join_mu_;      // two stop() at a time; never taken on the timer thread
 };
 
 // Free-function convenience wrappers — mirror erlang:send_after /

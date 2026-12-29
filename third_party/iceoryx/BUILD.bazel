@@ -1,0 +1,2 @@
+# The pinned iceoryx, fetched by the module extension in extensions.bzl.
+exports_files(glob(["patches/*.diff"]) + ["cpptoml.BUILD.bazel"])

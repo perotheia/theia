@@ -1,7 +1,7 @@
 # HAND-OWNED. ara::rds — the Raw Data Stream library (zero-copy bulk transport).
 #
 # Linked into FCs that declare `requires_rds`. Wraps the iceoryx C binding of
-# the PINNED iceoryx (MODULE.bazel: bazel_dep iceoryx, built from source and
+# the PINNED iceoryx (third_party/iceoryx/extensions.bzl, built from source and
 # linked static), the same version on every host and target; no host apt
 # iceoryx. The transport is hidden behind ITransport, so applications never see
 # iceoryx. RouDi must come from the same pin: @iceoryx//iceoryx_posh:iox-roudi.

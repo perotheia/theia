@@ -24,9 +24,14 @@ module(
 # ── Standard Bazel rules ───────────────────────────────────────────────────
 bazel_dep(name = "platforms", version = "0.0.11")
 bazel_dep(name = "rules_cc", version = "0.2.17")
-# ara::rds transport and its broker (RouDi): one pinned iceoryx for host and target, instead of host apt
-# (Debian 1.0.1 on dev hosts, trixie 2.0.6 in the ai64 sysroot).
-bazel_dep(name = "iceoryx", version = "2.95.4")
+# bool_flag, for the pinned iceoryx's root package (and the version the graph already has).
+bazel_dep(name = "bazel_skylib", version = "1.9.0")
+# ara::rds transport and its broker (RouDi): one pinned iceoryx (2.95.4) for host and target,
+# instead of host apt (Debian 1.0.1 on dev hosts, trixie 2.0.6 in the ai64 sysroot). An
+# extension, not a bazel_dep, so that its module graph stays out of builds without RDS:
+# @iceoryx is fetched only for a target that asks for it. See third_party/iceoryx/extensions.bzl.
+iceoryx_ext = use_extension("//third_party/iceoryx:extensions.bzl", "iceoryx")
+use_repo(iceoryx_ext, "iceoryx")
 bazel_dep(name = "rules_pkg", version = "1.1.0")
 
 # ── Python (code generators) ───────────────────────────────────────────────

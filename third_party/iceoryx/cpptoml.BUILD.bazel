@@ -1,0 +1,10 @@
+# cpptoml 0.1.1 (header-only), for iceoryx_posh's RouDi config parser. The same
+# BUILD file as the BCR's cpptoml 0.1.1 (its add_build_file.patch).
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "cpptoml",
+    hdrs = ["include/cpptoml.h"],
+    strip_include_prefix = "include",
+    visibility = ["//visibility:public"],
+)

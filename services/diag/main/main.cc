@@ -483,5 +483,10 @@ int main(int argc, char** argv) {
 
     diag_tester.stop("signal");
 
+    // `timers` is destroyed after the nodes: a timer due in between would post to one that is gone.
+    timers.stop();
+    // So are the beats, which ask a node how long its handler runs. They go on until here: the
+    // watchdog hears of a process that takes long to stop.
+    heartbeats.clear();
     return 0;
 }

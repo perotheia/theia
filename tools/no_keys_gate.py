@@ -9,9 +9,11 @@ build.
 
 Archives are recognised by their bytes, not their names, and opened recursively:
 tar (plain / gz / xz / bz2 / zstd), zip (and .whl), ar (.deb: the
-data.tar.* + control.tar.* inside), .rpm (its compressed cpio payload), .mender (a tar of tars: header.tar.gz +
+data.tar.* + control.tar.* inside), .rpm (its compressed cpio payload, whose file
+names may stand in the rpm's header alone: rpm 6), .mender (a tar of tars: header.tar.gz +
 data/0000.tar.gz), and a single compressed file. A member that cannot be opened
-(zstd with no decompressor) is a finding too: the gate fails closed.
+(zstd with no decompressor, an rpm payload of an unknown format) is a finding too:
+the gate fails closed.
 
 It FAILS on
   * files named *.key, *.p12, *.pfx (private-key containers, whatever the content)
@@ -163,6 +165,7 @@ def _scan_stream(f: IO[bytes]) -> "dict[str, str]":
 
 _RPM_LEAD = b"\xed\xab\xee\xdb"
 _RPM_HEADER = b"\x8e\xad\xe8\x01"
+_CPIO_STRIPPED = b"07070X"     # rpm's own: only a file's number, the rest is in the rpm header
 
 
 def _sniff(head: bytes) -> "str | None":
@@ -170,7 +173,7 @@ def _sniff(head: bytes) -> "str | None":
         return "ar"
     if head.startswith(_RPM_LEAD):
         return "rpm"
-    if head.startswith((b"070701", b"070702")):
+    if head.startswith((b"070701", b"070702", _CPIO_STRIPPED)):
         return "cpio"
     if head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06"):
         return "zip"
@@ -214,10 +217,43 @@ def _decompress_zstd(src: IO[bytes], dst: IO[bytes]) -> bool:
     return True
 
 
+def _rpm_files(index: bytes, store: bytes) -> "list[tuple[str, int, int]]":
+    """(name, mode, bytes in the payload) of every file, from an rpm's main header.
+    Raises ValueError, IndexError, KeyError or struct.error when that cannot be read."""
+    tags = {t: (ty, off, n) for t, ty, off, n in struct.iter_unpack(">4I", index)}
+
+    def ints(tag: int) -> "list[int]":
+        ty, off, n = tags[tag]
+        width = {3: "H", 4: "I", 5: "Q"}[ty]                # INT16, INT32, INT64
+        return list(struct.unpack_from(f">{n}{width}", store, off))
+
+    def strings(tag: int) -> "list[str]":
+        _, off, n = tags[tag]
+        found = store[off:].split(b"\0", n)
+        if len(found) <= n:
+            raise ValueError("a string without an end")
+        return [x.decode("utf-8", "replace") for x in found[:n]]
+
+    if 1117 not in tags:                                    # BASENAMES: a package without files
+        return []
+    dirs = strings(1118)                                    # DIRNAMES
+    names = [dirs[d] + b for d, b in zip(ints(1116), strings(1117))]    # DIRINDEXES
+    modes, flags = ints(1030), ints(1037)
+    sizes = ints(5008 if 5008 in tags else 1028)            # LONGFILESIZES, FILESIZES
+    ids = list(zip(ints(1095), ints(1096)))                 # FILEDEVICES, FILEINODES
+    if not len(names) == len(modes) == len(flags) == len(sizes) == len(ids) == tags[1117][2]:
+        raise ValueError("lists of different lengths")
+    # Of hard links only the last holds the content. A %ghost (flag 64) is in no payload.
+    last = {ids[i]: i for i in range(len(ids)) if stat.S_ISREG(modes[i]) and not flags[i] & 64}
+    return [(name, mode, size if stat.S_ISLNK(mode) or last.get(i_d) == i else 0)
+            for i, (name, mode, size, i_d) in enumerate(zip(names, modes, sizes, ids))]
+
+
 class _Scanner:
     def __init__(self, artifact: str) -> None:
         self.artifact = artifact
         self.findings: "list[Finding]" = []
+        self.rpm_files: "dict[str, list[tuple[str, int, int]]]" = {}   # by the payload's member name
 
     def _add(self, member: str, reason: str, kind: str) -> None:
         self.findings.append(Finding(self.artifact, member, reason, kind))
@@ -244,6 +280,9 @@ class _Scanner:
         head = f.read(512)
         f.seek(0)
         kind = _sniff(head)
+        if member in self.rpm_files and kind not in ("cpio", "gz", "xz", "bz2", "zstd"):
+            self._add(member, "rpm payload of an unknown format — cannot see its file names",
+                      "uninspectable")
         if kind is None:
             for reason, k in _scan_stream(f).items():
                 self._add(member, reason, k)
@@ -357,18 +396,35 @@ class _Scanner:
                 self._add(member, "corrupt rpm header", "uninspectable")
                 return
             nindex, hsize = struct.unpack(">II", intro[8:16])
-            size = nindex * 16 + hsize
+            index, store = f.read(nindex * 16), f.read(hsize)
             if pad:
-                size += (8 - size % 8) % 8
-            f.seek(size, io.SEEK_CUR)
+                f.seek((8 - hsize % 8) % 8, io.SEEK_CUR)
+        payload = self._join(member, "payload")
+        try:
+            self.rpm_files[payload] = _rpm_files(index, store)
+        except (ValueError, IndexError, KeyError, struct.error) as e:
+            self._add(member, f"corrupt rpm header ({e!r})", "uninspectable")
+            return
         with self._spool_from(f) as sp:
-            self.blob(self._join(member, "payload"), sp, depth)
+            self.blob(payload, sp, depth)
 
-    # SVR4 cpio ("newc" 070701 / "crc" 070702), the rpm payload format.
+    # SVR4 cpio ("newc" 070701 / "crc" 070702), the rpm payload format; and rpm's stripped
+    # one (07070X: every package of rpm 6, before that one with a file over 4 GiB).
     def _cpio(self, member, f, depth):
         while True:
-            hdr = f.read(110)
-            if len(hdr) < 110 or hdr[:5] != b"07070":
+            hdr = f.read(14)
+            if hdr[:6] == _CPIO_STRIPPED:
+                f.read(2)
+                try:
+                    name, mode, size = self.rpm_files[member][int(hdr[6:], 16)]
+                except (KeyError, IndexError, ValueError):
+                    self._add(member, "cpio entry that no rpm header names", "uninspectable")
+                    return
+                self._cpio_file(member, name, mode, f.read(size), depth)
+                f.read((4 - size % 4) % 4)
+                continue
+            hdr += f.read(96)
+            if len(hdr) < 110 or hdr[:6] not in (b"070701", b"070702"):
                 self._add(member, "corrupt cpio header", "uninspectable")
                 return
             try:
@@ -380,17 +436,19 @@ class _Scanner:
             f.read((4 - (110 + namesize) % 4) % 4)
             if name == "TRAILER!!!":
                 return
-            data = f.read(size)
+            self._cpio_file(member, name, mode, f.read(size), depth)
             f.read((4 - size % 4) % 4)
-            if not stat.S_ISREG(mode):
-                continue
-            name = name[2:] if name.startswith("./") else name.lstrip("/")
-            m = self._join(member, name)
-            self.name_check(m, name)
-            sp = io.BytesIO(data)
-            self.pem_check(m, name, sp)
-            sp.seek(0)
-            self.blob(m, sp, depth)
+
+    def _cpio_file(self, member: str, name: str, mode: int, data: bytes, depth: int) -> None:
+        if not stat.S_ISREG(mode):
+            return
+        name = name[2:] if name.startswith("./") else name.lstrip("/")
+        m = self._join(member, name)
+        self.name_check(m, name)
+        sp = io.BytesIO(data)
+        self.pem_check(m, name, sp)
+        sp.seek(0)
+        self.blob(m, sp, depth)
 
     def path(self, p: Path, member: str = "") -> None:
         if p.is_symlink():

@@ -2,8 +2,8 @@
 SOFTWARE PACKAGE theia builds).
 
 - tools/no_keys_gate.py: every archive type (dir, tar, tgz, zip, .deb (ar, gz and
-  zstd members), .rpm (cpio payload, built by rules/rpmpack.py), .mender (tar of
-  tars)) FAILS with a planted key and PASSES clean;
+  zstd members), .rpm (cpio payload, built by rules/rpmpack.py; and rpm 6's, which
+  names no file in its payload), .mender (tar of tars)) FAILS with a planted key and PASSES clean;
   the dev-CA certificate fails in release mode; --allow-dev-certs tolerates only
   the dev cert set under certs/; secrets (tskey-, AWS key id, MinIO password).
 - theia.py wiring: `release-swp` on the services rig refuses a payload with a
@@ -12,9 +12,11 @@ SOFTWARE PACKAGE theia builds).
   a .deb that fails the gate.
 
 Real keys/certs come from openssl + tools/gen_dev_certs.sh (the dev CA)."""
+import gzip
 import io
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -138,6 +140,47 @@ def _rpm(tmp: Path, files: dict) -> Path:
                              "x86_64", "t"))
 
 
+def _rpm6(tmp: Path, files: dict, links: "dict[str, str]" = {}, payload=None) -> Path:
+    """An .rpm as rpm 6 writes it, whatever rpmbuild this machine has (none, or an older
+    one): the payload holds a file's number and its content, the names stand in the header
+    alone. `links`: more names of a file; the content comes with the last name of all."""
+    data = {"opt/theia/" + k: v if isinstance(v, bytes) else v.encode() for k, v in files.items()}
+    names = [*data, *("opt/theia/" + k for k in links)]
+    first = [names.index("opt/theia/" + links[n[10:]]) if n[10:] in links else i for i, n in enumerate(names)]
+    dirs = sorted({n.rpartition("/")[0] for n in names})
+    text = lambda xs: b"".join(x.encode() + b"\0" for x in xs)
+    n = len(names)
+
+    def header(*tags):
+        index, store = b"", b""
+        for tag, kind, count, value in tags:
+            store += b"\0" * (-len(store) % 8)
+            index += struct.pack(">4I", tag, kind, len(store), count)
+            store += value
+        return b"\x8e\xad\xe8\x01" + bytes(4) + struct.pack(">2I", len(tags), len(store)) + index + store
+
+    main = header(
+        (1030, 3, n, struct.pack(f">{n}H", *[0o100644] * n)),                                # modes
+        (1037, 4, n, bytes(4 * n)),                                                          # flags
+        (1095, 4, n, struct.pack(f">{n}I", *[1] * n)),                                       # devices
+        (1096, 4, n, struct.pack(f">{n}I", *(i + 1 for i in first))),                        # inodes
+        (1116, 4, n, struct.pack(f">{n}I", *(dirs.index(x.rpartition("/")[0]) for x in names))),
+        (1117, 8, n, text(x.rpartition("/")[2] for x in names)),                             # names
+        (1118, 8, len(dirs), text(f"/{d}/" for d in dirs)),                                  # folders
+        (5008, 5, n, struct.pack(f">{n}Q", *(len(data[names[i]]) for i in first))))          # sizes
+    if payload is None:
+        payload = b""
+        for i, f in enumerate(first):
+            content = data[names[f]] if f not in first[i + 1:] else b""
+            payload += b"07070X%08x\0\0" % i + content + b"\0" * (-len(content) % 4)
+        payload += b"070701" + b"0" * 88 + b"0000000b" + b"0" * 8 + b"TRAILER!!!" + bytes(4)
+    signature = header((1000, 4, 1, bytes(4)))
+    out = tmp / "a-1-1.x86_64.rpm"
+    out.write_bytes(b"\xed\xab\xee\xdb\x04" + bytes(91) + signature + b"\0" * (-len(signature) % 8)
+                    + main + gzip.compress(payload))
+    return out
+
+
 BUILDERS = {
     "dir": lambda tmp, files: _tree(tmp / "tree", files),
     "tar": lambda tmp, files: _tar(tmp / "a.tar", files),
@@ -146,6 +189,7 @@ BUILDERS = {
     "zip": lambda tmp, files: _zip(tmp / "a.zip", files),
     "deb": lambda tmp, files: _deb(tmp / "a_1_amd64.deb", files),
     "rpm": _rpm,
+    "rpm6": _rpm6,
     "mender": lambda tmp, files: _mender(tmp / "a.mender", files),
 }
 
@@ -278,6 +322,29 @@ def test_uninspectable_member_fails_closed(tmp_path):
     art = _tar(tmp_path / "a.tar", {"data.tar.gz": b"\x1f\x8b\x08\x00garbage"})
     found = nk.scan(art)
     assert found and found[0].kind == "uninspectable"
+    assert nk.gate([art], allow_dev_certs=True) is False
+
+
+def test_rpm6_key_known_by_its_name_alone(tmp_path):
+    """No content to recognise: with the name unseen, this one passed."""
+    where = [f.where() for f in nk.scan(_rpm6(tmp_path, {**CLEAN, "psp/id.p12": b"\x30\x82"}))]
+    assert len(where) == 1 and where[0].endswith("a-1-1.x86_64.rpm!payload!opt/theia/psp/id.p12")
+
+
+def test_rpm6_hard_links(tmp_path, pki):
+    art = _rpm6(tmp_path, {"a": pki["key"], "b": "b", "z": "z"}, {"m.key": "a", "n": "a"})
+    assert {(f.member[18:], f.reason) for f in nk.scan(art)} == {
+        ("m.key", "private-key file name (.key)"), ("n", "private key (PEM)")}
+
+
+@pytest.mark.parametrize("payload", [
+    b"drpm" + bytes(200),                              # no format the gate knows
+    b"07070X%08x\0\0" % 9,                             # a number that the header does not have
+    b"07070X%08x\0\0" % 0 + b"x" * 20 + b"07070X",     # shorter than the header says
+], ids=["unknown format", "unknown number", "too short"])
+def test_rpm_payload_whose_names_it_cannot_see_fails_closed(tmp_path, payload):
+    art = _rpm6(tmp_path, {"bin/com": "x" * 64}, payload=payload)
+    assert [f.kind for f in nk.scan(art)] == ["uninspectable"]
     assert nk.gate([art], allow_dev_certs=True) is False
 
 

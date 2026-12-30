@@ -155,7 +155,8 @@ every rig and from the controller's S3 manifest cache.
 Live, with real supervisors in temporary folders (needs AF_TIPC, no root); `ci/run.sh s6` runs it:
 
 ```sh
-bazel build //platform/supervisor/main:supervisor //platform/runtime/ota/update:theia-update
+bazel build //platform/supervisor/main:supervisor //platform/runtime/ota/update:theia-update \
+    //platform/runtime/ota/update:stand-in
 python3 platform/runtime/ota/test/test_theia_update.py bazel-bin/platform/supervisor/main/supervisor \
     bazel-bin/platform/runtime/ota/update/theia-update      # before it PER=…/services/per/main/per: with the shared store;
                                                                 # UCM=…/services/ucm/main/ucm UCM_TRY=…/services/com/impl/ucm-try: with UCM

@@ -340,7 +340,8 @@ s6() {
         python3 "$ROOT/platform/supervisor/test/test_many_groups.py" "$ROOT/bazel-bin/platform/supervisor/main/supervisor" \
             "$ROOT/bazel-bin/platform/supervisor/tree/theia-tree" "$ROOT/bazel-bin/platform/supervisor/test/hang_node" || fail "s6 many groups"
         log "s6: live — updates of a board: good, refused, failed, the power cut at each step"
-        ( cd "$ROOT" && quiet "s6 update" bazel build //platform/runtime/ota/update:theia-update //platform/runtime/ota/update:store-try //services/per/main:per \
+        ( cd "$ROOT" && quiet "s6 update" bazel build //platform/runtime/ota/update:theia-update //platform/runtime/ota/update:store-try \
+            //platform/runtime/ota/update:stand-in //services/per/main:per \
             //services/ucm/main:ucm //services/com/impl:ucm-try ) || return 1
         PER="$ROOT/bazel-bin/services/per/main/per" UCM="$ROOT/bazel-bin/services/ucm/main/ucm" UCM_TRY="$ROOT/bazel-bin/services/com/impl/ucm-try" \
             python3 "$ROOT/platform/runtime/ota/test/test_theia_update.py" "$ROOT/bazel-bin/platform/supervisor/main/supervisor" \

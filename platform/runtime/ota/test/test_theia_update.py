@@ -4,7 +4,7 @@
   [PER=…/per] [UCM=…/ucm UCM_TRY=…/ucm-try] test_theia_update.py SUPERVISOR THEIA_UPDATE [NAME ...]
   without PER the cases of the shared store are left out, without UCM those of UCM itself
 
-Needs AF_TIPC. Every case has a board of its own (a machine number of its own), and they run side by side.
+Needs AF_TIPC, and store-try and stand-in beside THEIA_UPDATE. Every case has a board of its own (a machine number of its own), and they run side by side.
 """
 import io
 import json
@@ -28,7 +28,7 @@ MODULES = Path(__file__).resolve().parents[1] / "modules"
 BASE = 1000 + os.getpid() % 500 * 100
 lock = threading.Lock()
 failures, passed, number = [], 0, 0
-SLEEP = Path("/bin/sleep").resolve().read_bytes()
+SLEEP = Path(UPDATE).with_name("stand-in").read_bytes()     # stays until it is ended, whatever its name
 
 
 def tree(*programs, machine="m", **more):
@@ -90,7 +90,8 @@ class Board:
                          start_new_session=True)
         end = time.monotonic() + 10
         while self.runs("com") is None:
-            assert time.monotonic() < end, "the board's own services do not start"
+            assert time.monotonic() < end, "the board's own services do not start. The supervisor's log:\n" + \
+                (self.d / "log").read_text(errors="replace")[-3000:]
             time.sleep(0.1)
 
     def stop(self):

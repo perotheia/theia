@@ -30,6 +30,12 @@ cc_binary(
 )
 
 cc_binary(
+    name = "stand-in",
+    testonly = True,
+    srcs = ["stand_in.cc"],
+)
+
+cc_binary(
     name = "theia-update",
     srcs = ["theia_update.cc"],
     copts = ["-std=c++17", "-Wall", "-Wextra"],

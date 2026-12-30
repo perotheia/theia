@@ -14,7 +14,8 @@ nothing else. --target sets the RPM arch without a cross toolchain.
 
 The output is reproducible: every staged mtime is set to SOURCE_DATE_EPOCH (0
 when unset), the build time and build host are fixed, and the payload is gzip
-(level 9), which every rpm since 4.4 reads.
+(level 9), in the package format 4, which every rpm since 4.4 reads (left to
+itself, rpm 6 writes its format 6).
 
 Dpkg and rpm call their scripts differently. `postinst` becomes %post (rpm
 passes $1 = 1 on install, 2 on upgrade; dpkg passes "configure") and `prerm`
@@ -172,6 +173,7 @@ def pack(stage: str, out: str, name: str, version: str, arch: str, summary: str,
             "debug_package": "%{nil}",
             "__os_install_post": "%{nil}",
             "_build_id_links": "none",
+            "_rpmformat": "4",
             "_binary_payload": "w9.gzdio",
             "use_source_date_epoch_as_buildtime": "1",
             "clamp_mtime_to_source_epoch": "1",

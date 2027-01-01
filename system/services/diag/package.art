@@ -87,6 +87,11 @@ node runnable DoipServer {
     tipc type=0x80010017 instance=0
     reporting = false
     tag = "DOIP"
+    params {
+        // Where testers are listened for, "IPv4:port". DoIP has no sign-in, so this machine alone is the default; a
+        // rig whose network reaches testers only names its address there ($THEIA_DIAG_LISTEN overrides it).
+        doip_listen : string = "127.0.0.1:13400"
+    }
 }
 
 // The UDS router. tipc 0x80010018. An atomic gen_server: handle_call(UdsRequest)

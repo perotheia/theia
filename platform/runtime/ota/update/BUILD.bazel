@@ -35,6 +35,21 @@ cc_binary(
     srcs = ["stand_in.cc"],
 )
 
+cc_library(
+    name = "as_user",
+    hdrs = ["as_user.h"],
+    includes = ["."],
+)
+
+# Needs root: what a health check of the release may look at, and what it may not do.
+cc_binary(
+    name = "as-user-try",
+    testonly = True,
+    srcs = ["as_user_try.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = [":as_user"],
+)
+
 cc_binary(
     name = "theia-update",
     srcs = ["theia_update.cc"],
@@ -43,6 +58,7 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":archive",
+        ":as_user",
         ":store",
         "//platform/supervisor/impl:supervisor_engine",
         "//platform/supervisor/tree:link",

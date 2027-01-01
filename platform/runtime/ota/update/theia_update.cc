@@ -23,6 +23,7 @@
 //
 // Exit: 0 good; 1 refused, failed, or the way back failed: the last line on stderr says which.
 #include "archive.h"
+#include "as_user.h"
 #include "core/spec.h"
 #include "link.h"
 #include "store.h"
@@ -650,8 +651,8 @@ void Board::check(const fs::path& release, const std::set<string>& excused) {
     hook(release, t.hook_s);
 }
 
-// releases/<name>/health: as the user theia, in the release's folder, nothing on its stdin; the last line it
-// prints is its word.
+// releases/<name>/health: as the user theia, with what the supervisor hands to the release's processes (as_user.h), in
+// the release's folder, nothing on its stdin; the last line it prints is its word.
 void Board::hook(const fs::path& release, int seconds) const {
     const fs::path h = release / "health";
     if (!fs::exists(h)) return;
@@ -664,7 +665,7 @@ void Board::hook(const fs::path& release, int seconds) const {
     bool late = false;
     const int rc = run({"./health"}, &out, [&] {
         ::setpgid(0, 0);
-        if (drop && (::initgroups("theia", g) != 0 || ::setgid(g) != 0 || ::setuid(u) != 0)) ::_exit(126);
+        if (drop && !become("theia", u, g)) ::_exit(126);
         if (::chdir(release.c_str()) != 0) ::_exit(126);
         ::setenv("THEIA_ROOT", root_.c_str(), 1);
         ::setenv("THEIA_RELEASE", release.c_str(), 1);

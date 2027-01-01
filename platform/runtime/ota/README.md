@@ -100,6 +100,8 @@ check off, with a warning: never on a fleet's rig.
 
 **`health`** (`release-swp --health P`, or `apps/<app>/health`): run as the user `theia` in the release's folder, stdin empty, with
 `THEIA_ROOT`, `THEIA_RELEASE`, `THEIA_ARTIFACT` and `LD_LIBRARY_PATH=<release>/lib`. 0 is healthy. The last line it prints goes into the log.
+It holds the supervisor's `CAP_SYS_NICE` and nothing else, as the release's processes do: without it Linux shows it neither `/proc/PID/exe`
+nor `/proc/PID/fd` of a child, and a check that looks there calls a running release dead. A child with a `user` of its own stays hidden from it.
 
 **Settings:** a package with `migration/` has them migrated before the switch (`theia-migrate`), and restored on the way back.
 

@@ -10,13 +10,16 @@
 #include "lib/DoipServer.hh"
 #include "lib/diag_codecs.hh"      // RemoteCodec<UdsRequest/UdsReply>
 #include "impl/doip.hpp"          // the DoIP wire model
+#include "impl/listen.hpp"        // "IPv4:port"
 
+#include "ParamsConfig.hh"        // get_config() — static param doip_listen
 #include "TipcMux.hh"             // reply pump for the RemoteRef
 #include "NodeRef.hh"            // RemoteRef + theia::runtime::call
 
 #include <atomic>
 #include <mutex>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -35,7 +38,9 @@ namespace {
 struct UdsRouterTag { static constexpr const char* kNodeName = "uds_router"; };
 using UdsRef = theia::runtime::RemoteRef<UdsRouterTag, 0x80010018u, 0u>;
 
-constexpr uint16_t kDoipPort   = 13400;   // ISO 13400 default
+// DoIP has no sign-in: who reaches the port may read and write data by identifier. So it is this machine's alone
+// until a rig says otherwise. $THEIA_DIAG_LISTEN > the static param `doip_listen` > the default; "IPv4:port".
+constexpr const char* kDoipListen = "127.0.0.1:13400";   // the port is ISO 13400's
 constexpr uint16_t kEcuAddress = 0x0001;  // our DoIP logical address
 
 // Server runtime state (the runnable owns one instance via the static below).
@@ -49,6 +54,11 @@ struct ServerState {
     bool                    ref_up = false;
 };
 ServerState& S() { static ServerState s; return s; }
+
+std::string listen_addr() {
+    if (const char* e = std::getenv("THEIA_DIAG_LISTEN")) return e;
+    return ::theia::runtime::get_config().node(DoipServer::kNodeName).str("doip_listen", kDoipListen);
+}
 
 // Call UdsRouter.Handle(UdsRequest) over TIPC, return the UDS response bytes.
 // Best-effort: on a transport failure return false (the caller frames a UDS
@@ -157,7 +167,7 @@ void serve_connection(int cfd) {
 }  // namespace
 
 // do_start — connect the RemoteRef into UdsRouter (the reply pump) + bind the
-// TCP listener on 13400. Best-effort: a failed UdsRouter connect still lets the
+// TCP listener (listen_addr). Best-effort: a failed UdsRouter connect still lets the
 // socket come up (the first call retries); a failed bind leaves up=false so
 // do_loop exits + the supervisor restarts us.
 void DoipServer::do_start() {
@@ -172,23 +182,29 @@ void DoipServer::do_start() {
                      kNodeName);
     }
 
+    // What is not an address is refused, never read as "everywhere".
+    const std::string listen_on = listen_addr();
+    sockaddr_in addr{};
+    if (!parse_listen(listen_on, addr)) {
+        std::fprintf(stderr, "[%s] doip_listen '%s' is not IPv4:port — not listening\n", kNodeName, listen_on.c_str());
+        return;
+    }
+
     int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) { std::perror("[doip_server] socket"); return; }
     int one = 1;
     ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    addr.sin_port = htons(kDoipPort);
     if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
-        std::perror("[doip_server] bind :13400");
+        std::perror(("[doip_server] bind " + listen_on).c_str());
         ::close(fd);
         return;
     }
     if (::listen(fd, 4) != 0) { std::perror("[doip_server] listen"); ::close(fd); return; }
     S().listen_fd = fd;
     S().up.store(true);
-    std::fprintf(stderr, "[%s] listening on 0.0.0.0:%u (DoIP)\n", kNodeName, kDoipPort);
+    std::fprintf(stderr, "[%s] listening on %s (DoIP)\n", kNodeName, listen_on.c_str());
+    if ((ntohl(addr.sin_addr.s_addr) >> 24) != 127)
+        std::fprintf(stderr, "[%s] WARNING: other machines reach it, and DoIP has no sign-in\n", kNodeName);
 }
 
 // do_loop — accept tester connections (one at a time; a diagnostic session is

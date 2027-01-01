@@ -1,0 +1,9 @@
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+cc_test(
+    name = "listen_test",
+    size = "small",
+    srcs = ["listen_test.cc"],
+    copts = ["-std=c++17"],
+    deps = ["//services/diag/impl:diag_impl"],
+)

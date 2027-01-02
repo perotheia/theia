@@ -146,6 +146,8 @@ std::unique_ptr<Node> load_worker(const json& j) {
     }
     w.restart  = parse_restart_type(get_str(j, "restart", "permanent"));
     w.shutdown = read_shutdown(j.value("shutdown", json()));
+    if (const std::string d = get_str(j, "supervisor_death", "kill"); d == "term") w.death_signal = SIGTERM;
+    else if (d != "kill") throw std::runtime_error("child '" + w.name + "': supervisor_death is 'kill' or 'term', not '" + d + "'");
     // run_on_start (default true): false = define-but-don't-boot (see spec.h).
     w.run_on_start = get_bool(j, "run_on_start", true);
 

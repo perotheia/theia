@@ -42,15 +42,17 @@ func TestEndWithSupervisor(t *testing.T) {
 	before := signal()
 	defer unix.Prctl(unix.PR_SET_PDEATHSIG, uintptr(before), 0, 0, 0)
 	for _, c := range []struct {
-		name, pid string
-		want      int32
+		name, pid, how string
+		want           int32
 	}{
-		{"no supervisor", "", 0},
-		{"another's child", strconv.Itoa(os.Getppid() + 1), 0},
-		{"the supervisor's child", strconv.Itoa(os.Getppid()), int32(unix.SIGKILL)},
+		{"no supervisor", "", "", 0},
+		{"another's child", strconv.Itoa(os.Getppid() + 1), "term", 0},
+		{"the supervisor's child", strconv.Itoa(os.Getppid()), "", int32(unix.SIGKILL)},
+		{"a child that asks for SIGTERM", strconv.Itoa(os.Getppid()), "term", int32(unix.SIGTERM)},
 	} {
 		unix.Prctl(unix.PR_SET_PDEATHSIG, 0, 0, 0, 0)
 		t.Setenv("THEIA_SUPERVISOR_PID", c.pid)
+		t.Setenv("THEIA_SUPERVISOR_DEATH", c.how)
 		NewProcess("test")
 		if got := signal(); got != c.want {
 			t.Errorf("%s: parent-death signal %d, not %d", c.name, got, c.want)

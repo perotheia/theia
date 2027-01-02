@@ -10,6 +10,7 @@
 #pragma once
 
 #include <chrono>
+#include <csignal>
 #include <map>
 #include <memory>
 #include <string>
@@ -88,6 +89,15 @@ struct WorkerNode {
     std::vector<std::string>             start_cmd;
     RestartType                          restart{RestartType::Permanent};
     Shutdown                             shutdown{Shutdown::timeout(5000)};
+
+    // The signal the kernel sends the child when the supervisor itself dies and can stop nobody ("supervisor_death").
+    // "kill" (default): SIGKILL. "term": SIGTERM, for a child that must let go of a device in order; nothing
+    // follows it, so a child that ignores SIGTERM or hangs in its end is LEFT BEHIND, with its addresses, and the
+    // next supervisor starts a second copy beside it. Under systemd the unit decides how long the child has:
+    // KillMode=mixed sends SIGKILL to all at once when the supervisor is gone, KillMode=control-group waits
+    // TimeoutStopSec.
+    int                                  death_signal{SIGKILL};
+
     std::vector<std::string>             modules;
     std::map<std::string, std::string>   env;
     std::string                          working_dir;

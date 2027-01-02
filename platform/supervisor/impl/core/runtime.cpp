@@ -1222,8 +1222,8 @@ void Supervisor::start_worker(WorkerNode& w) {
 
         // Parent-death signal: if the supervisor dies — including a hard
         // SIGKILL where shutdown_subtree() never runs — the kernel SIGKILLs
-        // this child immediately, so it can't orphan to PPID 1 (still bound to
-        // its TIPC names). setsid() above gives us our own process group but
+        // this child immediately (or sends SIGTERM, spec.h death_signal), so
+        // it can't orphan to PPID 1 (still bound to its TIPC names). setsid() above gives us our own process group but
         // does NOT tie our lifetime to the parent; PDEATHSIG does.
         //
         // Two caveats handled here:
@@ -1237,7 +1237,7 @@ void Supervisor::start_worker(WorkerNode& w) {
         //    the signal we just armed would never fire. Re-check getppid() — if
         //    we've already been reparented (ppid != the supervisor's pid, i.e.
         //    1 or a subreaper), exit now rather than run orphaned.
-        prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+        prctl(PR_SET_PDEATHSIG, w.death_signal, 0, 0, 0);
         if (::getppid() != parent_pid) _exit(128);
 
         // Working dir.
@@ -1268,6 +1268,7 @@ void Supervisor::start_worker(WorkerNode& w) {
         // can't accidentally shadow the authoritative identity.
         setenv("THEIA_PROCESS_NAME", w.name.c_str(), 1);
         setenv("THEIA_SUPERVISOR_PID", std::to_string(parent_pid).c_str(), 1);
+        setenv("THEIA_SUPERVISOR_DEATH", w.death_signal == SIGTERM ? "term" : "kill", 1);
         // Tombstone output dir for the child's libtombstone handler.
         if (!tombstone_dir.empty())
             setenv("THEIA_TOMBSTONE_DIR", tombstone_dir.c_str(), 1);
@@ -1382,7 +1383,7 @@ void Supervisor::start_worker(WorkerNode& w) {
                 _exit(126);
             }
             // A change of user clears the parent-death signal.
-            prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+            prctl(PR_SET_PDEATHSIG, w.death_signal, 0, 0, 0);
             if (::getppid() != parent_pid) _exit(128);
         }
         if (who) {

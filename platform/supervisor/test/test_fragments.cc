@@ -226,6 +226,7 @@ void users() {
     refused(p, file(p, worker_of("w1", kSleep, R"("user":"root",)")), "nor among the base tree's child_users", "users.json");
     refused(p, file(p, sleeper("w1"), R"("child_users":["x"],)"), "child_users is the root's", "users.json");
     refused(p, file(p, worker_of("w1", kSleep, R"("rtprio_limit":100,)")), "rtprio_limit is 0 to 99", "users.json");
+    refused(p, file(p, worker_of("w1", kSleep, R"("supervisor_death":"hup",)")), "supervisor_death is 'kill' or 'term'", "users.json");
     refused(p, file(p, sleeper("w1")), "names no user, and the base tree's child_users say who may run", "users.json");
     check(why(me, file(me, worker_of("w1", kSleep, R"("user":")" + me + R"(",)"))).empty(),
           "a group's own user, called like it, is taken without child_users");

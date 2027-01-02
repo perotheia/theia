@@ -87,7 +87,11 @@ func endWithSupervisor() {
 	if err != nil || os.Getppid() != sup {
 		return
 	}
-	_ = unix.Prctl(unix.PR_SET_PDEATHSIG, uintptr(unix.SIGKILL), 0, 0, 0)
+	sig := unix.SIGKILL
+	if os.Getenv("THEIA_SUPERVISOR_DEATH") == "term" {
+		sig = unix.SIGTERM
+	}
+	_ = unix.Prctl(unix.PR_SET_PDEATHSIG, uintptr(sig), 0, 0, 0)
 	if os.Getppid() != sup { // it went just before
 		os.Exit(128)
 	}

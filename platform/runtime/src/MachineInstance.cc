@@ -72,7 +72,8 @@ void end_with_supervisor() {
     const char* v = std::getenv("THEIA_SUPERVISOR_PID");
     const pid_t sup = v ? static_cast<pid_t>(std::strtol(v, nullptr, 10)) : 0;
     if (sup <= 0 || ::getppid() != sup) return;
-    ::prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+    const char* how = std::getenv("THEIA_SUPERVISOR_DEATH");
+    ::prctl(PR_SET_PDEATHSIG, how && std::strcmp(how, "term") == 0 ? SIGTERM : SIGKILL, 0, 0, 0);
     if (::getppid() != sup) ::_exit(128);       // it went just before
 }
 

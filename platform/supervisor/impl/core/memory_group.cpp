@@ -73,15 +73,23 @@ bool MemoryGroups::divide(const std::vector<pid_t>& running, std::string& why) {
         why = failed(procs);
         return false;
     }
-    {
-        std::ifstream in(home_ + "/cgroup.procs");
-        for (pid_t pid = 0; in >> pid;) {
-            const pid_t session = ::getsid(pid);
-            for (const pid_t child : running)
-                if (session == child) put(procs, std::to_string(pid));   // it may have ended meanwhile
+    // A child that was forked a moment ago is no session of its own yet, and one that forks while the list is read leaves a
+    // new process behind: both are still in the group, and the kernel then refuses. So its pid counts too, and the list is
+    // read again, a few times.
+    for (int tries = 0;; ++tries) {
+        {
+            std::ifstream in(home_ + "/cgroup.procs");
+            for (pid_t pid = 0; in >> pid;) {
+                const pid_t session = ::getsid(pid);
+                for (const pid_t child : running)
+                    if (pid == child || session == child) put(procs, std::to_string(pid));   // it may have ended meanwhile
+            }
         }
-    }
-    if (!put(home_ + "/cgroup.subtree_control", "+memory")) {
+        if (put(home_ + "/cgroup.subtree_control", "+memory")) break;
+        if (errno == EBUSY && tries < 20) {
+            ::usleep(1000);
+            continue;
+        }
         why = failed(home_ + "/cgroup.subtree_control");
         if (errno == EBUSY) why += " (processes that are not the supervisor's are in its group)";
         return false;

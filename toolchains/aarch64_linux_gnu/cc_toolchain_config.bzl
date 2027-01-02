@@ -111,6 +111,13 @@ def _impl(ctx):
         )],
     )
 
+    # `-c opt` (the default in .bazelrc) asks for a feature of this name. Without it the flag did
+    # nothing here and every arm64 binary was -O0. As in toolchains/agl, but the symbols stay, as on x86.
+    opt_flags = feature(
+        name = "opt",
+        flag_sets = [flag_set(actions = _ALL_COMPILE, flag_groups = [flag_group(flags = ["-O2", "-DNDEBUG"])])],
+    )
+
     return create_cc_toolchain_config_info(
         ctx = ctx,
         toolchain_identifier = "aarch64-linux-gnu",
@@ -122,7 +129,7 @@ def _impl(ctx):
         abi_version          = "aarch64",
         abi_libc_version     = "glibc",
         tool_paths           = tool_paths,
-        features             = [compile_flags, link_flags],
+        features             = [compile_flags, link_flags, opt_flags],
         # The cross-gcc's own headers + the sysroot's system headers.
         # sysroot_abs = <ws>/third_party/sysroot/rpi4, so <sysroot_abs>/../..
         # is <ws>/third_party — the etcd-cpp-apiv3 submodule lives there. Its

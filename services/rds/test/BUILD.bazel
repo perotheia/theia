@@ -32,3 +32,13 @@ cc_binary(
     copts = ["-std=c++17", "-fPIC", "-O2"],
     deps = ["//services/rds/transport:rds"],
 )
+
+# RouDi ends with the service (no RouDi needed: a `sleep` stands in).
+cc_test(
+    name = "test_daemon_ends",
+    size = "small",
+    srcs = ["//services/tsync/test:test_daemon_ends.cc"],
+    args = ["$(rootpath //services/rds/main:rds)", "roudi"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = ["//services/rds/main:rds"],
+)

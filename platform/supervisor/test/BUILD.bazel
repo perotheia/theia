@@ -153,3 +153,22 @@ cc_test(
     copts = ["-std=c++17", "-Wall", "-Wextra"],
     deps = ["//platform/supervisor/impl:supervisor_engine"],
 )
+
+cc_binary(
+    name = "left_node",
+    testonly = True,
+    srcs = ["left_node.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    deps = ["//platform/runtime"],
+)
+
+cc_test(
+    name = "test_left_behind",
+    size = "small",
+    srcs = ["stack.h", "test_left_behind.cc"],
+    args = ["$(rootpath :left_node)"],
+    tags = ["local"],  # in the sandbox a user has one group and no program may have rights of its own
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = [":left_node"],
+    deps = ["//platform/supervisor/impl:supervisor_engine"],
+)

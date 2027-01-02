@@ -8,11 +8,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 
@@ -26,6 +29,34 @@ import (
 )
 
 func TestMain(m *testing.M) { os.Exit(tipctest.Main(m)) }
+
+func TestEndWithSupervisor(t *testing.T) {
+	runtime.LockOSThread() // the signal is the thread's
+	defer runtime.UnlockOSThread()
+	signal := func() (n int32) {
+		if err := unix.Prctl(unix.PR_GET_PDEATHSIG, uintptr(unsafe.Pointer(&n)), 0, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := signal()
+	defer unix.Prctl(unix.PR_SET_PDEATHSIG, uintptr(before), 0, 0, 0)
+	for _, c := range []struct {
+		name, pid string
+		want      int32
+	}{
+		{"no supervisor", "", 0},
+		{"another's child", strconv.Itoa(os.Getppid() + 1), 0},
+		{"the supervisor's child", strconv.Itoa(os.Getppid()), int32(unix.SIGKILL)},
+	} {
+		unix.Prctl(unix.PR_SET_PDEATHSIG, 0, 0, 0, 0)
+		t.Setenv("THEIA_SUPERVISOR_PID", c.pid)
+		NewProcess("test")
+		if got := signal(); got != c.want {
+			t.Errorf("%s: parent-death signal %d, not %d", c.name, got, c.want)
+		}
+	}
+}
 
 func TestFrame(t *testing.T) {
 	b, err := encodeFrame(kindCall, 0x01020304, &smpb.SmStateMsg{State: 8, TsNs: 300}, maxPayload)

@@ -2,6 +2,10 @@
 
 #include "MachineInstance.hh"
 
+#include <signal.h>
+#include <sys/prctl.h>
+#include <unistd.h>
+
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -60,10 +64,23 @@ void parse_tipc_value(const char* value) {
     }
 }
 
+// End with the supervisor that started this process. It asked the kernel for that between fork and
+// exec, but the exec of a program with file capabilities, set-uid or set-gid forgets it: such a child
+// outlived a killed supervisor, kept its address, and the next one's copy of it could not start. Only
+// the supervisor's own child: what a child starts has the variable too, and another parent.
+void end_with_supervisor() {
+    const char* v = std::getenv("THEIA_SUPERVISOR_PID");
+    const pid_t sup = v ? static_cast<pid_t>(std::strtol(v, nullptr, 10)) : 0;
+    if (sup <= 0 || ::getppid() != sup) return;
+    ::prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+    if (::getppid() != sup) ::_exit(128);       // it went just before
+}
+
 }  // namespace
 
 void set_node_tipc_arg(int argc, char** argv) noexcept {
     std::call_once(g_parsed, [argc, argv] {
+        end_with_supervisor();      // here: the first call of every main(), on the thread that lasts
         for (int i = 1; i < argc; ++i) {
             const char* a = argv[i];
             if (std::strncmp(a, "--tipc=", 7) == 0) {

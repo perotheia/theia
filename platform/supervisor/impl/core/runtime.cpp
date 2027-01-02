@@ -1229,7 +1229,10 @@ void Supervisor::start_worker(WorkerNode& w) {
         // Two caveats handled here:
         //  - PDEATHSIG is cleared across execvp's credential change ONLY if the
         //    exec changes the dumpable/uid state; a plain execvp of a same-user
-        //    binary keeps it, so setting it pre-exec is sufficient.
+        //    binary keeps it, so setting it pre-exec is sufficient. Not so for a
+        //    program with file capabilities, set-uid or set-gid: the kernel
+        //    clears it in the exec. THEIA_SUPERVISOR_PID below lets the child's
+        //    runtime set it again (set_node_tipc_arg(), Go: NewProcess()).
         //  - Race: if the supervisor already died between fork() and this line,
         //    the signal we just armed would never fire. Re-check getppid() — if
         //    we've already been reparented (ppid != the supervisor's pid, i.e.
@@ -1264,6 +1267,7 @@ void Supervisor::start_worker(WorkerNode& w) {
         // can't know the deploy-time process name). Set AFTER w.env so a manifest
         // can't accidentally shadow the authoritative identity.
         setenv("THEIA_PROCESS_NAME", w.name.c_str(), 1);
+        setenv("THEIA_SUPERVISOR_PID", std::to_string(parent_pid).c_str(), 1);
         // Tombstone output dir for the child's libtombstone handler.
         if (!tombstone_dir.empty())
             setenv("THEIA_TOMBSTONE_DIR", tombstone_dir.c_str(), 1);

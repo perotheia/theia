@@ -25,6 +25,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	suppb "github.com/perotheia/theia/go/msgs/system/supervisor"
 )
 
@@ -64,6 +66,7 @@ func NewProcess(name string) *Process {
 	if v := os.Getenv("THEIA_PROCESS_NAME"); v != "" {
 		name = v
 	}
+	endWithSupervisor()
 	p := &Process{StopTime: 1500 * time.Millisecond, name: name, addrs: parseTipc(os.Args[1:]), quit: make(chan struct{})}
 	p.log, _ = newLogger(name)
 	cfg, err := loadConfig(name)
@@ -73,6 +76,21 @@ func NewProcess(name string) *Process {
 	p.config = cfg
 	p.sup = Peer("supervisor", Addr{supervisorType, 0})
 	return p
+}
+
+// endWithSupervisor makes the kernel end this process with the supervisor that started it.
+// The supervisor asks for that itself, but the exec of a program with file capabilities,
+// set-uid or set-gid forgets it. What a child of the supervisor starts has the variable
+// too, and another parent: it is left alone.
+func endWithSupervisor() {
+	sup, err := strconv.Atoi(os.Getenv("THEIA_SUPERVISOR_PID"))
+	if err != nil || os.Getppid() != sup {
+		return
+	}
+	_ = unix.Prctl(unix.PR_SET_PDEATHSIG, uintptr(unix.SIGKILL), 0, 0, 0)
+	if os.Getppid() != sup { // it went just before
+		os.Exit(128)
+	}
 }
 
 // Node adds a node. The supervisor's --tipc overrides the model's address.

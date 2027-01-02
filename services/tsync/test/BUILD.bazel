@@ -1,0 +1,13 @@
+# HAND-OWNED. tsync tests.
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+exports_files(["test_daemon_ends.cc"])      # also //services/rds/test
+
+cc_test(
+    name = "test_daemon_ends",
+    size = "small",
+    srcs = ["test_daemon_ends.cc"],
+    args = ["$(rootpath //services/tsync/main:tsync)", "ptp4l", "phc2sys"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    data = ["//services/tsync/main:tsync"],
+)

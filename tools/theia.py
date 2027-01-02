@@ -3960,6 +3960,12 @@ def cmd_release_swp(args: list[str]) -> int:
                     print(f"theia release-swp: not shipping {csrc.relative_to(WORKSPACE)} "
                           "(dev keys; rigs use the fleet PKI in /etc/theia/pki)",
                           file=sys.stderr)
+    # The params stay behind: said, not refused (an app whose code has the same defaults loses nothing).
+    left = [] if is_null else _unpacked_params(mdir, swp_on, app)
+    if left:
+        print("theia release-swp: WARNING: an SWP does not carry its processes' params "
+              "(config/<process>.json). On the board the app runs on the defaults of its code, "
+              "not on these:\n  " + "\n  ".join(left), file=sys.stderr)
     # LAZY-RESOURCE descriptor: collect the `model:` resources this SWP's FCs
     # declared (from each machine's execution.json — where serialize-manifest emits
     # processes[].resources[]) into stage/manifest/models.json. The on-device
@@ -4347,6 +4353,61 @@ def _swp_process_list(exec_subtree: "dict | None", procs: list[str]) -> list[dic
         if node.get("name") and cmd:
             starts[node["name"]] = Path(cmd[0]).name
     return [{"name": p, "exe": starts.get(p, p)} for p in procs]
+
+
+def _art_params() -> dict:
+    """process -> its params as the .art gives them: PROCESS_PARAMS of the workspace's generated manifests, read as
+    a literal (nothing of them is run). A process that is not in it: unknown."""
+    import ast
+    out: dict = {}
+    for m in sorted((WORKSPACE / "manifest").glob("**/manifest.py")):
+        try:
+            for st in ast.parse(m.read_text()).body:
+                if isinstance(st, ast.Assign) and getattr(st.targets[0], "id", "") == "PROCESS_PARAMS":
+                    out.update(ast.literal_eval(st.value))
+        except (OSError, ValueError, SyntaxError):
+            continue
+    return out
+
+
+def _unpacked_params(mdir: Path, machines: list[str], app: str) -> list[str]:
+    """What an SWP of `app` leaves behind: the lines of a warning, [] when its processes have no params. An SWP
+    carries no config/<process>.json, so a value set for this rig does not reach the board."""
+    import json
+    lines, art = [], _art_params()
+    for machine in machines:
+        try:
+            apps = json.loads((mdir / machine / "application.json").read_text()).get("applications", [])
+        except (OSError, ValueError):
+            continue
+        for proc in [p for a in apps if a.get("name") == app for p in a.get("processes", [])]:
+            f = mdir / machine / "config" / f"{proc}.json"
+            if not f.is_file():
+                continue
+            try:
+                conf = json.loads(f.read_text())
+                nodes = {n: dict(v) for n, v in conf.get("nodes", {}).items() if v}
+                aliases = dict(conf.get("aliases") or {})
+                known = {n: dict(v) for n, v in art[proc].get("nodes", {}).items()} if proc in art else None
+            except (OSError, ValueError, TypeError, AttributeError):
+                lines.append(f"{machine}/{proc}: {f} (cannot be read)")
+                continue
+            for proto, twin in aliases.items():     # one node under two names: said once
+                if proto in nodes and nodes.get(twin) == nodes[proto]:
+                    del nodes[twin]
+            if not nodes:
+                continue
+            if known is None:
+                lines.append(f"{machine}/{proc}: {f} (its .art defaults are not known here)")
+                continue
+            other = [(n, k, v) for n, vals in nodes.items() for k, v in vals.items()
+                     if k not in known.get(n, {}) or known[n][k] != v]
+            for n, k, v in other:
+                was = json.dumps(known[n][k]) if k in known.get(n, {}) else "nothing"
+                lines.append(f"{machine}/{proc}: {n}.{k} = {json.dumps(v)} (the .art says {was})")
+            if not other:
+                lines.append(f"{machine}/{proc}: {f} (all as the .art says)")
+    return lines
 
 
 def _parse_swp_gate(spec: "str | None") -> "tuple[dict, str]":
